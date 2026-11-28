@@ -6,7 +6,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import Animated, { FadeOut, LinearTransition, Easing, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { mergeConsecutiveScheduleItems } from '@radio/api';
 import type { ScheduleItem, ScheduleCategorySummary } from '@radio/types';
-import { Colors, Spacing, Typography } from '@/constants/theme';
+import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { tick } from '@/lib/haptics';
 import { PressScale } from '@/components/ui/PressScale';
 import { Spring } from '@/constants/motion';
@@ -603,6 +603,8 @@ export default function ScheduleScreen() {
   const selectedProgramKey = selectedProgram ? normalizeTitle(selectedProgram.title) : '';
   const canSetReminder = notifiablePrograms.some((title) => normalizeTitle(title) === selectedProgramKey);
   const hasReminder = subscribedPrograms.some((title) => normalizeTitle(title) === selectedProgramKey);
+  const isSubscribed = (title: string): boolean =>
+    subscribedPrograms.some((t) => normalizeTitle(t) === normalizeTitle(title));
 
   const dayPrograms = React.useMemo(() => {
     const selectedDayIndex = positionToDay(selectedDay);
@@ -1278,6 +1280,10 @@ const styles = StyleSheet.create({
   timelineCardTop: {
     alignItems: 'flex-start',
     gap: Spacing.xs,
+  },
+  bellButton: {
+    padding: 4,
+    marginLeft: 4,
   },
   timelineTitle: {
     ...Typography.bodyStrong,

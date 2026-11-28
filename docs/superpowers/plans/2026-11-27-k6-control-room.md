@@ -10,6 +10,25 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-27-k6-control-room-design.md`
 
+## Primera entrega
+
+`pnpm load:ui` abre una sala local que sigue los JSON del arnés, muestra las
+métricas por camino e instancia, permite seleccionar el CSV del VPS y guarda
+los parámetros para generar el comando de terminal. La ventana visible es de
+30 minutos con intervalos de 5 segundos. Los percentiles son aproximados.
+
+La primera entrega consulta el servidor con `fetch` y procesa los bytes nuevos
+del reporte. Para el futuro SSE con cabecera de sesión, usar `fetch` con un flujo
+de respuesta: `EventSource` no admite cabeceras personalizadas. El contador
+`throttled_requests` observa códigos 429 sin identificar qué componente respondió.
+El formulario refleja los escenarios actuales: `search-isolated` fija 20 VUs y
+los perfiles de capacidad eligen una escalera de 800 o 1600 VUs.
+
+La sala ya puede iniciar y detener una corrida mediante `run.mjs`. El arnés
+publica por IPC el marcador, el estado de cada instancia y su reporte. El
+panel consulta esos estados y sigue el archivo asociado. La salida completa
+queda en la terminal local. Queda pendiente el análisis de capacidad consolidado.
+
 ## Global Constraints
 
 - k6 es un binario nativo instalado con `winget install k6`; `k6 version` es prerrequisito. `pnpm exec k6` no funciona.

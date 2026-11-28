@@ -160,38 +160,26 @@ export default function RootLayout() {
             <ProgramSubscriptionsProvider>
               <StationPlayerProvider>
                 <PrayerAnswersProvider>
-                  <Stack
-                    screenOptions={{
-                      headerShown: false,
-                      contentStyle: { backgroundColor: Colors.background },
-                    }}
-                  >
-                    <Stack.Screen name="(tabs)" />
-                  </Stack>
-                  <NoticeOverlay />
+                  {maintenance ? (
+                    <MaintenanceScreen status={maintenance} />
+                  ) : (
+                    <>
+                      <Stack
+                        screenOptions={{
+                          headerShown: false,
+                          contentStyle: { backgroundColor: Colors.background },
+                        }}
+                      >
+                        <Stack.Screen name="(tabs)" />
+                      </Stack>
+                      <NoticeOverlay />
+                    </>
+                  )}
                 </PrayerAnswersProvider>
               </StationPlayerProvider>
             </ProgramSubscriptionsProvider>
           </FacebookLiveProvider>
           {__DEV__ && process.env.EXPO_PUBLIC_SHOW_PERF_OVERLAY === '1' && <PerfOverlay />}
-          {maintenance ? (
-            <MaintenanceScreen status={maintenance} />
-          ) : (
-            <FacebookLiveProvider>
-              <PrayerAnswersProvider>
-                <Stack
-                  screenOptions={{
-                    headerShown: false,
-                    contentStyle: { backgroundColor: Colors.background },
-                  }}
-                >
-                  <Stack.Screen name="(tabs)" />
-                </Stack>
-                <NoticeOverlay />
-              </PrayerAnswersProvider>
-            </FacebookLiveProvider>
-          )}
-          <PerfOverlay />
           <StatusBar style="light" />
         </SafeAreaProvider>
       </BottomSheetModalProvider>

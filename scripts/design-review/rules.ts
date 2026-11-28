@@ -45,7 +45,7 @@ export function isTokenFile(path: string): boolean {
 }
 
 function isWebUi(path: string): boolean {
-  return path.startsWith("apps/web/src/") && DESIGN_SOURCE.test(path);
+  return /^apps\/(web|load-room)\/src\//.test(path) && DESIGN_SOURCE.test(path);
 }
 
 function isMobileUi(path: string): boolean {

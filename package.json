@@ -23,6 +23,8 @@
     "load:capacity": "node scripts/loadtest/run.mjs capacity",
     "load:capacity:mixed": "node scripts/loadtest/run.mjs capacity-mixed",
     "load:search": "node scripts/loadtest/run.mjs search-isolated",
+    "load:ui": "pnpm --filter @radio/load-room build && node scripts/loadtest/control-room/server.ts",
+    "load:ui:test": "pnpm --filter @radio/load-room test",
     "load:test": "node --test scripts/loadtest/tests/*.test.mjs",
     "load:typecheck": "tsc --noEmit -p scripts/loadtest/tsconfig.json"
   },

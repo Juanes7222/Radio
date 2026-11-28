@@ -21,17 +21,18 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "::", "0.0.0.0"
  * temporary firewall rule that allows the operator's IP on the real port.
  * A tunnel or a loopback URL would add a hop or measure the wrong machine.
  *
+ * @param {Record<string, string | undefined>} env
  * @returns {LoadConfig}
  */
-export function loadConfig() {
-  const rawPath = process.env.K6_PATH ?? "edge";
+export function loadConfig(env = process.env) {
+  const rawPath = env.K6_PATH ?? "edge";
   if (!VALID_PATHS.includes(/** @type {any} */ (rawPath))) {
     throw new Error("K6_PATH must be 'edge' or 'origin'");
   }
   const path = /** @type {LoadPath} */ (rawPath);
 
   const variableName = path === "edge" ? "K6_BASE_URL" : "K6_ORIGIN_URL";
-  const value = process.env[variableName] ?? "";
+  const value = env[variableName] ?? "";
   assertUsableUrl(value, variableName);
 
   if (path === "origin" && isPrivateOrLoopback(new URL(value).hostname)) {
@@ -39,8 +40,8 @@ export function loadConfig() {
   }
 
   return {
-    baseUrl: path === "edge" ? value : (process.env.K6_BASE_URL ?? ""),
-    originUrl: path === "origin" ? value : (process.env.K6_ORIGIN_URL ?? ""),
+    baseUrl: path === "edge" ? value : (env.K6_BASE_URL ?? ""),
+    originUrl: path === "origin" ? value : (env.K6_ORIGIN_URL ?? ""),
     path,
   };
 }

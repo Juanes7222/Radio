@@ -165,3 +165,4 @@ graphify-out/
 # k6 load-test output and stop switch
 /reports/
 /scripts/loadtest/.stop
+/scripts/loadtest/control-room/settings.json*

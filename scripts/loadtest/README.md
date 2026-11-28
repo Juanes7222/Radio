@@ -10,6 +10,23 @@ k6 is a native binary, not an npm dependency. Install it with
 not work. The static check is `pnpm load:typecheck` (JavaScript with
 `checkJs`); the local logic tests are `pnpm load:test`.
 
+## Local dashboard
+
+Run `pnpm load:ui` from the repository root and open `http://127.0.0.1:4316`.
+The dashboard follows the newest k6 report under `reports/` or lets you select
+one by profile, path and instance. Select a collector CSV from the same folder
+to see VPS CPU, available memory, network rates and restarts over the visible
+k6 window. The dashboard shows the latest 30 minutes in five-second intervals
+with approximate latency percentiles.
+
+Start the dashboard from the terminal configured as described in the runbook.
+Choose the profile and click **Ejecutar prueba** to hand the current parameters
+to `run.mjs`. The dashboard shows the run marker, elapsed time, instance status
+and reports. **Detener prueba** stops the managed run and keeps its partial
+reports. The terminal receives the full harness output. Saving settings
+persists only non-secret fields and also produces a command for terminal use.
+`pnpm load:ui:test` tests the dashboard with local fixtures and generates no load.
+
 ## Profiles
 
 | Command | Profile | Purpose |

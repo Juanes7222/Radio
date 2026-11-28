@@ -44,6 +44,7 @@ import { clamp, CONTENT_MAX_WIDTH } from '@/lib/responsive';
 import { incrementPlayerRenders } from '@/lib/perf';
 import { useStationPlayer } from '@/hooks/useStationPlayer';
 import { formatTrackTime } from '@/lib/time';
+import { buildPlayStoreUrl } from '@/lib/playStore';
 
 /** Tagged so Play Console attributes the install to a share from the player. */
 const PLAY_STORE_SHARE_URL = buildPlayStoreUrl({

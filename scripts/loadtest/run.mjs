@@ -11,6 +11,10 @@ const harnessDir = dirname(fileURLToPath(import.meta.url));
 const stopFile = join(harnessDir, ".stop");
 const k6Binary = process.platform === "win32" ? "k6.exe" : "k6";
 
+function publish(event) {
+  if (process.connected) process.send(event, () => {});
+}
+
 function fail(message, code) {
   console.error(message);
   process.exit(code);
@@ -84,21 +88,34 @@ async function main() {
   const children = [];
   let stopped = false;
 
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    publish({ type: "stopping" });
+    for (const child of children) child.kill();
+  };
+  const onMessage = (message) => {
+    if (message?.type === "stop") stop();
+  };
+  if (process.connected) {
+    process.on("message", onMessage);
+    process.once("disconnect", stop);
+  }
+  publish({ type: "started", marker });
+
   const stopWatcher = setInterval(() => {
     if (!existsSync(stopFile)) {
       return;
     }
-    stopped = true;
     unlinkSync(stopFile);
     console.log(".stop detected: terminating k6. The run is truncated; the JSON output is partial evidence.");
-    for (const child of children) {
-      child.kill();
-    }
+    stop();
   }, 500);
 
   const runInstance = (instanceId) =>
     new Promise((resolve) => {
       const report = reportFilename(args.profile, config.path, instanceId, timestamp);
+      publish({ type: "instance", id: instanceId, report, status: "starting", exitCode: null });
       const child = spawn(
         k6Binary,
         ["run", scenario, "--out", `json=${report}`],
@@ -108,11 +125,14 @@ async function main() {
         }
       );
       children.push(child);
+      child.once("spawn", () => publish({ type: "instance", id: instanceId, report, status: "running", exitCode: null }));
       child.on("error", (error) => {
         console.error(`Failed to start k6: ${error.message}`);
-        resolve(1);
       });
-      child.on("exit", (code) => resolve(stopped ? 0 : (code ?? 1)));
+      child.once("close", (code) => {
+        publish({ type: "instance", id: instanceId, report, status: stopped ? "truncated" : code === 0 ? "finished" : "failed", exitCode: code });
+        resolve(stopped ? 0 : (code ?? 1));
+      });
     });
 
   try {
@@ -124,6 +144,9 @@ async function main() {
     }
   } finally {
     clearInterval(stopWatcher);
+    process.removeListener("message", onMessage);
+    process.removeListener("disconnect", stop);
+    if (process.connected) process.disconnect();
   }
 }
 

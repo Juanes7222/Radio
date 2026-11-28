@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  --canvas: #12121a;
+  --surface: #1b1b26;
+  --inset: #151520;
+  --rule: #343448;
+  --control: #77758f;
+  --ink: #f4f0fc;
+  --muted: #b8b5cd;
+  --accent: #c9beff;
+  --accent-hover: #e0d9ff;
+  --throughput: #81dcd0;
+  --warning: #ffce8d;
+  --error: #ff9eae;
+}
+
+@layer base {
+  body { @apply bg-canvas font-sans text-ink antialiased; }
+  ::selection { @apply bg-accent text-inset; }
+  :focus-visible { @apply outline outline-2 outline-offset-2 outline-accent; }
+  label { @apply grid gap-1.5 text-sm font-medium; }
+  input, select { @apply min-h-11 w-full min-w-0 rounded-md border border-control bg-inset px-3 text-sm text-ink; }
+  input::placeholder { @apply text-muted opacity-100; }
+  input[readonly] { @apply text-muted; }
+  input:user-invalid { @apply border-error; }
+  :disabled { @apply cursor-not-allowed opacity-60; }
+}
+
+@layer components {
+  .panel { @apply rounded-xl border border-rule bg-surface; }
+  .action-primary, .action-secondary { @apply min-h-11 rounded-md px-3.5 text-sm font-semibold enabled:cursor-pointer; }
+  .action-primary { @apply bg-accent text-inset; }
+  .action-primary:enabled:hover { background: var(--accent-hover); }
+  .action-secondary { @apply border border-control bg-inset text-ink enabled:hover:bg-surface; }
+}
+
+.empty-trace {
+  background-color: var(--inset);
+  background-image: linear-gradient(to right, var(--rule) 1px, transparent 1px), linear-gradient(to bottom, var(--rule) 1px, transparent 1px);
+  background-size: 3.5rem 3.5rem;
+}

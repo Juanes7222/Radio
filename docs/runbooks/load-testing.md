@@ -12,6 +12,25 @@ repositorio. Los bloques `bash` son en la VPS; los bloques `powershell`, en la
 PC. Reemplazar `<usuario>`, `<IP_PUBLICA_DE_LA_VPS>` y `<PUERTO_REAL>` por los
 valores obtenidos en los pasos 3 y 4; anotarlos en el reporte.
 
+## Sala de carga local
+
+Después de completar la preparación, ejecuta `pnpm load:ui` desde la raíz en la
+terminal donde configuraste `K6_BASE_URL` o `K6_ORIGIN_URL` y las credenciales
+del perfil. Abre `http://127.0.0.1:4316`, elige los parámetros y pulsa
+**Ejecutar prueba**. La sala lanza el mismo arnés con los parámetros visibles y
+admite una corrida a la vez, con hasta dos instancias. **Detener prueba** corta
+esa corrida y conserva sus reportes parciales. Para las escrituras, registra
+el marcador que muestra la sala y conserva las guardas de este procedimiento.
+
+La sala muestra el tiempo transcurrido, el estado de cada instancia y los datos
+que k6 escribe en `reports/`. Los mensajes completos del arnés quedan en la
+terminal. Cuando copies el CSV del recolector, selecciónalo junto al reporte
+para ver los recursos del VPS en el mismo intervalo.
+
+Cada vista corresponde a una instancia y un camino. Los 429 se muestran aparte
+de `http_req_failed` porque el arnés los cuenta por separado. Usa la correlación
+del paso 6 del cierre para evaluar la saturación con todas las instancias de la corrida.
+
 ## 1. Preparación, en este orden
 
 **1. Verificar k6 en la PC.**
