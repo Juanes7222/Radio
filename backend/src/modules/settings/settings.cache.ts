@@ -1,11 +1,40 @@
 import { logger } from "../../shared/logger/logger";
-import { getDefinition } from "./settings.catalog";
-import type { SettingRow, SettingSource, SettingValue } from "./settings.types";
+import { getDefinition, SETTINGS_CATALOG } from "./settings.catalog";
+import type { SettingDefinition, SettingRow, SettingSource, SettingValue } from "./settings.types";
 
 export interface ResolvedSetting {
   value: SettingValue | null;
   source: SettingSource;
+  /**
+   * The entry this resolution consulted, `null` when the catalog does not know
+   * the key. Handed back so a typed reader can narrow the value against the
+   * declaration that produced it, instead of looking the catalog up again and
+   * risking a second, different answer.
+   */
+  definition: SettingDefinition | null;
 }
+
+/**
+ * Catalog keys whose default declares a number, so a boolean key cannot be read
+ * through a numeric reader and the compiler rejects the mix-up.
+ */
+type NumberSettingKey = {
+  [K in keyof typeof SETTINGS_CATALOG]: (typeof SETTINGS_CATALOG)[K]["defaultValue"] extends number
+    ? K
+    : never;
+}[keyof typeof SETTINGS_CATALOG];
+
+type BooleanSettingKey = {
+  [K in keyof typeof SETTINGS_CATALOG]: (typeof SETTINGS_CATALOG)[K]["defaultValue"] extends boolean
+    ? K
+    : never;
+}[keyof typeof SETTINGS_CATALOG];
+
+type TextSettingKey = {
+  [K in keyof typeof SETTINGS_CATALOG]: (typeof SETTINGS_CATALOG)[K]["defaultValue"] extends string
+    ? K
+    : never;
+}[keyof typeof SETTINGS_CATALOG];
 
 /** Rows as they came out of `station_settings` at the last hydration. */
 const storedRows = new Map<string, SettingRow>();
@@ -25,32 +54,38 @@ let unknownKeyCount = 0;
 /**
  * Reads one setting with the precedence the whole module shares: a parseable
  * stored row wins, then the environment variable, then the catalog default.
- * Never throws, because it runs on synchronous paths — health checks, job
- * dispatch, audio composition — where a bad row must not stop the station.
+ *
+ * A missing, unknown or unparseable value never throws, because these reads run
+ * on synchronous paths — health checks, job dispatch, audio composition — where
+ * a bad row must not stop the station. A value whose type contradicts the entry
+ * that declares it is a different thing: not a data problem but an authoring one,
+ * so the typed readers log it and answer that entry's default rather than
+ * failing. Throwing here would travel `registerHealthJob` -> `startScheduler` ->
+ * the `process.exit(1)` in `bootstrap` and take the backend down with it.
  */
 export function resolveFromRows(
   key: string,
   rows: ReadonlyMap<string, SettingRow>,
 ): ResolvedSetting {
   const definition = getDefinition(key);
-  if (!definition) return { value: null, source: "default" };
+  if (!definition) return { value: null, source: "default", definition: null };
 
   const row = rows.get(key);
   if (row) {
     try {
-      return { value: definition.parse(row.value), source: "panel" };
+      return { value: definition.parse(row.value), source: "panel", definition };
     } catch {
       // Falls through to the environment value and the default. The warning
       // belongs to the hydration, which is where the row enters the cache.
     }
   }
 
-  const envValue = definition.envFallback?.();
+  const envValue = readEnvFallback(definition);
   if (envValue !== undefined && !isSameValue(envValue, definition.defaultValue)) {
-    return { value: envValue, source: "env" };
+    return { value: envValue, source: "env", definition };
   }
 
-  return { value: definition.defaultValue, source: "default" };
+  return { value: definition.defaultValue, source: "default", definition };
 }
 
 /** The effective value of a key, or `null` when the catalog does not know it. */
@@ -61,6 +96,77 @@ export function getSetting(key: string): SettingValue | null {
 /** Where the value of a key comes from, for the panel to label it. */
 export function settingSource(key: string): SettingSource {
   return resolveCurrent(key).source;
+}
+
+/**
+ * The value of a numeric key, typed. `getSetting` answers with every value
+ * shape the catalog can hold because one reader serves all keys, so a config
+ * module delegating to it would hand a union to a consumer that needs a
+ * number. This is the narrowing the callers would otherwise write by hand.
+ *
+ * Everything comes out of one resolution. The value is what `resolveCurrent`
+ * resolved, and the fallback is the default of the very definition that
+ * resolution consulted, so this cannot answer a number that resolution did not
+ * already have in hand.
+ */
+export function getNumberSetting(key: NumberSettingKey): number {
+  const { value, definition } = resolveCurrent(key);
+  if (typeof value === "number") return value;
+
+  // Reachable only when the catalog entry contradicts itself: it declares a
+  // numeric default here, so only a `parse` or an `envFallback` of the wrong
+  // type can produce anything else, and `satisfies` does not check that a key's
+  // three sources agree. Answering the default quietly would hide a threshold
+  // that disagrees with the panel, so it is logged. It is answered rather than
+  // thrown because an authoring mistake must not become an outage: see the note
+  // on `resolveFromRows` about what this call sits in front of.
+  const fallback = definition?.defaultValue;
+  if (typeof fallback === "number") {
+    logger.error("Settings", "Numeric reader resolved a non-number; using the catalog default", {
+      key,
+      received: typeof value,
+    });
+    return fallback;
+  }
+
+  // Structural: a key that is not in the catalog cannot reach a reader, whose
+  // parameter type is built from the catalog. Kept so a future caller that
+  // widens that type fails loudly instead of reading something meaningless.
+  throw new Error(`Setting "${key}" is not in the catalog`);
+}
+
+/** The text counterpart of {@link getNumberSetting}. */
+export function getTextSetting(key: TextSettingKey): string {
+  const { value, definition } = resolveCurrent(key);
+  if (typeof value === "string") return value;
+
+  const fallback = definition?.defaultValue;
+  if (typeof fallback === "string") {
+    logger.error("Settings", "Text reader resolved a non-string; using the catalog default", {
+      key,
+      received: typeof value,
+    });
+    return fallback;
+  }
+
+  throw new Error(`Setting "${key}" is not in the catalog`);
+}
+
+/** The boolean counterpart of {@link getNumberSetting}. */
+export function getBooleanSetting(key: BooleanSettingKey): boolean {
+  const { value, definition } = resolveCurrent(key);
+  if (typeof value === "boolean") return value;
+
+  const fallback = definition?.defaultValue;
+  if (typeof fallback === "boolean") {
+    logger.error("Settings", "Boolean reader resolved a non-boolean; using the catalog default", {
+      key,
+      received: typeof value,
+    });
+    return fallback;
+  }
+
+  throw new Error(`Setting "${key}" is not in the catalog`);
 }
 
 /** Every hydrated row, including the ones the catalog does not know. */
@@ -111,6 +217,20 @@ export function resetCache(): void {
 /** `resolveFromRows` over the module state, minus the rows known to be bad. */
 function resolveCurrent(key: string): ResolvedSetting {
   return resolveFromRows(key, unparseableKeys.has(key) ? NO_ROWS : storedRows);
+}
+
+/**
+ * The environment is the last source before the default, so a reader that
+ * throws must not take the read down with it. Silent on purpose: hydration
+ * already logs the row problems that matter, and this runs on every read.
+ */
+function readEnvFallback(definition: SettingDefinition): SettingValue | undefined {
+  if (!definition.envFallback) return undefined;
+  try {
+    return definition.envFallback();
+  } catch {
+    return undefined;
+  }
 }
 
 /** A list read from the environment is a new array every time, so compare items. */

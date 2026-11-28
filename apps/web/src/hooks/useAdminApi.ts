@@ -60,6 +60,11 @@ import type {
   RotationRunLog,
   RotationRunResult,
   ScheduleCategory,
+  StationSettingsChangesResponse,
+  StationSettingsResponse,
+  AudioBankPurgeResult,
+  VoiceKeyOverview,
+  VoiceKeyTestResult,
   NotificationProgram,
   WorkerJob,
   WorkerNodeInfo,
@@ -886,6 +891,18 @@ export function useAdminApi() {
     [request]
   );
 
+  // Full purge of the old bank: rows, local files, the AzuraCast uploads and the
+  // orphan playlist. Slower than a delete because it walks the library.
+  const purgeAudioBank = useCallback(
+    () =>
+      request<AudioBankPurgeResult>({
+        method: 'POST',
+        url: '/admin-api/locutor/audios/purge',
+        timeout: 120000,
+      }),
+    [request]
+  );
+
   const generateLocutorAudio = useCallback(
     (templateId: string) =>
       request({
@@ -1216,6 +1233,74 @@ export function useAdminApi() {
     [request]
   );
 
+  // ── Ajustes de la estación ──────────────────────────────────
+  // The catalog is the backend's, so the panel never names a key here: the
+  // response drives the form and the patch is whatever the operator changed.
+  const SETTINGS_BASE = '/admin-api/settings';
+
+  const getSettings = useCallback(
+    () => request<StationSettingsResponse>({ url: SETTINGS_BASE }),
+    [request]
+  );
+
+  const updateSettings = useCallback(
+    (patch: Record<string, string | number | boolean | string[]>) =>
+      request<StationSettingsResponse>({ method: 'PUT', url: SETTINGS_BASE, data: patch }),
+    [request]
+  );
+
+  const resetSettings = useCallback(
+    (keys: string[]) =>
+      request<StationSettingsResponse>({ method: 'POST', url: `${SETTINGS_BASE}/reset`, data: { keys } }),
+    [request]
+  );
+
+  const getSettingsChanges = useCallback(
+    (limit?: number) =>
+      request<StationSettingsChangesResponse>({
+        url: `${SETTINGS_BASE}/changes`,
+        params: limit === undefined ? undefined : { limit },
+      }),
+    [request]
+  );
+
+  // ── Claves de voz (tabla cifrada) ───────────────────────────
+  // The panel never receives a key, only its last four characters: the value
+  // stays encrypted in the database and the API answers with the masked view.
+  const VOICE_KEYS_BASE = `${SETTINGS_BASE}/voice-keys`;
+
+  const getVoiceKeys = useCallback(
+    () => request<VoiceKeyOverview>({ url: VOICE_KEYS_BASE }),
+    [request]
+  );
+
+  const addVoiceKey = useCallback(
+    (data: { label: string; key: string }) =>
+      request<VoiceKeyOverview>({ method: 'POST', url: VOICE_KEYS_BASE, data }),
+    [request]
+  );
+
+  const deleteVoiceKey = useCallback(
+    (id: string) =>
+      request<VoiceKeyOverview>({
+        method: 'DELETE',
+        url: `${VOICE_KEYS_BASE}/${encodeURIComponent(id)}`,
+      }),
+    [request]
+  );
+
+  // Spends credits on the external provider, so it stays an explicit action and
+  // gets a longer timeout than the rest of the page.
+  const testVoiceKey = useCallback(
+    () =>
+      request<VoiceKeyTestResult>({
+        method: 'POST',
+        url: `${VOICE_KEYS_BASE}/test`,
+        timeout: 60000,
+      }),
+    [request]
+  );
+
   // ── Salud del sistema ─────────────────────────────────────
   const getHealthOverview = useCallback(
     () => request<HealthOverview>({ url: '/admin-api/health/watchdog' }),
@@ -1426,6 +1511,7 @@ export function useAdminApi() {
     getLocutorAudios,
     deleteLocutorAudio,
   bulkDeleteLocutorAudios,
+    purgeAudioBank,
     generateLocutorAudio,
     previewLocutorTemplate,
     getAnnouncementSettings,
@@ -1477,6 +1563,14 @@ export function useAdminApi() {
     runBackup,
     getHealthOverview,
     runHealthCycle,
+    getSettings,
+    updateSettings,
+    resetSettings,
+    getSettingsChanges,
+    getVoiceKeys,
+    addVoiceKey,
+    deleteVoiceKey,
+    testVoiceKey,
     getAdminUsers,
     createAdminUser,
     updateAdminUser,

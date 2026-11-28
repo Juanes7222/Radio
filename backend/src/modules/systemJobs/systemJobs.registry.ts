@@ -1,5 +1,3 @@
-import { runNightlyGeneration } from "../locutor/nightly.job";
-import { runHourlyCheck } from "../locutor/hourly.job";
 import { cleanupNewsFolder } from "../azuracast/cleanup/folderCleanup.service";
 import { rescheduleAnnouncements } from "../locutor/playback.job";
 import { recoverStaleJobs } from "../workers/jobDispatcher";
@@ -13,10 +11,9 @@ import { runHealthCycle } from "../health/health.service";
 import { discardStaleDrafts, syncAllPrograms } from "../programs/program.episode.service";
 import { reconcileAllBumpers } from "../bumpers/bumper.service";
 import { refreshChannelSubscriptions } from "../youtube/subscription.service";
+import { runBackupNow } from "../backups/backups.service";
 
 export type SystemJobKey =
-  | "nightly-generation"
-  | "hourly-check"
   | "folder-cleanup"
   | "playback-reschedule"
   | "job-recovery"
@@ -29,7 +26,8 @@ export type SystemJobKey =
   | "health-watchdog"
   | "programs-archive"
   | "bumpers-reconcile"
-  | "youtube-subscriptions";
+  | "youtube-subscriptions"
+  | "backup";
 
 export interface SystemJobMeta {
   key: SystemJobKey;
@@ -49,20 +47,6 @@ async function runProgramsArchive(): Promise<unknown> {
 }
 
 export const SYSTEM_JOB_CATALOG: SystemJobMeta[] = [
-  {
-    key: "nightly-generation",
-    label: "Generación nocturna del locutor",
-    description: "Prepara audios en punto para el banco. Puede tardar varios minutos y consume TTS.",
-    schedule: "manual",
-    requiresConfirm: true,
-  },
-  {
-    key: "hourly-check",
-    label: "Revisión horaria del locutor",
-    description: "Comprueba y genera en el banco el audio en punto de la próxima hora.",
-    schedule: "manual",
-    requiresConfirm: false,
-  },
   {
     key: "folder-cleanup",
     label: "Limpieza de carpeta de noticias",
@@ -107,9 +91,18 @@ export const SYSTEM_JOB_CATALOG: SystemJobMeta[] = [
   },
   {
     key: "youtube-subscriptions",
-    label: "Suscripciones de YouTube",
-    description: "Renueva el lease de cada canal de YouTube y vuelve a comprobar su feed.",
-    schedule: "cada 6 h",
+    label: "Sondeo de canales de YouTube",
+    description:
+      "Renueva el lease de cada canal y consulta sus últimas subidas para encolar los videos nuevos.",
+    schedule: "cada 15 min",
+    requiresConfirm: false,
+  },
+  {
+    key: "backup",
+    label: "Respaldo de la base de datos",
+    description:
+      "Ejecuta scripts/radio-backup.sh ahora: snapshot de SQLite, subida a R2 y poda de bundles viejos. Espera a que termine.",
+    schedule: "05:05",
     requiresConfirm: false,
   },
   {
@@ -159,8 +152,6 @@ export const SYSTEM_JOB_CATALOG: SystemJobMeta[] = [
 ];
 
 export const SYSTEM_JOB_RUNNERS: Record<SystemJobKey, () => Promise<unknown>> = {
-  "nightly-generation": runNightlyGeneration,
-  "hourly-check": runHourlyCheck,
   "folder-cleanup": cleanupNewsFolder,
   "playback-reschedule": rescheduleAnnouncements,
   "job-recovery": recoverStaleJobs,
@@ -174,6 +165,7 @@ export const SYSTEM_JOB_RUNNERS: Record<SystemJobKey, () => Promise<unknown>> = 
   "programs-archive": runProgramsArchive,
   "bumpers-reconcile": reconcileAllBumpers,
   "youtube-subscriptions": refreshChannelSubscriptions,
+  backup: () => runBackupNow("system-job"),
 };
 
 export function isSystemJobKey(value: string): value is SystemJobKey {

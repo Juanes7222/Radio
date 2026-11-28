@@ -355,8 +355,133 @@ $env:WORKER_AUTH_SECRET = "x"; $env:PORT = "18888"; $env:WS_PORT = "18889"
 node dist/index.js   # then curl http://localhost:18888/health
 ```
 
+## Avisos de hora: identidad del locutor y puerto en vivo (30 Oct 2026)
+
+- **AzuraCast reporta el `display_name`, no el login.** La cuenta de los avisos
+  se crea como `avsisos_auto` con `display_name = STATION_NAME`, y
+  `liveState.service.ts` comparaba solo contra `"avsisos_auto"`. El propio
+  locutor se leía como humano: `liveIsOwnAnnouncement` quedaba en `false`,
+  `verifyLiveSwitchBack()` tomaba la rama de seguridad que nunca desconecta, y
+  el harbor quedaba ocupado para siempre. El 30 de octubre de 2026 la estación
+  llevaba más de un día bloqueada, con la cuenta del locutor conectada y la
+  radio en silencio.
+- `streamer.service.ts` reconoce la cuenta por login y por `display_name`
+  (`getAnnouncementStreamerIdentities()`, caché de 5 minutos) y lee el usuario de
+  `announcements.streamerUser` y la contraseña de
+  `announcement_streamer_credentials`, antes que del entorno. El usuario estaba
+  escrito en la fila anterior y no lo leía nadie.
+- La contraseña de esa cuenta se guarda cifrada con AES-256-GCM y
+  `SECRETS_ENCRYPTION_KEY`, igual que las claves de voz. El panel tiene un campo
+  de escritura única en la sección Avisos: nunca devuelve el valor, solo
+  `streamerPasswordStatus` (`stored`, `missing` o `unreadable`). Si la clave
+  maestra cambia, el último estado avisa y la contraseña se vuelve a escribir
+  desde ahí.
+- Antes de sintetizar, `playback.job.ts` libera el harbor si lo ocupa la cuenta
+  del locutor: un aviso mal cerrado ya no bloquea el resto del día. Dos slots
+  no pueden coincidir (`isAnnouncementInFlight()`), y `POST
+  /admin-api/locutor/live/release` permite liberar el puerto a mano sin cortar
+  nunca a una persona.
+- El timeout del stream ya no es fijo: `duración del archivo + 15 s`, con un
+  mínimo de 30 s. Antes, 30 s constantes cortaban cualquier aviso más largo con
+  el audio a medio enviar.
+- El vigilante de salud libera un live propio que lleve más de
+  `announcements.stuckLiveMinutes` (5 por defecto) sin ningún aviso en curso,
+  usando `broadcast_start` de AzuraCast.
+
+## Planificador de avisos: presupuesto y muestreo (30 Oct 2026)
+
+- **Hay un solo productor de avisos: el slot.** Los jobs nocturno y horario ya
+  no se registran en el scheduler ni aparecen en Jobs de procesamiento; el banco
+  de audio deja de recibir filas nuevas. Un audio pre-generado nombra una hora
+  exacta, así que reutilizarlo y sortear minutos son incompatibles.
+- **El presupuesto cuenta emisiones, no intentos.** `announcementPlan.service.ts`
+  calcula `perDay` menos los slots `played` del día de estación
+  (`announcements.perDay`, 12 por defecto). Un slot bloqueado o fallido no gasta
+  cupo; el replan solo lo reemplaza si queda separación mínima.
+- **El muestreo cubre el día completo** (`announcements.activeFromHour` a
+  `activeToHour`, 0 a 24 por defecto) y ya no parte de las ventanas libres: un
+  programa que termina antes libera su hora en vivo, así que sembrar ahí cuesta
+  una consulta y cero caracteres. `analyzeDay` se conserva solo para lo que el
+  panel muestra del día.
+- **El replan conserva los slots pendientes** que aún están por delante y solo
+  sortea los que faltan. `persistPlan` inserta la diferencia y descarta con
+  `skipped` los que sobran del presupuesto; antes borraba y volvía a sortear
+  cada quince minutos, lo que regalaba cupo y movía avisos ya elegidos.
+- **Los reintentos dependen del motivo**: `live_streamer` no reintenta (hay una
+  persona al aire, martillar cada cinco minutos solo ensucia la bitácora),
+  `scheduled_program` reintenta `announcements.programRetries` (3 por defecto) y
+  `unknown` se descarta porque no se puede afirmar que la ventana siga libre.
+- **La configuración de avisos vive en el catálogo de ajustes**
+  (`station_settings`): activar, presupuesto, franja, topes, reintentos,
+  protecciones, usuario del locutor, instrumentales, silencio final y zona
+  horaria. `getSettings()` arma ese objeto desde el catálogo, así que los jobs
+  no cambiaron una línea y el panel gana auditoría y respaldo de entorno.
+- La tabla `announcement_settings` ya no existe. Quedó reducida a la contraseña
+  del locutor automático, que ahora vive cifrada en
+  `announcement_streamer_credentials`: es lo único que no puede estar en una
+  tabla que entra completa en cada respaldo ni se sirve desde el panel. Sus dos
+  márgenes de ventana pasaron a constantes del análisis del día, porque dejaron
+  de ser ajustes al retirar el muestreo por franjas.
+
+## Motor de voz desde el panel (30 Oct 2026)
+
+- La sección `voice` del catálogo gobierna el motor: `voice.provider`
+  (`auto` / `elevenlabs` / `kokoro`), modelo, estabilidad, similitud, formato de
+  salida, voz por defecto, mapa de voces y URL de Kokoro. La página de ajustes
+  se arma desde el catálogo, así que los campos aparecen sin tocar el frontend.
+- `voice.provider=auto` intenta ElevenLabs y cae a Kokoro; `elevenlabs` no cae,
+  para que una configuración incompleta falle a la vista; `kokoro` ahorra cuota
+  a propósito. Antes el orden era fijo y el descarte de ElevenLabs por falta de
+  mapa de voces era mudo.
+- `elevenLabs.provider.ts` y `kokoro.provider.ts` leen la voz y la URL en cada
+  llamada. El proveedor capturaba `config.locutor.tts.elevenLabs` al importar,
+  así que un cambio del panel no se habría visto hasta reiniciar.
+- `voice.voiceMap` es `etiqueta=id` separado por coma y se valida al guardar:
+  un par mal formado es un 400, no un mapa a medio escribir. Las etiquetas son
+  las de las plantillas (`ef_dora`, `em_alex`).
+- Las claves de API ya se guardan cifradas en `provider_api_keys`, no en el
+  entorno: ver "Claves de voz cifradas" más abajo.
+
+## Claves de voz cifradas (31 Oct 2026)
+
+- **Tabla aparte, `provider_api_keys`.** No van en `station_settings` porque esa
+  tabla entra completa en el respaldo que sube a R2 y se sirve desde el panel.
+  Cada fila guarda `ciphertext`, `iv` y `tag` (AES-256-GCM, base64) y un
+  `label` que es lo único que se puede leer sin descifrar.
+- **La clave maestra es `SECRETS_ENCRYPTION_KEY`** (32 bytes en hex o base64),
+  fuera de la base a propósito. Sin esa variable no se descifra nada: el panel
+  muestra las claves como ilegibles y hay que volver a pegarlas. No se pierde
+  nada más, porque el respaldo nunca tuvo el secreto en claro.
+- **Endpoints en `/admin-api/settings/voice-keys`.** `GET` con permiso
+  `settings` devuelve la lista enmascarada (`****últimos4`) y el estado de cada
+  clave tomado del pool; `POST` y `DELETE` exigen superadmin, por la misma razón
+  que la retención de respaldos. `POST /test` sintetiza una frase y dice qué
+  motor contestó.
+- **El pool se reconstruye al escribir.** `ApiKeyPool.reload()` conserva el
+  estado de las claves que siguen existiendo (una bloqueada por cuota mantiene
+  su enfriamiento) y descarta de inmediato las retiradas. El caché de saldos se
+  vacía porque está indexado por posición en el pool.
+- **Modo heredado.** Si la tabla está vacía, el pool se arma desde
+  `ELEVENLABS_API_KEYS` y el log lo dice. `pnpm --filter @radio/backend
+  voice-keys:backfill` cifra y copia las del entorno; después la variable se
+  borra de Infisical.
+- Los cambios de claves se registran en `station_setting_changes` con la clave
+  `voice.apiKey.<etiqueta>` y el marcador de redacción, nunca el valor.
+
 ## Backups (SQLite -> Cloudflare R2)
 
+- **El respaldo diario también corre desde el backend, no solo desde el
+  timer.** `src/modules/backups/backup.job.ts` lo programa a las 05:05 en la
+  zona de la emisora, después de la generación nocturna (02:30) y las rotaciones
+  (03:30). El timer de systemd (05:00 hora del servidor) sigue existiendo, pero
+  `setup.sh` lo instalaba con `systemctl enable` sin `--now`: en un servidor ya
+  encendido quedaba inactivo hasta el siguiente reinicio, y un servidor
+  provisionado antes de que existieran las units no lo recibió nunca. Medido el
+  30 de octubre de 2026, el último bundle era del 30 de septiembre y todos eran
+  de horario de tarde, es decir, manuales. Para que las dos rutas no se pisen,
+  `runScheduledBackup()` omite la pasada si el bundle más nuevo tiene menos de
+  12 horas, así que el que llegue segundo no gasta disco ni cuota de R2. El
+  mismo job aparece en Jobs de procesamiento como `backup`.
 - `scripts/radio-backup.sh` — daily automatic backup via systemd timer
   (`scripts/radio-backup.timer`, 05:00 server time). Uses the SQLite backup
   API (safe in WAL mode while the backend runs), bundles `prisma/dev.db`
@@ -490,21 +615,18 @@ cuántos archivos suenen adentro. Los de un solo archivo ya lo hacían por ffmpe
 La lista de canales que sigue la estación se administra en el panel admin, no en
 el entorno. Es el primer paso de mover configuración a la base de datos.
 
-- **El topic del hub es `https://www.youtube.com/feeds/videos.xml`, no
-  `https://www.youtube.com/xml/feeds/videos.xml`.** La ingesta estuvo muda del 5 al
-  18 de octubre de 2026 y la ruta equivocada es la causa. Medido el 18 de octubre:
-  la ruta con `/xml/` responde `200` con los mismos 463 bytes para un canal real,
-  para el canal de ejemplo de Google y para un id inventado, sin `<entry>` ni
-  `yt:channelId`: es un stub que ignora el `channel_id`, y un topic así no tiene
-  nada que publicar. La ruta sin `/xml/` devuelve el feed real, con `yt:videoId`,
-  `yt:channelId`, `<title>` y `<published>`, y da `404` para un id que no existe.
-  Nota: una versión anterior de esta documentación afirmó que el feed había
-  muerto y dejó pendiente una migración a la Data API v3. Era una conclusión
-  correcta sobre una medición incompleta: no se contrastó la ruta alternativa.
-  **No hace falta la Data API** para esto, que es la conclusión a la que se llegó
-  después. Las dos rutas del hub conviven: `pubsubhubbub.appspot.com` sigue
-  devolviendo `202` sin tarjeta ni cuota, y ese `202` se emite antes de verificar
-  el callback, así que un `202` no prueba que exista una suscripción.
+- **La ingesta es un sondeo de la Data API v3, no WebSub.** Medido el 31 de
+  octubre de 2026: `https://www.youtube.com/feeds/videos.xml` responde `404`
+  para un canal real y para un id inventado, y
+  `https://www.youtube.com/xml/feeds/videos.xml` responde `200` con los mismos
+  463 bytes sin `<entry>` para ambos. El hub `pubsubhubbub.appspot.com` sigue
+  devolviendo `202`, pero se emite antes de verificar el callback y el topic no
+  tiene nada que publicar, así que la cadena push no puede entregar videos.
+  `channelUploads.service.ts` consulta `playlistItems.list` sobre la playlist de
+  subidas (`UC` → `UU`) y `subscription.service.ts` encola lo publicado desde que
+  se agregó el canal. Requiere `YOUTUBE_API_KEY`; sin ella el canal queda
+  `unverified` y el log lo dice. La suscripción al hub se conserva por si YouTube
+  restaura el feed, pero no es el transporte que ingiere.
 - **El webhook se monta antes que el router de administración, no después.** El
   router de admin lleva `router.use(requireAuth)` sobre todas sus rutas, así que
   montado primero responde `401` a la verificación del hub y la suscripción nunca
@@ -547,12 +669,12 @@ el entorno. Es el primer paso de mover configuración a la base de datos.
   viene vacío — un canal existe aunque YouTube no avise, y bloquearlo dejaría al
   admin sin forma de registrarlo — sino que la fila queda con `0` y el panel lo
   dice.
-- **La renovación es un cron, no un `setInterval`.**
-  `youtube/youtube.subscription.job.ts` corre `17 */6 * * *` (minuto 17 a
-  propósito: los demás jobs usan minutos redondos) contra un lease de 24 h, así
-  que quedan tres intentos antes de que expire de verdad. `index.ts` solo hace
-  una pasada sin `await` al arrancar, para que un reinicio no espere seis horas.
-  También está en `systemJobs.registry.ts` como `youtube-subscriptions`.
+- **La ingesta es un cron, no un `setInterval`.**
+  `youtube/youtube.subscription.job.ts` corre `7,22,37,52 * * * *` (cada 15 min,
+  en minutos no redondos a propósito) contra un lease de 24 h que se renueva
+  cuando le quedan menos de 6 h. `index.ts` solo hace una pasada sin `await` al
+  arrancar, para que un reinicio no espere al siguiente ciclo. También está en
+  `systemJobs.registry.ts` como `youtube-subscriptions`.
 - **Borrar un canal borra la fila primero y avisa al hub después.** El orden
   inverso dejaría una fila que el hub ya no sirve y que nadie puede volver a
   suscribir. Si el unsubscribe falla, la fila sigue borrada y el error va al log.

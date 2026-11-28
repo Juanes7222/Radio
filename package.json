@@ -1,14 +1,30 @@
 {
   "name": "radio-monorepo",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "turbo dev",
     "dev:docker": "docker compose -f docker-compose.dev.yml up --build",
     "build": "turbo build",
     "lint": "turbo lint",
+    "test": "turbo run test",
+    "test:design": "pnpm --filter @radio/web run test tests/design && pnpm --filter @radio/mobile run test tests/design",
+    "typecheck": "turbo run typecheck",
+    "design:review": "node scripts/design-review/cli.ts",
+    "verify": "pnpm run typecheck && pnpm run test && pnpm run design:review",
     "dev:web": "turbo dev --filter=@radio/web",
     "dev:mobile": "turbo dev --filter=@radio/mobile",
-    "dev:backend": "turbo dev --filter=radio-admin-backend"
+    "dev:backend": "turbo dev --filter=radio-admin-backend",
+    "load:smoke": "node scripts/loadtest/run.mjs smoke",
+    "load:reads": "node scripts/loadtest/run.mjs public-reads",
+    "load:writes": "node scripts/loadtest/run.mjs public-writes",
+    "load:admin": "node scripts/loadtest/run.mjs admin-reads",
+    "load:workers": "node scripts/loadtest/run.mjs worker-reads",
+    "load:capacity": "node scripts/loadtest/run.mjs capacity",
+    "load:capacity:mixed": "node scripts/loadtest/run.mjs capacity-mixed",
+    "load:search": "node scripts/loadtest/run.mjs search-isolated",
+    "load:test": "node --test scripts/loadtest/tests/*.test.mjs",
+    "load:typecheck": "tsc --noEmit -p scripts/loadtest/tsconfig.json"
   },
   "devDependencies": {
     "react": "19.2.3",

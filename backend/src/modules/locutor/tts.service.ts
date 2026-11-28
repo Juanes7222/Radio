@@ -6,7 +6,12 @@ import { config } from "../../config";
 import { logger } from "../../shared/logger/logger";
 import { elevenLabsProvider, getElevenLabsStatus } from "./tts/elevenLabs.provider";
 import { isKokoroReachable, kokoroProvider } from "./tts/kokoro.provider";
-import type { TtsProvider, TtsProviderId } from "./tts/tts.types";
+import { getTextSetting } from "../settings/settings.cache";
+import {
+  TtsProviderConfigError,
+  type TtsProvider,
+  type TtsProviderId,
+} from "./tts/tts.types";
 
 const execFileAsync = promisify(execFile);
 
@@ -18,6 +23,17 @@ const LOG = "TtsService";
  * with no ElevenLabs key configured behaves exactly as it did before.
  */
 const PROVIDERS: TtsProvider[] = [elevenLabsProvider, kokoroProvider];
+
+export type VoiceProviderMode = "auto" | "elevenlabs" | "kokoro";
+
+/**
+ * `auto` intenta el proveedor externo y cae a Kokoro; `elevenlabs` no cae, para
+ * que un problema de configuración se vea; `kokoro` ahorra cuota a propósito.
+ */
+function voiceProviderMode(): VoiceProviderMode {
+  const raw = getTextSetting("voice.provider").trim().toLowerCase();
+  return raw === "elevenlabs" || raw === "kokoro" ? raw : "auto";
+}
 
 let lastProvider: TtsProviderId | null = null;
 let lastProviderAt: Date | null = null;
@@ -47,6 +63,9 @@ export interface SynthesizeResult {
  * station would sound robotic for weeks with nothing pointing at the cause.
  */
 export function preferredProviderId(templateVoice: string | null): TtsProviderId {
+  const mode = voiceProviderMode();
+  if (mode === "kokoro") return "kokoro";
+  if (mode === "elevenlabs") return "elevenlabs";
   return PROVIDERS.find((provider) => provider.isAvailable(templateVoice))?.id ?? "kokoro";
 }
 

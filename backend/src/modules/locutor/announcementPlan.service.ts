@@ -4,6 +4,14 @@ import { getStationTime } from "../../shared/utils/date";
 import { analyzeDay, isFreeMinuteAt, type DayAnalysis } from "./freeWindows.service";
 import { getSettings, type AnnouncementSettings } from "./settings.service";
 
+/**
+ * Márgenes del rail del día. Fueron ajustes mientras el muestreo se hacía por
+ * franjas libres; ahora solo deciden cuánto aire deja el dibujo alrededor de un
+ * programa, así que son constantes y no configuración.
+ */
+const WINDOW_EDGE_MARGIN_MINUTES = 3;
+const MIN_WINDOW_MINUTES = 10;
+
 export interface PlannedSlot {
   minuteOfDay: number;
   plannedFor: Date;
@@ -11,9 +19,16 @@ export interface PlannedSlot {
 
 export interface PlanResult {
   dayKey: string;
+  /** Plan completo del día: los slots conservados más los nuevos. */
   slots: PlannedSlot[];
+  /** Solo los slots que hay que insertar. */
+  newSlots: PlannedSlot[];
+  /** Pendientes que sobran del presupuesto y hay que descartar. */
+  cancelledIds: string[];
   analysis: DayAnalysis;
   droppedByGap: number;
+  budget: number;
+  played: number;
 }
 
 /** Resolves a station-local minute and skips clock times absent on a DST change. */
@@ -160,7 +175,11 @@ export async function replanAnnouncements(date: Date = new Date()): Promise<numb
 
   logger.info("AnnouncementPlan", "Plan reconciled", {
     dayKey: plan.dayKey,
-    slotCount: plan.slots.length,
+    slots: plan.slots.length,
+    added: plan.newSlots.length,
+    cancelled: plan.cancelledIds.length,
+    budget: plan.budget,
+    played: plan.played,
     droppedByGap: plan.droppedByGap,
     freeMinutes: plan.analysis.freeMinutes,
   });

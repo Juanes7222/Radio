@@ -22,7 +22,8 @@ export type AdminPermission =
   | "notices"
   | "logs"
   | "jobs"
-  | "users";
+  | "users"
+  | "settings";
 
 export const ADMIN_PERMISSIONS: AdminPermission[] = [
   "dashboard",
@@ -45,6 +46,7 @@ export const ADMIN_PERMISSIONS: AdminPermission[] = [
   "logs",
   "jobs",
   "users",
+  "settings",
 ];
 
 export const ADMIN_ROLE_LABELS: Record<AdminRole, string> = {
@@ -74,6 +76,7 @@ export const ADMIN_PERMISSION_LABELS: Record<AdminPermission, string> = {
   logs: "Bitácora",
   jobs: "Jobs",
   users: "Usuarios",
+  settings: "Ajustes",
 };
 
 export function hasAdminPermission(
@@ -472,6 +475,14 @@ export interface LocutorStatus {
   timestamp: string;
 }
 
+/**
+ * Whether the stored streamer password can be used.
+ *
+ * `unreadable` means a value exists but the current master key cannot decrypt
+ * it, which is the one case the operator has to fix by writing it again.
+ */
+export type LocutorStreamerPasswordStatus = "stored" | "missing" | "unreadable";
+
 /** Configuration of the hourly announcement scheduler, editable from the panel */
 export interface LocutorAnnouncementSettings {
   id: string;
@@ -479,16 +490,15 @@ export interface LocutorAnnouncementSettings {
   timezone: string;
   perHour: number;
   minGapMinutes: number;
-  windowEdgeMarginMinutes: number;
-  minWindowMinutes: number;
   retryIntervalMinutes: number;
   maxRetries: number;
   respectLiveStreamer: boolean;
   respectScheduledPrograms: boolean;
   streamerUser: string | null;
-  /** Never sent by the backend; read hasStreamerPassword instead */
+  /** Never sent by the backend; the value is write-only through the patch type */
   streamerPassword: null;
-  hasStreamerPassword: boolean;
+  /** stored: usable password; missing: none; unreadable: cannot be decrypted */
+  streamerPasswordStatus: LocutorStreamerPasswordStatus;
   bedsDir: string;
   bedVolume: number;
   trailingSilenceSeconds: number;
@@ -497,8 +507,11 @@ export interface LocutorAnnouncementSettings {
 
 /** Partial update: only the fields present are applied */
 export type LocutorAnnouncementSettingsPatch = Partial<
-  Omit<LocutorAnnouncementSettings, "id" | "updatedAt" | "hasStreamerPassword">
->;
+  Omit<LocutorAnnouncementSettings, "id" | "updatedAt" | "streamerPassword" | "streamerPasswordStatus">
+> & {
+  /** Write-only; an empty value removes the stored password */
+  streamerPassword?: string | null;
+};
 
 /** Why the system would or would not announce right now */
 export type LocutorAnnouncementReason = "ok" | "live_streamer" | "scheduled_program" | "unknown";
@@ -1288,4 +1301,133 @@ export interface PlaybackLogQuery {
 
 export interface PlaybackAudioQuery extends PlaybackLogQuery {
   order?: PlaybackAudioOrder;
+}
+
+// ── Ajustes de la estación ──────────────────────────────────────────────────
+
+/**
+ * Contrato de la pantalla de ajustes. El tipo de vista del backend declara la
+ * sección como `SettingSectionId`; aquí queda como `string` porque la unión
+ * vive en el catálogo y este paquete no lo conoce. Los dos se asignan uno a
+ * otro en el borde de la respuesta.
+ */
+export type SettingFieldType = "number" | "boolean" | "text" | "emailList";
+
+/** De dónde viene el valor efectivo ahora mismo. */
+export type SettingSource = "panel" | "env" | "default";
+
+export interface StationSettingValue {
+  key: string;
+  label: string;
+  description: string;
+  type: SettingFieldType;
+  /**
+   * Un ajuste de tipo `boolean` se manda como booleano de verdad, nunca `0`/`1`:
+   * el backend rechaza el número antes de invocar el parseo del catálogo.
+   */
+  value: string | number | boolean | string[] | null;
+  source: SettingSource;
+  unit: string | null;
+  min: number | null;
+  max: number | null;
+  /** true cuando el consumidor captura el valor al importar. */
+  requiresRestart: boolean;
+  /** Fecha de estación del último guardado, en ISO-8601 como el resto de la API. */
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
+export interface StationSettingsSection {
+  id: string;
+  label: string;
+  description: string;
+  items: StationSettingValue[];
+}
+
+export interface StationSettingsResponse {
+  sections: StationSettingsSection[];
+  /**
+   * Keys the last `PUT /` actually wrote. `GET /` sends neither field, so both
+   * are optional rather than empty-by-default.
+   */
+  applied?: string[];
+  /**
+   * Keys the last `POST /reset` actually dropped. A key with no stored row is
+   * absent from it because there was nothing to clear.
+   */
+  cleared?: string[];
+}
+
+/** Una escritura en `station_settings`, con el valor ya redactado si el ajuste es sensible. */
+export interface StationSettingChange {
+  id: string;
+  key: string;
+  previousValue: string | null;
+  newValue: string | null;
+  changedBy: string;
+  createdAt: string;
+}
+
+export interface StationSettingsChangesResponse {
+  rows: StationSettingChange[];
+}
+
+/**
+ * Where the voice key pool came from. `environment` is the legacy mode: the
+ * table is empty and `ELEVENLABS_API_KEYS` still seeds the pool.
+ */
+export type VoiceKeySource = 'panel' | 'environment';
+
+/** One row of the encrypted provider key table, as the panel reads it. */
+export interface VoiceKeyView {
+  id: string;
+  label: string;
+  /** Last four characters, or `****` when the stored value cannot be decrypted. */
+  hint: string;
+  enabled: boolean;
+  /** False when the master key changed or is missing. */
+  readable: boolean;
+  createdAt: string;
+  updatedAt: string;
+  updatedBy: string | null;
+  available: boolean;
+  blockReason: TtsKeyStatus['blockReason'];
+  blockedUntil: string | null;
+  lastUsedAt: string | null;
+  lastError: string | null;
+  /** Null while the balance of that key has never been read. */
+  balance: TtsBalance | null;
+}
+
+export interface VoiceKeyOverview {
+  keys: VoiceKeyView[];
+  /** Whether the server can encrypt and decrypt at all. */
+  encryptionConfigured: boolean;
+  keySource: VoiceKeySource;
+  poolSize: number;
+  availableKeys: number;
+  /** Pool totals: the number that decides how many keys the station needs. */
+  balance: TtsBalance;
+}
+
+/** Answer of the one-shot synthesis that says which engine is actually working. */
+export interface VoiceKeyTestResult {
+  provider: TtsProviderId;
+  voice: string;
+  durationMs: number;
+}
+
+/**
+ * What a full purge of the old audio bank removed. The counts are separate
+ * because each destination can fail on its own: the panel says what stayed
+ * behind instead of reporting a success it cannot back up.
+ */
+export interface AudioBankPurgeResult {
+  rowsDeleted: number;
+  localFilesRemoved: number;
+  localFilesFailed: number;
+  azuracastFilesRemoved: number;
+  azuracastFilesFailed: number;
+  playlistRemoved: string | null;
+  playlistWarning: string | null;
 }

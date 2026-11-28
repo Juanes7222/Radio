@@ -45,6 +45,13 @@ import { incrementPlayerRenders } from '@/lib/perf';
 import { useStationPlayer } from '@/hooks/useStationPlayer';
 import { formatTrackTime } from '@/lib/time';
 
+/** Tagged so Play Console attributes the install to a share from the player. */
+const PLAY_STORE_SHARE_URL = buildPlayStoreUrl({
+  source: 'app',
+  medium: 'share',
+  campaign: 'player_share',
+});
+
 export default function PlayerScreen() {
   const insets = useSafeAreaInsets();
   const { width, height, fontScale } = useWindowDimensions();
@@ -138,7 +145,7 @@ export default function PlayerScreen() {
   const handleShare = useCallback(async () => {
     // The stream URL is not useful for sharing: the Play Store link promotes
     // the app itself and points Android users to a real install.
-    const appLink = 'https://play.google.com/store/apps/details?id=com.lavozverdad.radio';
+    const appLink = PLAY_STORE_SHARE_URL;
     const message = title
       ? `Estoy escuchando "${title}" de ${artist} en vivo en La Voz de la Verdad.\n\nDescarga la app gratis y escúchala donde quieras:\n${appLink}`
       : `Estoy escuchando La Voz de la Verdad en vivo.\n\nDescarga la app gratis y escúchala donde quieras:\n${appLink}`;

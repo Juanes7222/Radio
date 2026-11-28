@@ -29,6 +29,20 @@ export async function fetchScheduledPlaylistNames(): Promise<Set<string>> {
     .flatMap(({ name }) => typeof name === "string" && name.trim() ? [normalize(name)] : []));
 }
 
+/**
+ * Whether a name AzuraCast reports belongs to the announcement account. The
+ * lookup goes to the panel settings and the account list; the constant is only
+ * the fallback for an unreachable AzuraCast.
+ */
+async function matchesAnnouncementStreamer(streamer: string): Promise<boolean> {
+  try {
+    const identities = await getAnnouncementStreamerIdentities();
+    return identities.has(normalizeStreamerName(streamer));
+  } catch {
+    return sameName(streamer, FALLBACK_ANNOUNCEMENT_STREAMER);
+  }
+}
+
 export interface LiveCheckOptions {
   respectLiveStreamer: boolean;
   respectScheduledPrograms: boolean;

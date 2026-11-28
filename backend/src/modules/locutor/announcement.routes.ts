@@ -200,7 +200,10 @@ router.post("/plan/rebuild", async (_req: Request, res: Response) => {
 /** Alterna el sistema de avisos sin perder el plan ya calculado. */
 router.post("/toggle", async (_req: Request, res: Response) => {
   const settings = await getSettings();
-  const updated = await updateSettings({ enabled: !settings.enabled });
+  const updated = await updateSettings(
+    { enabled: !settings.enabled },
+    req.session?.email ?? "panel"
+  );
 
   if (!updated.enabled) {
     await prisma.announcementSlot.updateMany({

@@ -56,6 +56,50 @@ function staticImports(source: ts.SourceFile): string[] {
   return specifiers;
 }
 
+/**
+ * The modules a test file replaces with `vi.mock`.
+ *
+ * Vitest answers those from the mock registry instead of loading them, so the
+ * edge the static import declares does not exist at runtime. Reading the file
+ * that mocks is the only accurate way to tell a module the suite boots from one
+ * it substitutes.
+ */
+function mockedModules(testFile: string): Set<string> {
+  const mocked = new Set<string>();
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && isViMock(node)) {
+      const [first] = node.arguments;
+      if (first !== undefined && ts.isStringLiteral(first)) {
+        const target = resolveSpecifier(first.text, testFile);
+        if (target !== null) mocked.add(target);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(parse(testFile));
+  return mocked;
+}
+
+function isViMock(node: ts.CallExpression): boolean {
+  const callee = node.expression;
+  return (
+    ts.isPropertyAccessExpression(callee) &&
+    ts.isIdentifier(callee.expression) &&
+    callee.expression.text === "vi" &&
+    callee.name.text === "mock"
+  );
+}
+
+function parse(file: string): ts.SourceFile {
+  return ts.createSourceFile(
+    file,
+    readFileSync(file, "utf8"),
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS
+  );
+}
+
 /** The file a relative specifier points at, when there is one. */
 function resolveSpecifier(specifier: string, from: string): string | null {
   if (!specifier.startsWith(".")) return null;
@@ -132,7 +176,7 @@ describe("the backend suite", () => {
       }
     }
 
-    expect(offenders, "the suite loads the Prisma client").toEqual([]);
+    expect(found, "the suite loads the Prisma client").toEqual([]);
   });
 
   it("never loads the AzuraCast client", () => {
@@ -143,6 +187,6 @@ describe("the backend suite", () => {
       }
     }
 
-    expect(offenders, "the suite loads the AzuraCast client").toEqual([]);
+    expect(found, "the suite loads the AzuraCast client").toEqual([]);
   });
 });

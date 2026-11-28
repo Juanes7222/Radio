@@ -5,6 +5,8 @@
 // option types all come from one supported entry point.
 import { BottomTabBar, Tabs, type BottomTabBarProps } from 'expo-router/js-tabs';
 import { Ionicons } from '@expo/vector-icons';
+import { MiniPlayer } from '@/components/player/MiniPlayer';
+import { PrayerIcon } from '@/components/icons/PrayerIcon';
 import { View, Text, StyleSheet, Pressable, Keyboard, Platform, useWindowDimensions } from 'react-native';
 import type { ReactNode } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
@@ -20,14 +22,13 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useFacebookLive } from '@/hooks/useFacebookLive';
 import { usePrayerAnswers } from '@/hooks/usePrayerAnswers';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { Colors, Fonts, Radii, Typography } from '@/constants/theme';
 import { tick } from '@/lib/haptics';
 import { Durations, Easings, Spring } from '@/constants/motion';
-import { MiniPlayer } from '@/components/player/MiniPlayer';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -213,7 +214,6 @@ export default function TabLayout() {
   const { liveUrl } = useFacebookLive();
   const { unreadAnswerCount } = usePrayerAnswers();
   const insets = useSafeAreaInsets();
-
   // The tab bar's height is ours to set: BottomTabBar spreads the screen
   // options' style LAST, so anything left unset falls back to its own
   // 49 + inset. Height and padding are kept consistent with each other.
@@ -268,7 +268,7 @@ export default function TabLayout() {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         tabBarButton: (props: any) => (
           <TabBarButton {...(props as TabBarButtonProps)} />
-        ),
+        ) as any // eslint-disable-line @typescript-eslint/no-explicit-any
       }}
     >
       <Tabs.Screen
@@ -308,7 +308,7 @@ export default function TabLayout() {
           title: 'Oración',
           tabBarIcon: ({ color, size }) => (
             <View>
-              <Ionicons name="body-outline" size={size - 2} color={color} />
+              <PrayerIcon width={size - 2} height={size - 2} color={color} />
               <UnreadAnswersBadge count={unreadAnswerCount} />
             </View>
           ),

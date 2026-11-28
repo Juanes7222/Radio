@@ -5,7 +5,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import * as Notifications from 'expo-notifications';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { StyleSheet } from 'react-native';
+import { AppState, StyleSheet } from 'react-native';
 import TrackPlayer from 'react-native-track-player';
 import { Ionicons } from '@expo/vector-icons';
 import { useFonts } from 'expo-font';
@@ -27,8 +27,13 @@ import { PrayerAnswersProvider } from '@/hooks/usePrayerAnswers';
 import { useNotificationNavigation } from '@/hooks/useNotificationNavigation';
 import { ensureNotificationChannels, registerDevice, updateFCMToken } from '@/lib/device';
 import { NoticeOverlay } from '@/components/NoticeOverlay';
+import { MaintenanceScreen } from '@/components/MaintenanceScreen';
+import { fetchMaintenanceStatus } from '@radio/api';
+import { BACKEND_URL } from '@/constants/api';
+import type { MaintenanceStatus } from '@radio/types';
 import { PerfOverlay } from '@/components/PerfOverlay';
 import { initPerf, markStartupStage } from '@/lib/perf';
+import { installErrorReporting, reportAppOpen } from '@/lib/telemetryClient';
 import { StationEventSource } from '@/lib/ssePolyfill';
 
 // Polyfill global EventSource para useAzuraCast (packages/api usa EventSource global)
@@ -41,6 +46,8 @@ if (typeof globalThis.EventSource === 'undefined') {
 
 SplashScreen.preventAutoHideAsync();
 initPerf();
+// Installed before the first render so a failure during startup is reported.
+installErrorReporting();
 
 // registerPlaybackService debe ejecutarse una sola vez en toda la vida del proceso.
 // Fast Refresh re-ejecuta este módulo y sin guard provocaría
@@ -69,11 +76,15 @@ export default function RootLayout() {
     IBMPlexMono_500Medium,
   });
   const [appIsReady, setAppIsReady] = useState(false);
+  const [maintenance, setMaintenance] = useState<MaintenanceStatus | null>(null);
 
   useNotificationNavigation();
 
   useEffect(() => {
     async function prepareApp() {
+      // The check runs alongside the audio bootstrap and never throws: an
+      // unavailable backend answers `unknown`, which renders the app.
+      const maintenanceCheck = fetchMaintenanceStatus(BACKEND_URL, 2500);
       try {
         if (fontsLoaded) markStartupStage('fonts_loaded');
         await initTrackPlayer();
@@ -81,6 +92,9 @@ export default function RootLayout() {
         // Android needs the channel before the push token is fetched and before
         // the permission prompt can appear.
         await ensureNotificationChannels();
+        // Telemetry is independent of the first frame and the audio: it runs in
+        // the background and never delays the splash.
+        void reportAppOpen();
         // Device registration is not required for first frame or audio.
         // It runs in the background so slow networks or missing push
         // services never delay the splash. Failures retry on next cold
@@ -91,6 +105,11 @@ export default function RootLayout() {
       } catch (e) {
         console.warn('Error durante la inicializacion:', e);
       } finally {
+        // The splash hides only after the answer: the maintenance screen is the
+        // first frame, not something that replaces the app one tick later.
+        const check = await maintenanceCheck;
+        if (check.state === 'enabled') setMaintenance(check.status);
+
         setAppIsReady(true);
         await SplashScreen.hideAsync();
         markStartupStage('splash_hidden');
@@ -100,6 +119,21 @@ export default function RootLayout() {
       void prepareApp();
     }
   }, [fontsLoaded, fontError]);
+
+  // Coming back to the app is the moment to notice that a maintenance window
+  // started or ended while it was in the background. There is no polling.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+
+      void fetchMaintenanceStatus(BACKEND_URL, 2500).then((check) => {
+        if (check.state === 'enabled') setMaintenance(check.status);
+        if (check.state === 'disabled') setMaintenance(null);
+      });
+    });
+
+    return () => subscription.remove();
+  }, []);
 
   useEffect(() => {
     const sub = Notifications.addPushTokenListener((tokenData) => {
@@ -140,6 +174,24 @@ export default function RootLayout() {
             </ProgramSubscriptionsProvider>
           </FacebookLiveProvider>
           {__DEV__ && process.env.EXPO_PUBLIC_SHOW_PERF_OVERLAY === '1' && <PerfOverlay />}
+          {maintenance ? (
+            <MaintenanceScreen status={maintenance} />
+          ) : (
+            <FacebookLiveProvider>
+              <PrayerAnswersProvider>
+                <Stack
+                  screenOptions={{
+                    headerShown: false,
+                    contentStyle: { backgroundColor: Colors.background },
+                  }}
+                >
+                  <Stack.Screen name="(tabs)" />
+                </Stack>
+                <NoticeOverlay />
+              </PrayerAnswersProvider>
+            </FacebookLiveProvider>
+          )}
+          <PerfOverlay />
           <StatusBar style="light" />
         </SafeAreaProvider>
       </BottomSheetModalProvider>

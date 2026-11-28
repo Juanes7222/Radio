@@ -1,7 +1,9 @@
 import axios from "axios";
 import { config } from "../../../config";
 import { logger } from "../../../shared/logger/logger";
+import { getNumberSetting, getTextSetting } from "../../settings/settings.cache";
 import { ApiKeyLease, ApiKeyPool, type ApiKeySnapshot } from "./apiKeyPool.service";
+import { parseVoiceMap } from "./voiceMap";
 import {
   TtsProviderConfigError,
   type TtsProvider,
@@ -9,8 +11,32 @@ import {
   type TtsSynthesisRequest,
 } from "./tts.types";
 
-const settings = config.locutor.tts.elevenLabs;
-const pool = new ApiKeyPool(settings.apiKeys);
+const connectionSettings = config.locutor.tts.elevenLabs;
+const pool = new ApiKeyPool(connectionSettings.apiKeys);
+
+/**
+ * Where the current pool came from. "environment" is the legacy mode that
+ * `voice-keys:backfill` retires: the table is empty and `ELEVENLABS_API_KEYS`
+ * still seeds it.
+ */
+let apiKeySource: ElevenLabsKeySource = "environment";
+
+export type ElevenLabsKeySource = "panel" | "environment";
+
+/**
+ * La configuración de voz se lee en cada llamada: el panel es su dueño y un
+ * valor capturado al importar dejaría la voz anterior hasta reiniciar.
+ */
+function voiceSettings() {
+  return {
+    modelId: getTextSetting("voice.elevenLabsModel"),
+    outputFormat: getTextSetting("voice.elevenLabsOutputFormat"),
+    defaultVoiceId: getTextSetting("voice.defaultVoiceId"),
+    stability: getNumberSetting("voice.elevenLabsStability"),
+    similarityBoost: getNumberSetting("voice.elevenLabsSimilarity"),
+    voiceIdByTemplateVoice: parseVoiceMap(getTextSetting("voice.voiceMap")),
+  };
+}
 
 const LOG = "TtsElevenLabs";
 
@@ -40,7 +66,7 @@ const subscriptions = new Map<number, SubscriptionInfo>();
  */
 async function readSubscription(lease: ApiKeyLease): Promise<SubscriptionInfo> {
   const now = new Date();
-  const ttlMs = settings.subscriptionCacheMinutes * 60_000;
+  const ttlMs = connectionSettings.subscriptionCacheMinutes * 60_000;
   const cached = subscriptions.get(lease.index);
 
   if (cached && now.getTime() - cached.checkedAt.getTime() < ttlMs) {
@@ -54,7 +80,7 @@ async function readSubscription(lease: ApiKeyLease): Promise<SubscriptionInfo> {
       character_count?: number;
       character_limit?: number;
       next_character_count_reset_unix?: number | null;
-    }>(`${settings.baseUrl}/v1/user/subscription`, {
+    }>(`${connectionSettings.baseUrl}/v1/user/subscription`, {
       headers: { "xi-api-key": lease.key },
       timeout: config.locutor.tts.requestTimeoutMs,
     });
@@ -152,9 +178,9 @@ function readFailureDetail(err: unknown): { httpStatus: number | null; status: s
  */
 export function resolveVoiceId(templateVoice: string | null): string | null {
   const mapped =
-    templateVoice === null ? undefined : settings.voiceIdByTemplateVoice[templateVoice];
+    templateVoice === null ? undefined : current.voiceIdByTemplateVoice[templateVoice];
 
-  return mapped || settings.defaultVoiceId || null;
+  return mapped || current.defaultVoiceId || null;
 }
 
 /**
@@ -165,7 +191,10 @@ export function resolveVoiceId(templateVoice: string | null): string | null {
  */
 function isConfigured(): boolean {
   if (pool.isEmpty) return false;
-  return Boolean(settings.defaultVoiceId) || Object.keys(settings.voiceIdByTemplateVoice).length > 0;
+  const current = voiceSettings();
+  return (
+    Boolean(current.defaultVoiceId) || Object.keys(current.voiceIdByTemplateVoice).length > 0
+  );
 }
 
 function clampSpeed(speed: number): number {
@@ -180,15 +209,16 @@ async function requestAudio(
   speed: number,
   signal?: AbortSignal
 ): Promise<Buffer> {
+  const current = voiceSettings();
   const response = await axios.post(
-    `${settings.baseUrl}/v1/text-to-speech/${encodeURIComponent(voiceId)}` +
-      `?output_format=${encodeURIComponent(settings.outputFormat)}`,
+    `${connectionSettings.baseUrl}/v1/text-to-speech/${encodeURIComponent(voiceId)}` +
+      `?output_format=${encodeURIComponent(current.outputFormat)}`,
     {
       text,
-      model_id: settings.modelId,
+      model_id: current.modelId,
       voice_settings: {
-        stability: settings.stability,
-        similarity_boost: settings.similarityBoost,
+        stability: current.stability,
+        similarity_boost: current.similarityBoost,
         speed,
       },
     },
@@ -256,7 +286,7 @@ function handleFailure(
     return error;
   }
 
-  const until = new Date(Date.now() + settings.transientCooldownMinutes * 60_000);
+  const until = new Date(Date.now() + connectionSettings.transientCooldownMinutes * 60_000);
   lease.block("transient", message, until);
   logger.warn(LOG, "Request failed without touching the quota, parking the key briefly", {
     keyIndex: lease.index,
@@ -282,7 +312,7 @@ export const elevenLabsProvider: TtsProvider = {
 
     if (!voiceId) {
       throw new TtsProviderConfigError(
-        "No hay una voz de ElevenLabs para esta plantilla. Define ELEVENLABS_VOICE_IDS o ELEVENLABS_DEFAULT_VOICE_ID."
+        "No hay una voz de ElevenLabs para esta plantilla. Configura el mapa de voces o la voz por defecto en los ajustes de voz."
       );
     }
 
@@ -331,15 +361,6 @@ export interface ElevenLabsKeyStatus extends ApiKeySnapshot {
   balance: ElevenLabsBalance;
 }
 
-export interface ElevenLabsStatus {
-  configured: boolean;
-  modelId: string;
-  keys: ElevenLabsKeyStatus[];
-  availableKeys: number;
-  /** Pool totals. `resetAt` is the earliest reset, i.e. the first key to return. */
-  balance: ElevenLabsBalance;
-}
-
 function toBalance(info: SubscriptionInfo | undefined): ElevenLabsBalance {
   const used = info?.charactersUsed ?? null;
   const limit = info?.characterLimit ?? null;
@@ -379,6 +400,41 @@ function totalBalance(keys: ElevenLabsKeyStatus[]): ElevenLabsBalance {
   };
 }
 
+export interface ElevenLabsStatus {
+  configured: boolean;
+  modelId: string;
+  keys: ElevenLabsKeyStatus[];
+  availableKeys: number;
+  /** Pool totals. `resetAt` is the earliest reset, i.e. the first key to return. */
+  balance: ElevenLabsBalance;
+  /** The pool was seeded from the panel table or from the environment. */
+  apiKeySource: ElevenLabsKeySource;
+}
+
+/**
+ * Replaces the pool with the keys the panel holds. An empty list falls back to
+ * `ELEVENLABS_API_KEYS` and says so in the log, so a deployment that has not
+ * run the backfill keeps announcing.
+ *
+ * The subscription cache is dropped because it is indexed by pool position: a
+ * key that moved would otherwise be credited with another account's balance.
+ */
+export function reloadApiKeys(keys: readonly string[]): void {
+  const fromPanel = keys.length > 0;
+
+  apiKeySource = fromPanel ? "panel" : "environment";
+  pool.reload(fromPanel ? keys : connectionSettings.apiKeys);
+  subscriptions.clear();
+
+  logger.info(
+    LOG,
+    fromPanel
+      ? "API key pool rebuilt from the panel"
+      : "API key pool rebuilt from the environment (legacy mode)",
+    { keys: pool.size }
+  );
+}
+
 export function getElevenLabsStatus(): ElevenLabsStatus {
   const keys = pool.snapshot().map((key) => ({
     ...key,
@@ -387,10 +443,11 @@ export function getElevenLabsStatus(): ElevenLabsStatus {
 
   return {
     configured: isConfigured(),
-    modelId: settings.modelId,
+    modelId: voiceSettings().modelId,
     keys,
     availableKeys: pool.availableCount(),
     balance: totalBalance(keys),
+    apiKeySource,
   };
 }
 

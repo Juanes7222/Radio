@@ -1,5 +1,6 @@
 import { config } from "../../config";
 import { logger } from "../logger/logger";
+import { getTextSetting } from "../../modules/settings/settings.cache";
 
 export const BOGOTA_TIME_ZONE = "America/Bogota";
 
