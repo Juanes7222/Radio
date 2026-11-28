@@ -21,7 +21,8 @@ describe('font scaling', () => {
     expect(picker).toMatch(/maxFontSizeMultiplier/);
   });
 
-  it('caps the scale of the text inside the player fixed geometry', () => {
-    expect(read('app/(tabs)/index.tsx')).toMatch(/maxFontSizeMultiplier/);
+  it('lets track details wrap and caps the digits inside the fixed timer circle', () => {
+    expect(read('components/player/NowPlayingInfo.tsx')).not.toMatch(/numberOfLines|maxFontSizeMultiplier/);
+    expect(read('components/player/SleepTimerBubble.tsx')).toMatch(/maxFontSizeMultiplier/);
   });
 });

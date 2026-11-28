@@ -1,25 +1,29 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Pressable, RefreshControl } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Pressable, RefreshControl, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useLocalSearchParams } from 'expo-router';
-import { useBottomTabBarHeight } from 'expo-router/js-tabs';
-import Animated, { FadeIn, FadeInDown, FadeOut, LinearTransition, Easing, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
-import { fetchSchedule, fetchScheduleCategories, mergeConsecutiveScheduleItems } from '@radio/api';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import Animated, { FadeOut, LinearTransition, Easing, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { mergeConsecutiveScheduleItems } from '@radio/api';
 import type { ScheduleItem, ScheduleCategorySummary } from '@radio/types';
-import { BACKEND_URL } from '@/constants/api';
-import { Colors, Typography } from '@/constants/theme';
+import { Colors, Spacing, Typography } from '@/constants/theme';
 import { tick } from '@/lib/haptics';
 import { PressScale } from '@/components/ui/PressScale';
 import { Spring } from '@/constants/motion';
 import { Entrances } from '@/constants/motion';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
-import { formatScheduleTime, getBogotaDayOfWeek } from '@/lib/time';
-import { SCHEDULE_CACHE_TTL_MS, readScheduleCache, writeScheduleCache } from '@/lib/scheduleCache';
+import { formatScheduleTime, getBogotaDayOfWeek, getScheduleHighlights, isScheduledNow } from '@/lib/time';
+import { SCHEDULE_CACHE_TTL_MS, readScheduleCache, refreshScheduleCache } from '@/lib/scheduleCache';
 import { AppBottomSheet } from '@/components/ui/AppBottomSheet';
 import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { ShimmerBox } from '@/components/ui/Shimmer';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
+
+import { useScheduleClock } from '@/hooks/useScheduleClock';
+import { ProgramHighlights } from '@/components/player/ProgramHighlights';
+import { normalizeTitle } from '@/lib/formatMedia';
+import { useProgramSubscriptions } from '@/hooks/useProgramSubscriptions';
+import { requestProgramNotificationAccess } from '@/lib/device';
 
 const DAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const DAYS_FULL = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
@@ -97,7 +101,7 @@ function ViewToggle({ mode, onChange }: { mode: ViewMode; onChange: (mode: ViewM
         <Ionicons
           name="grid-outline"
           size={15}
-          color={mode === 'categories' ? Colors.textBright : TEXT_MUTED}
+          color={mode === 'categories' ? Colors.textOnSignal : TEXT_MUTED}
         />
         <Text style={[styles.viewToggleText, mode === 'categories' && styles.viewToggleTextActive]}>
           Por categoría
@@ -114,7 +118,7 @@ function ViewToggle({ mode, onChange }: { mode: ViewMode; onChange: (mode: ViewM
         <Ionicons
           name="time-outline"
           size={15}
-          color={mode === 'chronological' ? Colors.textBright : TEXT_MUTED}
+          color={mode === 'chronological' ? Colors.textOnSignal : TEXT_MUTED}
         />
         <Text style={[styles.viewToggleText, mode === 'chronological' && styles.viewToggleTextActive]}>
           Cronológico
@@ -250,7 +254,7 @@ function ProgramRow({
       >
         <View style={[styles.rowDot, { backgroundColor: accent.dot }]} />
         <View style={styles.rowInfo}>
-          <Text style={styles.rowTitle} numberOfLines={1}>{program.title}</Text>
+          <Text style={styles.rowTitle} numberOfLines={2}>{program.title}</Text>
           <Text style={styles.rowTime}>
             {startTime} → {endTime}
             {program.slots && program.slots > 1 ? ` · ${program.slots} bloques` : ''}
@@ -377,7 +381,7 @@ function TimelineRow({
         style={[styles.timelineCard, isNow && styles.timelineCardNow]}
       >
         <View style={styles.timelineCardTop}>
-          <Text style={styles.timelineTitle} numberOfLines={1}>
+          <Text style={styles.timelineTitle} numberOfLines={2}>
             {program.title}
           </Text>
           {isLive && (
@@ -408,19 +412,14 @@ function TimelineRow({
 /* Pantalla principal                                                  */
 /* ------------------------------------------------------------------ */
 
-function normalizeTitle(title: string): string {
-  return title
-    .toLowerCase()
-    .trim()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
-}
-
 export default function ScheduleScreen() {
   const insets = useSafeAreaInsets();
-  const tabBarHeight = useBottomTabBarHeight();
-  const { programTitle } = useLocalSearchParams<{ programTitle?: string }>();
-  const handledProgramRef = useRef<string | null>(null);
+  const router = useRouter();
+  const { programTitle, programStart } = useLocalSearchParams<{ programTitle?: string; programStart?: string }>();
+  const { subscribedPrograms, notifiablePrograms, toggleSubscription } = useProgramSubscriptions();
+  const now = useScheduleClock();
+  const { width, fontScale } = useWindowDimensions();
+  const compactDays = width < 400 || fontScale > 1.25;
   const [schedule, setSchedule] = useState<ScheduleItem[]>([]);
   const [categories, setCategories] = useState<ScheduleCategorySummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -430,93 +429,75 @@ export default function ScheduleScreen() {
   const [viewMode, setViewMode] = useState<ViewMode>('categories');
   const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(new Set());
 
-  const currentDay = getBogotaDayOfWeek(new Date());
+  const currentDay = getBogotaDayOfWeek(now);
   const [selectedDay, setSelectedDay] = useState(dayToPosition(currentDay));
   const [refreshing, setRefreshing] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const refreshPending = useRef(false);
 
   const handleRefresh = useCallback(async () => {
+    if (refreshPending.current) return;
+    refreshPending.current = true;
     setRefreshing(true);
-    try {
-      const [data, categoryData] = await Promise.all([
-        fetchSchedule(BACKEND_URL),
-        fetchScheduleCategories(BACKEND_URL),
-      ]);
-      if (data) setSchedule(data);
-      if (categoryData) setCategories(categoryData);
-      if (data && categoryData) {
-        await writeScheduleCache({
-          schedule: data,
-          categories: categoryData,
-          timestamp: Date.now(),
-        });
-      }
-    } catch (err) {
-      console.error('Error refreshing schedule:', err);
-    } finally {
-      setRefreshing(false);
+    const snapshot = await refreshScheduleCache();
+    if (snapshot) {
+      setSchedule(snapshot.schedule);
+      setCategories(snapshot.categories);
     }
+    setLoadFailed(!snapshot);
+    setRefreshing(false);
+    refreshPending.current = false;
   }, []);
 
   useEffect(() => {
     let mounted = true;
-
-    async function loadSchedule() {
+    async function load() {
       const cached = await readScheduleCache();
-
-      if (mounted && cached) {
+      if (!mounted) return;
+      if (cached) {
         setSchedule(cached.schedule);
         setCategories(cached.categories);
+        setLoading(false);
+        if (Date.now() - cached.timestamp < SCHEDULE_CACHE_TTL_MS) return;
       }
 
-      if (cached && Date.now() - cached.timestamp < SCHEDULE_CACHE_TTL_MS) {
-        if (mounted) setLoading(false);
-        return;
+      const snapshot = await refreshScheduleCache();
+      if (!mounted) return;
+      if (snapshot) {
+        setSchedule(snapshot.schedule);
+        setCategories(snapshot.categories);
       }
-
-      try {
-        const [data, categoryData] = await Promise.all([
-          fetchSchedule(BACKEND_URL),
-          fetchScheduleCategories(BACKEND_URL),
-        ]);
-        if (!mounted) return;
-        if (data) setSchedule(data);
-        if (categoryData) setCategories(categoryData);
-        if (data && categoryData) {
-          await writeScheduleCache({
-            schedule: data,
-            categories: categoryData,
-            timestamp: Date.now(),
-          });
-        }
-      } catch (err) {
-        console.error('Error fetching schedule:', err);
-      } finally {
-        if (mounted) setLoading(false);
-      }
+      setLoadFailed(!snapshot);
+      setLoading(false);
     }
-
-    loadSchedule();
-
-    return () => {
-      mounted = false;
-    };
+    void load();
+    return () => { mounted = false; };
   }, []);
 
-  // Open the program detail modal when the user arrives from a
-  // program_start notification carrying the program title.
-  useEffect(() => {
-    const target = typeof programTitle === 'string' ? programTitle.trim() : '';
-    if (!target || handledProgramRef.current === target) return;
-    if (loading || schedule.length === 0) return;
+  const openProgram = useCallback((program: ScheduleItem) => {
+    setSelectedDay(dayToPosition(getBogotaDayOfWeek(program.start_timestamp)));
+    setSelectedCategoryId(null);
+    setSelectedProgram(program);
+  }, []);
 
-    const normalized = normalizeTitle(target);
-    const found = schedule.find((item) => normalizeTitle(item.title) === normalized);
-    if (found) {
-      handledProgramRef.current = target;
-      setSelectedDay(dayToPosition(getBogotaDayOfWeek(found.start_timestamp)));
-      setSelectedProgram(found);
-    }
-  }, [programTitle, loading, schedule]);
+  useEffect(() => {
+    const key = typeof programTitle === 'string' ? normalizeTitle(programTitle) : '';
+    if (!key || loading || schedule.length === 0) return;
+    const matching = schedule.filter((item) => normalizeTitle(item.title) === key);
+    const found = programStart
+      ? matching.find((program) => String(program.start_timestamp) === programStart)
+      : matching.find((program) => isScheduledNow(program, now)) ??
+        matching.find((program) => program.start_timestamp > now) ??
+        matching[0];
+
+    if (found) openProgram(found);
+    router.setParams({ programTitle: undefined, programStart: undefined });
+  }, [programTitle, programStart, loading, schedule, now, openProgram, router]);
+
+  const highlights = React.useMemo(() => getScheduleHighlights(schedule, now), [schedule, now]);
+  const selectedProgramKey = selectedProgram ? normalizeTitle(selectedProgram.title) : '';
+  const canSetReminder = notifiablePrograms.some((title) => normalizeTitle(title) === selectedProgramKey);
+  const hasReminder = subscribedPrograms.some((title) => normalizeTitle(title) === selectedProgramKey);
 
   const dayPrograms = React.useMemo(() => {
     const selectedDayIndex = positionToDay(selectedDay);
@@ -532,10 +513,14 @@ export default function ScheduleScreen() {
 
     return mergeConsecutiveScheduleItems(programsForDay);
   }, [schedule, selectedDay, selectedCategoryId]);
+  const visiblePrograms = React.useMemo(
+    () => dayPrograms.map((program) => ({ ...program, is_now: isScheduledNow(program, now) })),
+    [dayPrograms, now],
+  );
 
   const sections: ScheduleSection[] = React.useMemo(() => {
     const groups = new Map<string, ScheduleSection>();
-    for (const item of dayPrograms) {
+    for (const item of visiblePrograms) {
       const key = item.category?.id ?? '__none__';
       const existing = groups.get(key);
       if (existing) {
@@ -553,7 +538,7 @@ export default function ScheduleScreen() {
       };
       return indexOf(a.category) - indexOf(b.category);
     });
-  }, [dayPrograms, categories]);
+  }, [visiblePrograms, categories]);
 
   const selectedCategory = categories.find(c => c.id === selectedCategoryId) ?? null;
   const totalSlots = sections.reduce((acc, section) => acc + section.items.length, 0);
@@ -625,11 +610,11 @@ export default function ScheduleScreen() {
     if (viewMode === 'chronological') {
       return (
         <Animated.View layout={LinearTransition.duration(260)}>
-          {dayPrograms.map((program, index) => (
+          {visiblePrograms.map((program, index) => (
             <TimelineRow
               key={`${program.id}-${program.start_timestamp}`}
               program={program}
-              isLast={index === dayPrograms.length - 1}
+              isLast={index === visiblePrograms.length - 1}
               onPress={() => setSelectedProgram(program)}
             />
           ))}
@@ -658,7 +643,7 @@ export default function ScheduleScreen() {
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <ScrollView
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: tabBarHeight + 24 }]}
+        contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -671,50 +656,45 @@ export default function ScheduleScreen() {
         {/* Cabecera */}
         <ScreenHeader
           title="Programación"
-          subtitle="Todos nuestros programas, de lunes a domingo. Selecciona un día para ver los detalles."
+          subtitle="Horarios de la emisora en hora de Colombia."
         />
 
-        {/* Selector de Días */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.daysScroll}
-          contentContainerStyle={styles.daysContainer}
-        >
+        {loadFailed && (
+          <Pressable onPress={() => void handleRefresh()} style={styles.refreshError} accessibilityRole="button">
+            <Text style={styles.refreshErrorText}>No pudimos actualizar la programación. Reintentar</Text>
+          </Pressable>
+        )}
+        {(highlights.current || highlights.next) && (
+          <View style={styles.highlights}>
+            <ProgramHighlights {...highlights} onOpen={openProgram} />
+          </View>
+        )}
+
+        <View style={styles.daysContainer}>
           {DAYS.map((day, i) => (
-            <Animated.View
+            <TouchableOpacity
               key={day}
-              entering={Entrances.enterList(Math.min(i * 28, 160))}
-              layout={LinearTransition.duration(200)}
+              onPress={() => {
+                if (selectedDay !== i) tick();
+                setSelectedDay(i);
+              }}
+              activeOpacity={0.8}
+              style={[
+                styles.dayPill,
+                compactDays && styles.dayPillCompact,
+                selectedDay === i && styles.dayPillSelected,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={currentDay === positionToDay(i) ? `${DAYS_FULL[i]}, hoy` : DAYS_FULL[i]}
+              accessibilityState={{ selected: selectedDay === i }}
             >
-              <TouchableOpacity
-                onPress={() => {
-                  if (selectedDay !== i) tick();
-                  setSelectedDay(i);
-                }}
-                activeOpacity={0.8}
-                style={[
-                  styles.dayPill,
-                  selectedDay === i && styles.dayPillSelected,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={DAYS_FULL[i]}
-                accessibilityState={{ selected: selectedDay === i }}
-                accessibilityHint={currentDay === positionToDay(i) ? 'Hoy' : 'Cambiar a este dia'}
-              >
-                <Text style={[
-                  styles.dayText,
-                  selectedDay === i && styles.dayTextSelected,
-                ]}>
-                  {day}
-                </Text>
-                {currentDay === positionToDay(i) && (
-                  <View style={styles.todayIndicator} />
-                )}
-              </TouchableOpacity>
-            </Animated.View>
+              <Text style={[styles.dayText, selectedDay === i && styles.dayTextSelected]}>{day}</Text>
+              {currentDay === positionToDay(i) && (
+                <View style={[styles.todayIndicator, selectedDay === i && styles.todayIndicatorSelected]} />
+              )}
+            </TouchableOpacity>
           ))}
-        </ScrollView>
+        </View>
 
         {/* Alternar vista por categoría / cronológica */}
         <ViewToggle mode={viewMode} onChange={setViewMode} />
@@ -793,7 +773,7 @@ export default function ScheduleScreen() {
             <Ionicons name="close" size={22} color={Colors.textMuted} />
           </Pressable>
         </View>
-        <View style={styles.modalBody}>
+        <BottomSheetScrollView contentContainerStyle={styles.modalBody}>
           {selectedProgram?.category && (
             <>
               <View style={styles.detailRow}>
@@ -841,7 +821,24 @@ export default function ScheduleScreen() {
               {selectedProgram?.type === 'streamer' ? 'Programa en vivo' : 'Programa automático'}
             </Text>
           </View>
-        </View>
+          {selectedProgram && canSetReminder && (
+            <Pressable
+              style={styles.reminderButton}
+              onPress={async () => {
+                tick();
+                if (hasReminder || await requestProgramNotificationAccess()) {
+                  toggleSubscription(selectedProgram.title);
+                }
+              }}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: hasReminder }}
+              accessibilityLabel="Recordatorio del programa"
+            >
+              <Ionicons name={hasReminder ? 'notifications' : 'notifications-outline'} color={Colors.signalLight} size={20} />
+              <Text style={styles.reminderText}>{hasReminder ? 'Recordatorio activado' : 'Recordarme este programa'}</Text>
+            </Pressable>
+          )}
+        </BottomSheetScrollView>
       </AppBottomSheet>
     </View>
   );
@@ -856,23 +853,38 @@ const styles = StyleSheet.create({
     padding: 20,
     paddingBottom: 40,
   },
-  daysScroll: {
-    marginBottom: 12,
+  refreshError: { minHeight: 48, justifyContent: 'center', marginBottom: Spacing.sm },
+  refreshErrorText: { ...Typography.captionStrong, color: Colors.signalLight },
+  highlights: { marginTop: Spacing.sm },
+  reminderButton: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Colors.signalMuted,
+    paddingHorizontal: Spacing.md,
+    borderRadius: 12,
   },
+  reminderText: { ...Typography.bodyStrong, color: Colors.text, flex: 1 },
   daysContainer: {
-    gap: 8,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs,
+    marginVertical: Spacing.md,
   },
   dayPill: {
+    flex: 1,
     minWidth: 48,
     minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingHorizontal: Spacing.xs,
+    paddingVertical: Spacing.sm,
     borderRadius: 12,
     backgroundColor: CARD_BG,
     position: 'relative',
   },
+  dayPillCompact: { flexGrow: 0, flexBasis: '23%' },
   dayPillSelected: {
     backgroundColor: Colors.accent,
   },
@@ -881,7 +893,7 @@ const styles = StyleSheet.create({
     color: TEXT_MUTED,
   },
   dayTextSelected: {
-    color: Colors.textBright,
+    color: Colors.textOnSignal,
   },
   todayIndicator: {
     position: 'absolute',
@@ -892,6 +904,7 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: CIAN,
   },
+  todayIndicatorSelected: { backgroundColor: Colors.textOnSignal },
   viewToggle: {
     flexDirection: 'row',
     backgroundColor: CARD_BG,
@@ -908,6 +921,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     minHeight: 48,
+    paddingHorizontal: Spacing.xs,
     paddingVertical: 10,
     borderRadius: 10,
   },
@@ -918,9 +932,11 @@ const styles = StyleSheet.create({
     ...Typography.bodyStrong,
     fontSize: 13,
     color: TEXT_MUTED,
+    flexShrink: 1,
+    textAlign: 'center',
   },
   viewToggleTextActive: {
-    color: Colors.textBright,
+    color: Colors.textOnSignal,
   },
   filterButton: {
     flexDirection: 'row',
@@ -1078,12 +1094,12 @@ const styles = StyleSheet.create({
   },
   timelineRow: {
     flexDirection: 'row',
-    gap: 12,
-    marginBottom: 16,
+    gap: Spacing.sm,
+    marginBottom: Spacing.sm,
   },
   timelineTime: {
     ...Typography.bodyStrong,
-    width: 74,
+    width: 64,
     fontSize: 13,
     color: TEXT_MUTED,
     textAlign: 'right',
@@ -1125,13 +1141,11 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
   },
   timelineCardTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+    alignItems: 'flex-start',
+    gap: Spacing.xs,
   },
   timelineTitle: {
     ...Typography.bodyStrong,
-    flex: 1,
     color: Colors.textBright,
   },
   timelineMeta: {
@@ -1152,6 +1166,7 @@ const styles = StyleSheet.create({
   },
   timelineRange: {
     ...Typography.caption,
+    flexShrink: 1,
     color: TEXT_MUTED,
   },
   emptyState: {

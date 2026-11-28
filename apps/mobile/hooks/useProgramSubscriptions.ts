@@ -1,5 +1,5 @@
 // hooks/useProgramSubscriptions.ts
-import { useState, useEffect, useCallback } from 'react';
+import { createContext, createElement, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
 import { DeviceEventEmitter } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { normalizeTitle } from '@/lib/formatMedia';
@@ -23,8 +23,8 @@ const CATALOG_CACHE_TTL_MS = 1000 * 60 * 60 * 24;
 function parseStoredSubscriptions(raw: string | null): string[] {
   if (!raw) return [];
   try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((title): title is string => typeof title === 'string') : [];
   } catch {
     return [];
   }
@@ -137,7 +137,7 @@ async function syncSubscriptionsToServer(subscriptions: string[]): Promise<void>
   }
 }
 
-export function useProgramSubscriptions() {
+function useStoredProgramSubscriptions() {
   const [subscribedPrograms, setSubscribedPrograms] = useState<string[]>([]);
   const [notifiablePrograms, setNotifiablePrograms] = useState<string[]>([]);
   const [hydrated, setHydrated] = useState(false);
@@ -155,13 +155,13 @@ export function useProgramSubscriptions() {
 
       // The catalog load already pruned stored subscriptions against the
       // server list, so what remains here is both user chosen and notifiable.
-      const stored = parseStoredSubscriptions(await AsyncStorage.getItem(SUBSCRIPTIONS_KEY));
+      const stored = parseStoredSubscriptions(storedRaw);
       const hasStoredSubscriptions = storedRaw !== null;
       const defaults = catalog.defaults.filter(
         (title) => !stored.some((item) => normalizeTitle(item) === normalizeTitle(title))
       );
 
-      const restored = hasStoredSubscriptions && stored.length > 0 ? stored : defaults;
+      const restored = hasStoredSubscriptions ? stored : defaults;
       if (!hasStoredSubscriptions) {
         await AsyncStorage.setItem(SUBSCRIPTIONS_KEY, JSON.stringify(restored));
       }
@@ -186,9 +186,9 @@ export function useProgramSubscriptions() {
   // the defaults, so a fresh install is subscribed without a manual toggle.
   useEffect(() => {
     if (!hydrated) return;
-    AsyncStorage.setItem(SUBSCRIPTIONS_KEY, JSON.stringify(subscribedPrograms)).then(() => {
-      DeviceEventEmitter.emit(SUBSCRIPTIONS_EVENT);
-    });
+    AsyncStorage.setItem(SUBSCRIPTIONS_KEY, JSON.stringify(subscribedPrograms))
+      .then(() => DeviceEventEmitter.emit(SUBSCRIPTIONS_EVENT))
+      .catch(() => {});
     syncSubscriptionsToServer(subscribedPrograms);
   }, [hydrated, subscribedPrograms]);
 
@@ -211,10 +211,24 @@ export function useProgramSubscriptions() {
   }, []);
 
   return {
+    isLoading: !hydrated,
     subscribedPrograms,
     notifiablePrograms,
     toggleSubscription,
     subscribeAll,
     unsubscribeAll
   };
+}
+
+const ProgramSubscriptionsContext = createContext<ReturnType<typeof useStoredProgramSubscriptions> | null>(null);
+
+export function ProgramSubscriptionsProvider({ children }: { children: ReactNode }) {
+  const subscriptions = useStoredProgramSubscriptions();
+  return createElement(ProgramSubscriptionsContext.Provider, { value: subscriptions }, children);
+}
+
+export function useProgramSubscriptions() {
+  const subscriptions = useContext(ProgramSubscriptionsContext);
+  if (!subscriptions) throw new Error('ProgramSubscriptionsProvider is required');
+  return subscriptions;
 }

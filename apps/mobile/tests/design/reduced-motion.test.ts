@@ -17,7 +17,7 @@ describe('reduced motion', () => {
   it('keeps one source for the preference', () => {
     for (const file of [
       'components/player/DialVivo.tsx',
-      'components/player/NextUpCard.tsx',
+      'components/player/NowPlayingInfo.tsx',
       'app/(tabs)/_layout.tsx',
     ]) {
       expect(read(file)).toMatch(/useReducedMotion/);

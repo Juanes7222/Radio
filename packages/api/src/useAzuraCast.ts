@@ -48,7 +48,7 @@ export interface UseAzuraCastReturn {
 /**
  * Realtime AzuraCast now-playing data for a single station.
  *
- * Guideline: mount this hook in exactly one screen (the player). Each mount
+ * Mount this hook once per app. Each mount
  * opens its own SSE/WebSocket connection plus a polling fallback, so using it
  * in more than one screen duplicates connections and drains battery. If other
  * screens need the data, lift it into a shared context (same pattern as
@@ -63,19 +63,28 @@ export function useAzuraCast({
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchNowPlaying = useCallback(async (): Promise<NowPlayingData | null> => {
+  const updateNowPlaying = useCallback((next: NowPlayingData) => {
+    const fingerprint = JSON.stringify(next);
+    setData((previous) => previous && JSON.stringify(previous) === fingerprint ? previous : next);
+    setError(null);
+    setIsLoading(false);
+  }, []);
+
+  const fetchNowPlaying = useCallback(async (signal?: AbortSignal): Promise<NowPlayingData | null> => {
     try {
       const response = await axios.get<NowPlayingData>(`${apiBaseUrl}/api/nowplaying`, {
         timeout: 10000,
         headers: { Accept: 'application/json' },
+        signal,
       });
+      if (signal?.aborted) return null;
       let responseData = response.data;
       const urlBase = apiBaseUrl || (typeof window !== 'undefined' ? window.location.origin : '');
       responseData = toSameOriginMediaUrls(rewriteLocalhostUrls(responseData, urlBase), urlBase);
-      setData(responseData);
-      setError(null);
+      updateNowPlaying(responseData);
       return responseData;
     } catch (err) {
+      if (signal?.aborted) return null;
       if (axios.isAxiosError(err)) {
         if (err.code === 'ECONNABORTED') {
           setError('Tiempo de espera agotado. Verifica la conexión.');
@@ -89,13 +98,15 @@ export function useAzuraCast({
       }
       return null;
     } finally {
-      setIsLoading(false);
+      if (!signal?.aborted) setIsLoading(false);
     }
-  }, [apiBaseUrl]);
+  }, [apiBaseUrl, updateNowPlaying]);
 
   useEffect(() => {
     if (!enabled) return;
 
+    const controller = new AbortController();
+    const { signal } = controller;
     let eventSource: EventSource | null = null;
     let ws: WebSocket | null = null;
     let fallbackInterval: ReturnType<typeof setInterval> | null = null;
@@ -104,7 +115,7 @@ export function useAzuraCast({
     let retryCount = 0;
     let activeShortcode: string | null = null;
     let lastDataAt = Date.now();
-    let receivedFrames = 0;
+    let pendingFetch: Promise<NowPlayingData | null> | null = null;
     const RECONNECT_DELAYS = [5000, 10000, 15000, 30000, 60000];
     // A transport that stays open but stops emitting is indistinguishable from a
     // healthy one to every error path, so silence retires it on its own. The
@@ -118,13 +129,27 @@ export function useAzuraCast({
       lastDataAt = Date.now();
     };
 
-    const fetchAndMark = async (): Promise<NowPlayingData | null> => {
-      const fresh = await fetchNowPlaying();
-      if (fresh) markDataReceived();
-      return fresh;
+    const fetchAndMark = (): Promise<NowPlayingData | null> => {
+      pendingFetch ??= fetchNowPlaying(signal).then((fresh) => {
+        if (fresh) markDataReceived();
+        return fresh;
+      }).finally(() => {
+        pendingFetch = null;
+      });
+      return pendingFetch;
+    };
+
+    const closeTransport = () => {
+      const currentSource = eventSource;
+      const currentSocket = ws;
+      eventSource = null;
+      ws = null;
+      currentSource?.close();
+      currentSocket?.close();
     };
 
     const setupRealTime = (shortcode: string) => {
+      if (signal.aborted) return;
       // Re-entry guard. Both a reconnect timer and a slow-poll upgrade can reach
       // this function, so teardown of the previous transport belongs here rather
       // than being duplicated at each call site.
@@ -136,14 +161,7 @@ export function useAzuraCast({
         clearInterval(fallbackInterval);
         fallbackInterval = null;
       }
-      if (eventSource) {
-        eventSource.close();
-        eventSource = null;
-      }
-      if (ws) {
-        ws.close();
-        ws = null;
-      }
+      closeTransport();
 
       let baseUrl = apiBaseUrl;
       if (!baseUrl && typeof window !== 'undefined') {
@@ -155,7 +173,8 @@ export function useAzuraCast({
 
       if (typeof EventSource !== 'undefined') {
         const sseUrl = `${baseUrl}/api/live/nowplaying/sse?cf_connect=${cfConnectStr}`;
-        eventSource = new EventSource(sseUrl);
+        const source = new EventSource(sseUrl);
+        eventSource = source;
 
         // Handlers go through addEventListener rather than the onopen/onmessage/
         // onerror properties. React Native has no native EventSource, so mobile
@@ -163,14 +182,9 @@ export function useAzuraCast({
         // listener API; assigning the properties creates inert fields that the
         // library never reads, which left the stream silently delivering nothing
         // and froze the screen on its first payload.
-        eventSource.addEventListener('open', () => {
-          retryCount = 0;
-        });
-
-        eventSource.addEventListener('message', (event) => {
-          if (!event.data) return;
+        source.addEventListener('message', (event) => {
+          if (eventSource !== source || !event.data) return;
           const raw = event.data;
-          receivedFrames += 1;
           try {
             // Rewrite localhost URLs to avoid Mixed Content / CSP errors, only
             // when the payload actually contains them (production data does not).
@@ -181,35 +195,31 @@ export function useAzuraCast({
             const parsed = toSameOriginMediaUrls<RealtimeEnvelope>(JSON.parse(rewritten), baseUrl);
             if (parsed?.pub?.data?.np) {
               markDataReceived();
-              setData(parsed.pub.data.np);
-              setIsLoading(false);
-              setError(null);
+              retryCount = 0;
+              updateNowPlaying(parsed.pub.data.np);
             }
           } catch (e) {
-            // TEMPORARY diagnostic: the offending frame decides whether this is
-            // a malformed stream frame or a boundary the parser cut wrong.
-            console.log('[SSE] unparsable frame #' + receivedFrames, 'length=', raw.length, 'payload=', JSON.stringify(raw.slice(0, 160)));
             console.error('Error parsing SSE data:', e);
           }
         });
 
-        eventSource.addEventListener('error', () => {
-          recoverTransport();
+        source.addEventListener('error', () => {
+          if (eventSource === source) recoverTransport();
         });
       } else if (typeof WebSocket !== 'undefined') {
         const wsProtocol = baseUrl.startsWith('https') ? 'wss' : 'ws';
         const hostPath = baseUrl.replace(/^https?:\/\//, '') || 'localhost:3000';
         const wsUrl = `${wsProtocol}://${hostPath}/api/live/nowplaying/websocket`;
         
-        ws = new WebSocket(wsUrl);
+        const socket = new WebSocket(wsUrl);
+        ws = socket;
 
-        ws.onopen = () => {
-          retryCount = 0;
-          ws?.send(JSON.stringify({ subs }));
+        socket.onopen = () => {
+          if (ws === socket) socket.send(JSON.stringify({ subs }));
         };
 
-        ws.onmessage = (event) => {
-          if (!event.data) return;
+        socket.onmessage = (event) => {
+          if (ws !== socket || !event.data) return;
           try {
             // Rewrite localhost URLs to avoid Mixed Content / CSP errors, only
             // when the payload actually contains them (production data does not).
@@ -221,21 +231,20 @@ export function useAzuraCast({
             const parsed = toSameOriginMediaUrls<RealtimeEnvelope>(JSON.parse(rewritten), baseUrl);
             if (parsed?.pub?.data?.np) {
               markDataReceived();
-              setData(parsed.pub.data.np);
-              setIsLoading(false);
-              setError(null);
+              retryCount = 0;
+              updateNowPlaying(parsed.pub.data.np);
             }
           } catch (e) {
             console.error('Error parsing WS data:', e);
           }
         };
 
-        ws.onerror = () => {
-          ws?.close();
+        socket.onerror = () => {
+          if (ws === socket) recoverTransport();
         };
 
-        ws.onclose = () => {
-          recoverTransport();
+        socket.onclose = () => {
+          if (ws === socket) recoverTransport();
         };
       } else {
         fallbackInterval = setInterval(fetchAndMark, Math.max(pollInterval, 10000));
@@ -249,14 +258,8 @@ export function useAzuraCast({
      * leaving the screen frozen while the others recover.
      */
     const recoverTransport = () => {
-      if (eventSource) {
-        eventSource.close();
-        eventSource = null;
-      }
-      if (ws) {
-        ws.close();
-        ws = null;
-      }
+      if (signal.aborted || reconnectTimeout) return;
+      closeTransport();
 
       void fetchAndMark();
 
@@ -281,6 +284,7 @@ export function useAzuraCast({
     }, IDLE_CHECK_INTERVAL_MS);
 
     fetchAndMark().then((initialData) => {
+      if (signal.aborted) return;
       if (initialData?.station?.shortcode) {
         activeShortcode = initialData.station.shortcode;
         setupRealTime(activeShortcode);
@@ -302,13 +306,13 @@ export function useAzuraCast({
     });
 
     return () => {
-      if (eventSource) eventSource.close();
-      if (ws) ws.close();
+      controller.abort();
+      closeTransport();
       if (fallbackInterval) clearInterval(fallbackInterval);
       if (reconnectTimeout) clearTimeout(reconnectTimeout);
       if (idleTimer) clearInterval(idleTimer);
     };
-  }, [apiBaseUrl, enabled, fetchNowPlaying, pollInterval]);
+  }, [apiBaseUrl, enabled, fetchNowPlaying, pollInterval, updateNowPlaying]);
 
   const requestSong = useCallback(
     (requestId: string) => requestSongApi(apiBaseUrl, requestId),

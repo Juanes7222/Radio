@@ -158,6 +158,7 @@ function PlayPauseIcon({ isPlaying, glyphSize }: { isPlaying: boolean; glyphSize
 interface PlayerControlsProps {
   isPlaying: boolean;
   isBuffering: boolean;
+  canPlay: boolean;
   isFavorite: boolean;
   onTogglePlay: () => void;
   onToggleFavorite: () => void;
@@ -167,6 +168,7 @@ interface PlayerControlsProps {
 function PlayerControlsImpl({
   isPlaying,
   isBuffering,
+  canPlay,
   isFavorite,
   onTogglePlay,
   onToggleFavorite,
@@ -248,18 +250,15 @@ function PlayerControlsImpl({
         onPress={handlePlay}
         onPressIn={() => { playPressed.value = withTiming(1, { duration: 110 }); }}
         onPressOut={() => { playPressed.value = withTiming(0, { duration: 160, easing: Easing.out(Easing.ease) }); }}
-        style={[styles.playButton, playStyle]}
-        accessibilityLabel={isBuffering ? 'Cargando emisión' : isPlaying ? 'Pausar' : 'Reproducir'}
+        style={[styles.playButton, !canPlay && styles.playButtonDisabled, playStyle]}
+        disabled={!canPlay}
+        accessibilityLabel={isBuffering ? 'Cancelar conexión' : isPlaying ? 'Pausar' : 'Reproducir'}
         accessibilityRole="button"
-        accessibilityState={{ busy: isBuffering }}
-        accessibilityHint={isPlaying ? 'Pausa la emisión en vivo' : 'Reanuda la emisión en vivo'}
+        accessibilityState={{ busy: isBuffering, disabled: !canPlay }}
         hitSlop={12}
       >
-        {isBuffering ? (
-          <BufferingArc playSize={metrics.playSize} />
-        ) : (
-          <PlayPauseIcon isPlaying={isPlaying} glyphSize={metrics.playGlyphSize} />
-        )}
+        {isBuffering && <BufferingArc playSize={metrics.playSize} />}
+        <PlayPauseIcon isPlaying={isPlaying || isBuffering} glyphSize={metrics.playGlyphSize} />
       </AnimatedPressable>
 
       <AnimatedPressable
@@ -284,6 +283,7 @@ function createStyles(metrics: PlayerControlMetrics) {
   return StyleSheet.create({
     row: {
       flexDirection: 'row',
+      flexWrap: 'wrap',
       alignItems: 'center',
       justifyContent: 'center',
       gap: metrics.gap,
@@ -310,6 +310,7 @@ function createStyles(metrics: PlayerControlMetrics) {
       justifyContent: 'center',
       ...Shadows.signal,
     },
+    playButtonDisabled: { opacity: 0.65 },
   });
 }
 

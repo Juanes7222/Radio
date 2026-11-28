@@ -105,17 +105,19 @@ router.get("/search", async (req, res) => {
   const publicUrl = buildPublicUrl(req);
 
   try {
-    const page = Math.max(1, Number(req.query.page ?? 1));
-    const perPage = Math.min(
-      SEARCH_MAX_PAGE_SIZE,
-      Math.max(1, Number(req.query.per_page ?? SEARCH_DEFAULT_PAGE_SIZE))
-    );
-    const search = normalizeSearch(String(req.query.search ?? ""));
+    const requestedPage = typeof req.query.page === "string" ? Number(req.query.page) : 1;
+    const requestedSize = typeof req.query.per_page === "string" ? Number(req.query.per_page) : SEARCH_DEFAULT_PAGE_SIZE;
+    const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+    const perPage = Number.isSafeInteger(requestedSize) && requestedSize > 0
+      ? Math.min(SEARCH_MAX_PAGE_SIZE, requestedSize)
+      : SEARCH_DEFAULT_PAGE_SIZE;
+    const search = typeof req.query.search === "string" ? normalizeSearch(req.query.search) : "";
+    const discovery = !search && req.query.sort === "discovery";
 
-    const allSongs = await getAllRequestableSongs(toProxyRequest(req), publicUrl);
+    const allSongs = await getAllRequestableSongs(toProxyRequest(req), discovery);
     const result = searchRequestableSongs(allSongs, search, page, perPage);
 
-    res.status(200).json(result);
+    res.status(200).json(rewriteInternalUrls(result, publicUrl));
   } catch (err) {
     if (isConnectionError(err)) {
       return res.status(502).json({ error: "AzuraCast not available yet" });

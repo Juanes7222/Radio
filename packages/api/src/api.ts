@@ -105,13 +105,15 @@ export async function requestSong(
   requestId: string
 ): Promise<SongRequestResult> {
   try {
-    await axios.post(`${apiBaseUrl}/api/requests/${requestId}`);
+    await axios.post(`${apiBaseUrl}/api/requests/${requestId}`, undefined, { timeout: TIMEOUT_MS });
     return { success: true };
   } catch (err) {
     if (axios.isAxiosError(err)) {
       const serverMessage: string | undefined =
         err.response?.data?.message ?? err.response?.data?.error;
-      if (serverMessage) return { success: false, errorMessage: serverMessage };
+      if (typeof serverMessage === 'string' && serverMessage.trim()) {
+        return { success: false, errorMessage: serverMessage };
+      }
       if (err.code === 'ECONNABORTED') {
         return { success: false, errorMessage: 'Tiempo de espera agotado.' };
       }
@@ -150,14 +152,15 @@ export async function submitFeedback(
 
 export async function fetchRequestableSongs(
   apiBaseUrl: string,
-  options: { page?: number; perPage?: number; search?: string } = {}
+  options: { page?: number; perPage?: number; search?: string; sort?: 'discovery' } = {}
 ): Promise<SongRequest[]> {
-  const { page = 1, perPage = 25, search = '' } = options;
+  const { page = 1, perPage = 25, search = '', sort } = options;
   const params: Record<string, string> = {
     page: String(page),
     per_page: String(perPage),
   };
   if (search.trim()) params.search = search.trim();
+  if (sort) params.sort = sort;
 
   const response = await axios.get(`${apiBaseUrl}/api/search`, {
     params,

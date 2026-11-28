@@ -347,6 +347,7 @@ router.get("/stream", (req: Request, res: Response) => {
 });
 
 router.get("/my/:deviceId", async (req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "no-store");
   const { deviceId } = req.params;
 
   if (!isValidDeviceId(deviceId)) {
@@ -376,27 +377,23 @@ router.get("/my/:deviceId", async (req: Request, res: Response) => {
 
 router.get("/:id", async (req: Request, res: Response) => {
   const { id } = req.params;
+  res.setHeader("Cache-Control", "no-store");
+  const isAdmin = isAdminAuthenticated(req);
+  const deviceId = claimedDeviceId(req);
+
+  if (!isAdmin && !isValidDeviceId(deviceId)) {
+    res.status(403).json({ error: "No autorizado para esta petición" });
+    return;
+  }
 
   try {
-    const entry = await prisma.prayerRequest.findUnique({
-      where: { id: String(id) },
+    const entry = await prisma.prayerRequest.findFirst({
+      where: isAdmin ? { id: String(id) } : { id: String(id), deviceId },
     });
 
     if (!entry) {
       res.status(404).json({ error: "Peticion no encontrada" });
       return;
-    }
-
-    // Admin can fetch any prayer; owner can fetch own prayer.
-    // For backwards compatibility with app versions that don't send deviceId,
-    // allow unauthenticated fetch by id (id is a random UUID capability).
-    // If a deviceId is provided, enforce ownership.
-    if (!isAdminAuthenticated(req)) {
-      const clientDeviceId = claimedDeviceId(req);
-      if (clientDeviceId && entry.deviceId && clientDeviceId !== entry.deviceId) {
-        res.status(403).json({ error: "No autorizado para esta peticion" });
-        return;
-      }
     }
 
     res.json(entry);

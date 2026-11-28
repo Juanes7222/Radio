@@ -1,6 +1,5 @@
-import { ActivityIndicator, StyleSheet, Text } from 'react-native';
-import Animated, { FadeInDown, FadeOutUp, Easing } from 'react-native-reanimated';
-import { Colors, Radii, Spacing } from '@/constants/theme';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { Colors, Fonts, Radii, Spacing } from '@/constants/theme';
 
 interface ConnectionBannerProps {
   reconnectAttempt: number;
@@ -26,9 +25,7 @@ export function ConnectionBanner({
   const message = error ?? (isDegraded ? metadataError : `Reconectando… intento ${reconnectAttempt}`);
 
   return (
-    <Animated.View
-      entering={FadeInDown.duration(260).easing(Easing.bezier(0.16, 1, 0.3, 1))}
-      exiting={FadeOutUp.duration(180).easing(Easing.bezier(0.4, 0, 1, 1))}
+    <View
       style={[
         styles.banner,
         hasAudioProblem
@@ -44,10 +41,10 @@ export function ConnectionBanner({
       {isReconnecting && (
         <ActivityIndicator size="small" color="#fff" style={styles.spinner} />
       )}
-      <Text style={styles.bannerText} numberOfLines={2}>
+      <Text style={styles.bannerText}>
         {message}
       </Text>
-    </Animated.View>
+    </View>
   );
 }
 
@@ -59,12 +56,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingVertical: 10,
     borderRadius: Radii.md,
-    marginBottom: Spacing.sm,
     borderWidth: StyleSheet.hairlineWidth,
   },
   bannerAmber: { backgroundColor: 'rgba(146,64,14,0.85)', borderColor: Colors.warning },
   bannerRed: { backgroundColor: 'rgba(127,29,29,0.85)', borderColor: Colors.danger },
   bannerDegraded: { backgroundColor: Colors.surfaceElevated, borderColor: Colors.borderGlass },
-  bannerText: { color: '#fef3c7', fontSize: 13, flex: 1 },
+  bannerText: { fontFamily: Fonts.bodyMedium, color: '#fef3c7', fontSize: 13, lineHeight: 18, flex: 1 },
   spinner: { marginRight: 8 },
 });

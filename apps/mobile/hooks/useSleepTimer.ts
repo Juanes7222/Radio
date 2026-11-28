@@ -9,7 +9,7 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export const SLEEP_PRESETS = [15, 30, 60, 90] as const; // minutos
+export const SLEEP_PRESETS = [15, 30, 45, 60] as const;
 
 const END_TIME_KEY = 'sleep-timer-end-time';
 

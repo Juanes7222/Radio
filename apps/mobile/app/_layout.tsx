@@ -7,19 +7,22 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StyleSheet } from 'react-native';
 import TrackPlayer from 'react-native-track-player';
-import { useFonts, Fraunces_600SemiBold, Fraunces_700Bold } from '@expo-google-fonts/fraunces';
-import {
-  InstrumentSans_400Regular,
-  InstrumentSans_500Medium,
-  InstrumentSans_600SemiBold,
-  InstrumentSans_700Bold,
-} from '@expo-google-fonts/instrument-sans';
-import { IBMPlexMono_500Medium } from '@expo-google-fonts/ibm-plex-mono';
+import { Ionicons } from '@expo/vector-icons';
+import { useFonts } from 'expo-font';
+import { Fraunces_600SemiBold } from '@expo-google-fonts/fraunces/600SemiBold';
+import { Fraunces_700Bold } from '@expo-google-fonts/fraunces/700Bold';
+import { InstrumentSans_400Regular } from '@expo-google-fonts/instrument-sans/400Regular';
+import { InstrumentSans_500Medium } from '@expo-google-fonts/instrument-sans/500Medium';
+import { InstrumentSans_600SemiBold } from '@expo-google-fonts/instrument-sans/600SemiBold';
+import { InstrumentSans_700Bold } from '@expo-google-fonts/instrument-sans/700Bold';
+import { IBMPlexMono_500Medium } from '@expo-google-fonts/ibm-plex-mono/500Medium';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { ReduceMotion, ReducedMotionConfig } from 'react-native-reanimated';
 import { initTrackPlayer, PlaybackService } from '../service';
 import { Colors } from '@/constants/theme';
 import { FacebookLiveProvider } from '@/hooks/useFacebookLive';
+import { StationPlayerProvider } from '@/hooks/useStationPlayer';
+import { ProgramSubscriptionsProvider } from '@/hooks/useProgramSubscriptions';
 import { PrayerAnswersProvider } from '@/hooks/usePrayerAnswers';
 import { useNotificationNavigation } from '@/hooks/useNotificationNavigation';
 import { ensureNotificationChannels, registerDevice, updateFCMToken } from '@/lib/device';
@@ -55,7 +58,8 @@ if (!globalThis.__trackPlayerRegistered) {
 }
 
 export default function RootLayout() {
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
+    ...Ionicons.font,
     Fraunces_600SemiBold,
     Fraunces_700Bold,
     InstrumentSans_400Regular,
@@ -71,7 +75,7 @@ export default function RootLayout() {
   useEffect(() => {
     async function prepareApp() {
       try {
-        markStartupStage('fonts_loaded');
+        if (fontsLoaded) markStartupStage('fonts_loaded');
         await initTrackPlayer();
         markStartupStage('trackplayer_ready');
         // Android needs the channel before the push token is fetched and before
@@ -92,10 +96,10 @@ export default function RootLayout() {
         markStartupStage('splash_hidden');
       }
     }
-    if (fontsLoaded) {
-      prepareApp();
+    if (fontsLoaded || fontError) {
+      void prepareApp();
     }
-  }, [fontsLoaded]);
+  }, [fontsLoaded, fontError]);
 
   useEffect(() => {
     const sub = Notifications.addPushTokenListener((tokenData) => {
@@ -107,7 +111,7 @@ export default function RootLayout() {
     return () => sub.remove();
   }, []);
 
-  if (!appIsReady || !fontsLoaded) {
+  if (!appIsReady) {
     return null;
   }
 
@@ -119,19 +123,23 @@ export default function RootLayout() {
       <BottomSheetModalProvider>
         <SafeAreaProvider>
           <FacebookLiveProvider>
-            <PrayerAnswersProvider>
-              <Stack
-                screenOptions={{
-                  headerShown: false,
-                  contentStyle: { backgroundColor: Colors.background },
-                }}
-              >
-                <Stack.Screen name="(tabs)" />
-              </Stack>
-              <NoticeOverlay />
-            </PrayerAnswersProvider>
+            <ProgramSubscriptionsProvider>
+              <StationPlayerProvider>
+                <PrayerAnswersProvider>
+                  <Stack
+                    screenOptions={{
+                      headerShown: false,
+                      contentStyle: { backgroundColor: Colors.background },
+                    }}
+                  >
+                    <Stack.Screen name="(tabs)" />
+                  </Stack>
+                  <NoticeOverlay />
+                </PrayerAnswersProvider>
+              </StationPlayerProvider>
+            </ProgramSubscriptionsProvider>
           </FacebookLiveProvider>
-          <PerfOverlay />
+          {__DEV__ && process.env.EXPO_PUBLIC_SHOW_PERF_OVERLAY === '1' && <PerfOverlay />}
           <StatusBar style="light" />
         </SafeAreaProvider>
       </BottomSheetModalProvider>
