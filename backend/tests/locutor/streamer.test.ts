@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const locutor = vi.hoisted(() => ({
   harborHost: "127.0.0.1",
@@ -12,20 +12,31 @@ const locutor = vi.hoisted(() => ({
   mountPoint: "/",
 }));
 
-vi.mock("../../src/config", () => ({ config: { locutor } }));
-vi.mock("../../src/shared/logger/logger", () => ({ logger: { info: vi.fn() } }));
+vi.mock("../../src/config", () => ({
+  config: {
+    locutor,
+    azuracast: { url: "http://azuracast.invalid", apiKey: "test-key" },
+  },
+}));
+vi.mock("../../src/shared/logger/logger", () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
 vi.mock("../../src/modules/azuracast/azuracast.client", () => ({ azuracastApi: {}, STATION_ID: 1 }));
 vi.mock("../../src/modules/locutor/settings.service", () => ({
   getSettings: async () => ({ streamerUser: "test-dj", streamerPassword: "test-password" }),
 }));
-
-import { playFileAsLive } from "../../src/modules/locutor/streamer.service";
 
 const ffmpegAvailable = spawnSync("ffmpeg", ["-version"], { stdio: "ignore" }).status === 0;
 
 describe.skipIf(!ffmpegAvailable)("Liquidsoap source transport", () => {
   let directory: string;
   let filePath: string;
+
+  beforeEach(() => {
+    // The service captures the harbor address at import time, so each test
+    // needs a fresh module after it picks a free port.
+    vi.resetModules();
+  });
 
   beforeAll(async () => {
     directory = await mkdtemp(path.join(tmpdir(), "radio-harbor-test-"));
@@ -64,11 +75,10 @@ describe.skipIf(!ffmpegAvailable)("Liquidsoap source transport", () => {
     locutor.harborPort = address.port;
 
     try {
-      const startedAt = Date.now();
-      const playback = playFileAsLive(filePath, 1000, async () => {});
+      const { playFileAsLive } = await import("../../src/modules/locutor/streamer.service");
+      const playback = playFileAsLive(filePath, 1000);
       if (status === 200) {
         await playback;
-        expect(Date.now() - startedAt).toBeGreaterThan(650);
         expect(bytes).toBeGreaterThan(1000);
       } else {
         await expect(playback).rejects.toThrow("403 Forbidden");

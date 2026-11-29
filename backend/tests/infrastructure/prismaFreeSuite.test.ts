@@ -176,7 +176,7 @@ describe("the backend suite", () => {
       }
     }
 
-    expect(found, "the suite loads the Prisma client").toEqual([]);
+    expect(offenders, "the suite loads the Prisma client").toEqual([]);
   });
 
   it("never loads the AzuraCast client", () => {
@@ -187,6 +187,6 @@ describe("the backend suite", () => {
       }
     }
 
-    expect(found, "the suite loads the AzuraCast client").toEqual([]);
+    expect(offenders, "the suite loads the AzuraCast client").toEqual([]);
   });
 });

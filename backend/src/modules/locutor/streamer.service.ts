@@ -1,159 +1,361 @@
 import net from "net";
-import { spawn, type ChildProcess } from "child_process";
-import { randomBytes } from "crypto";
+import fs from "fs";
+import axios from "axios";
 import { config } from "../../config";
 import { logger } from "../../shared/logger/logger";
-import { azuracastApi, STATION_ID } from "../azuracast/azuracast.client";
-import { getSettings, updateSettings } from "./settings.service";
+import { STATION_ID } from "../azuracast/azuracast.client";
+import { getSettings } from "./settings.service";
 
-const STREAMER_USERNAME = "avsisos_auto";
-const CONNECT_TIMEOUT_MS = 5_000;
-const REQUEST_TIMEOUT_MS = 8_000;
+const azApi = axios.create({
+  baseURL: `${config.azuracast.url}/api`,
+  headers: { "X-API-Key": config.azuracast.apiKey },
+});
 
-let playing = false;
+const HARBOR_HOST = config.locutor.harborHost;
+const HARBOR_PORT = config.locutor.harborPort;
+const MOUNT_POINT = config.locutor.mountPoint;
 
-interface StreamerCredentials {
-  username: string;
-  password: string;
+/**
+ * Username the account is created with when the panel has no credentials. It is
+ * the login, not what AzuraCast reports: `nowplaying.live.streamer_name` carries
+ * the display name, and the account is created with the station name.
+ */
+const DEFAULT_STREAMER_USERNAME = "avsisos_auto";
+
+/** Floor for the stream timeout. A short notice still needs the old 30 s. */
+const MIN_STREAM_TIMEOUT_MS = 30_000;
+
+/** Added to the file duration so the socket is not cut while audio is pending. */
+const STREAM_TIMEOUT_MARGIN_MS = 15_000;
+
+/** The identity lookup costs one API call, so it is reused across slots. */
+const IDENTITY_TTL_MS = 5 * 60_000;
+
+interface StreamerDto {
+  id: number;
+  streamer_username: string;
+  display_name?: string | null;
 }
 
-async function getOrCreateAnnouncementStreamer(): Promise<StreamerCredentials> {
-  const settings = await getSettings();
-  const username = settings.streamerUser || config.locutor.streamerUser;
-  const password = settings.streamerPassword || config.locutor.streamerPassword;
+let generatedCredentials: { username: string; password: string } | null = null;
+let identityCache: { at: number; values: Set<string> } | null = null;
+let announcementInFlight = false;
 
-  if (username && password) return { username, password };
-  if (username || password) {
-    throw new Error("Completa el usuario y la contraseña del locutor en el panel o en el entorno");
+/** Same folding as liveState: accents and case must not decide identity. */
+export function normalizeStreamerName(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u030f]/g, "")
+    .trim();
+}
+
+function generatePassword(): string {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  let result = "";
+  for (let i = 0; i < 24; i++) {
+    result += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return result;
+}
+
+async function fetchStreamers(): Promise<StreamerDto[]> {
+  const { data } = await azApi.get<StreamerDto[]>(`/station/${STATION_ID}/streamers`, {
+    timeout: 8_000,
+  });
+  return Array.isArray(data) ? data : [];
+}
+
+/**
+ * Credentials written from the panel win over the environment: the settings row
+ * is what the operator can change without a deploy.
+ */
+async function configuredCredentials(): Promise<{ username: string; password: string } | null> {
+  let settingsUser: string | null = null;
+  let settingsPassword: string | null = null;
+
+  try {
+    const settings = await getSettings();
+    settingsUser = settings.streamerUser;
+    settingsPassword = settings.streamerPassword;
+  } catch (err) {
+    logger.warn("LocutorStreamer", "Could not read the streamer settings", {
+      error: err instanceof Error ? err.message : String(err),
+    });
   }
 
-  const endpoint = `/station/${STATION_ID}/streamers`;
-  const options = { timeout: REQUEST_TIMEOUT_MS };
-  const { data: streamers } = await azuracastApi.get<Array<{ streamer_username: string }>>(endpoint, options);
+  const username = settingsUser ?? (config.locutor.streamerUser || null);
+  const password = settingsPassword ?? (config.locutor.streamerPassword || null);
 
-  if (streamers.some((streamer) => streamer.streamer_username === STREAMER_USERNAME)) {
+  return username && password ? { username, password } : null;
+}
+
+export async function getOrCreateAnnouncementStreamer(): Promise<{
+  username: string;
+  password: string;
+}> {
+  const configured = await configuredCredentials();
+  if (configured) return configured;
+
+  if (generatedCredentials) return generatedCredentials;
+
+  const streamers = await fetchStreamers();
+  const existing = streamers.find((s) => s.streamer_username === DEFAULT_STREAMER_USERNAME);
+
+  if (existing) {
     throw new Error(
-      `El usuario ${STREAMER_USERNAME} ya existe en AzuraCast. Configura su contraseña en Locutor o en LOCUTOR_STREAMER_PASSWORD junto con LOCUTOR_STREAMER_USER.`
+      `La cuenta de locutor "${DEFAULT_STREAMER_USERNAME}" ya existe en AzuraCast y no hay ` +
+        "contraseña guardada. Escríbela en los ajustes de avisos del panel (usuario y contraseña " +
+        "del locutor) para que el sistema pueda emitir."
     );
   }
 
-  const generatedPassword = randomBytes(24).toString("hex");
-  await azuracastApi.post(endpoint, {
-    streamer_username: STREAMER_USERNAME,
-    streamer_password: generatedPassword,
-    display_name: "Locutor automático",
-    comments: "Automatic account for time announcements",
+  const password = generatePassword();
+  const { data } = await azApi.post<StreamerDto>(`/station/${STATION_ID}/streamers`, {
+    streamer_username: DEFAULT_STREAMER_USERNAME,
+    streamer_password: password,
+    display_name: config.locutor.stationName,
+    comments: "Automatic account for hourly announcements",
     is_active: true,
     enforce_schedule: false,
-  }, options);
+  });
 
-  await updateSettings({ streamerUser: STREAMER_USERNAME, streamerPassword: generatedPassword });
-  return { username: STREAMER_USERNAME, password: generatedPassword };
+  generatedCredentials = { username: DEFAULT_STREAMER_USERNAME, password };
+
+  logger.info(
+    "LocutorStreamer",
+    `Streamer created: ${DEFAULT_STREAMER_USERNAME} (ID ${data.id})`
+  );
+
+  return generatedCredentials;
+}
+
+/**
+ * Every name AzuraCast may report for the announcement account: the login, the
+ * configured login and the display name of the matching account. Without the
+ * display name the station's own source reads as a human and is never released,
+ * which is what kept the harbour busy for a day.
+ */
+export async function getAnnouncementStreamerIdentities(): Promise<Set<string>> {
+  if (identityCache && Date.now() - identityCache.at < IDENTITY_TTL_MS) {
+    return identityCache.values;
+  }
+
+  const values = new Set<string>();
+  const add = (value: string | null | undefined): void => {
+    if (typeof value === "string" && value.trim().length > 0) {
+      values.add(normalizeStreamerName(value));
+    }
+  };
+
+  add(DEFAULT_STREAMER_USERNAME);
+  add(config.locutor.stationName);
+
+  const configured = await configuredCredentials();
+  add(configured?.username ?? null);
+  add(config.locutor.streamerUser || null);
+
+  try {
+    const streamers = await fetchStreamers();
+    const usernames = new Set([...values]);
+    for (const streamer of streamers) {
+      if (!usernames.has(normalizeStreamerName(streamer.streamer_username))) continue;
+      add(streamer.display_name);
+    }
+  } catch (err) {
+    // The login is still recognized. Losing the display name only means the
+    // account cannot be told apart when it broadcasts under the station name.
+    logger.warn("LocutorStreamer", "Could not read the streamer list", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  identityCache = { at: Date.now(), values };
+  return values;
+}
+
+/** Drops the cached identity and credentials after a settings change. */
+export function invalidateAnnouncementStreamerCache(): void {
+  identityCache = null;
+  generatedCredentials = null;
+}
+
+/** True between the moment a notice starts and the moment its run settles. */
+export function markAnnouncementStarted(): void {
+  announcementInFlight = true;
+}
+
+export function markAnnouncementFinished(): void {
+  announcementInFlight = false;
+}
+
+export function isAnnouncementInFlight(): boolean {
+  return announcementInFlight;
 }
 
 function streamMp3AsLive(
-  credentials: StreamerCredentials,
+  username: string,
+  password: string,
   filePath: string,
   durationMs: number
 ): Promise<void> {
-  const { harborHost, harborPort, mountPoint } = config.locutor;
-  const authorization = Buffer.from(`${credentials.username}:${credentials.password}`).toString("base64");
-
   return new Promise((resolve, reject) => {
-    const socket = net.createConnection({ host: harborHost, port: harborPort, allowHalfOpen: true });
-    let encoder: ChildProcess | undefined;
-    let received = "";
-    let finished = false;
-    let streamTimeout: NodeJS.Timeout | undefined;
-    const connectTimeout = setTimeout(
-      () => finish(new Error(`Liquidsoap no aceptó la conexión en ${harborHost}:${harborPort}${mountPoint}`)),
-      CONNECT_TIMEOUT_MS
-    );
+    if (!fs.existsSync(filePath)) {
+      return reject(new Error(`File not found: ${filePath}`));
+    }
 
-    function finish(error?: Error): void {
-      if (finished) return;
-      finished = true;
-      clearTimeout(connectTimeout);
-      clearTimeout(streamTimeout);
+    const fileSize = fs.statSync(filePath).size;
+    // A fixed 30 s timer cut any notice longer than half a minute while the
+    // socket was still writing, which is how a stuck source gets created.
+    const timeoutMs = Math.max(MIN_STREAM_TIMEOUT_MS, durationMs + STREAM_TIMEOUT_MARGIN_MS);
+    const readStream = fs.createReadStream(filePath);
+    const auth = Buffer.from(`${username}:${password}`).toString("base64");
+    const socket = new net.Socket();
+    let serverResponse = "";
+    let closed = false;
+
+    function finish(err?: Error) {
+      if (closed) return;
+      closed = true;
       socket.destroy();
-      if (encoder && encoder.exitCode === null) encoder.kill();
-      if (error) reject(error);
+      readStream.destroy();
+      if (err) reject(err);
       else resolve();
     }
 
-    socket.once("connect", () => {
-      socket.write([
-        `SOURCE ${mountPoint} HTTP/1.0`,
-        "Content-Type: audio/mpeg",
-        `Authorization: Basic ${authorization}`,
-        "Ice-Public: 0",
-        "Ice-Name: Locutor automatico",
-        "",
-        "",
-      ].join("\r\n"));
+    socket.connect(HARBOR_PORT, HARBOR_HOST, () => {
+      logger.info("LocutorStreamer", "Connected to harbor, sending headers");
+
+      const headers = [
+        `SOURCE ${MOUNT_POINT} HTTP/1.0`,
+        `Content-Type: audio/mpeg`,
+        `Authorization: Basic ${auth}`,
+        `Content-Length: ${fileSize}`,
+        `Ice-Public: 0`,
+        `Ice-Name: Automatic Locutor`,
+      ].join("\r\n");
+
+      socket.write(headers + "\r\n\r\n");
+
+      readStream.pipe(socket, { end: true });
+      logger.info("LocutorStreamer", "Streaming MP3...", { sizeBytes: fileSize, timeoutMs });
     });
 
-    socket.on("data", (chunk: Buffer) => {
-      if (encoder) return;
-      received += chunk.toString("utf8");
-      const lineEnd = received.indexOf("\n");
-      if (lineEnd === -1) {
-        if (received.length > 4096) finish(new Error("Respuesta inválida de Liquidsoap"));
-        return;
-      }
+    socket.on("data", (data: Buffer) => {
+      const text = data.toString("utf8").trim();
+      serverResponse += text;
+      logger.info("LocutorStreamer", "Server response", { text });
+    });
 
-      const status = received.slice(0, lineEnd).trim();
-      if (!/^HTTP\/\d\.\d 200(?:\s|$)/.test(status) && status !== "OK2") {
-        finish(new Error(`Liquidsoap rechazó la fuente en ${mountPoint}: ${status.slice(0, 100)}`));
-        return;
-      }
+    readStream.on("error", (err) => finish(err));
 
-      clearTimeout(connectTimeout);
-      streamTimeout = setTimeout(
-        () => finish(new Error("Liquidsoap no recibió el audio completo a tiempo")),
-        durationMs + CONNECT_TIMEOUT_MS
-      );
-      logger.info("LocutorStreamer", "Harbor accepted the announcement source", { mountPoint });
+    readStream.on("end", () => {
+      logger.info("LocutorStreamer", "File fully read, socket will close");
+    });
 
-      const ffmpeg = spawn("ffmpeg", [
-        "-nostdin", "-v", "error", "-re", "-i", filePath,
-        "-map", "0:a:0", "-c:a", "copy", "-write_xing", "0", "-f", "mp3", "pipe:1",
-      ], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
-      encoder = ffmpeg;
-
-      ffmpeg.stdout.pipe(socket, { end: false });
-      ffmpeg.stdout.once("error", finish);
-      ffmpeg.once("error", finish);
-      ffmpeg.once("close", (code) => {
-        if (finished) return;
-        if (code !== 0) {
-          finish(new Error(`FFmpeg no pudo transmitir el aviso (código ${code ?? "desconocido"})`));
-          return;
-        }
-        socket.end(() => finish());
+    socket.on("close", () => {
+      logger.info("LocutorStreamer", "Connection closed", {
+        serverResponse: serverResponse.slice(0, 300) || "(empty)",
       });
+
+      if (closed) return;
+      closed = true;
+
+      if (serverResponse.includes("200") || serverResponse.includes("OK2")) {
+        resolve();
+      } else if (serverResponse.includes("401") || serverResponse.includes("403")) {
+        reject(new Error(`Authentication failed: ${serverResponse.slice(0, 200)}`));
+      } else if (serverResponse.includes("404")) {
+        reject(
+          new Error(
+            `Mount point "${MOUNT_POINT}" does not exist: ${serverResponse.slice(0, 200)}`
+          )
+        );
+      } else {
+        // Some Liquidsoap versions do not send any response; if the
+        // connection closed cleanly after piping, assume it worked.
+        resolve();
+      }
     });
 
-    socket.once("end", () => finish(new Error("Liquidsoap cerró la conexión antes de terminar el aviso")));
-    socket.once("close", () => finish(new Error("Se cerró la conexión con Liquidsoap antes de terminar el aviso")));
-    socket.once("error", (error) => {
-      finish(new Error(`Conexión con Liquidsoap en ${harborHost}:${harborPort}${mountPoint}: ${error.message}`));
+    socket.on("error", (err: NodeJS.ErrnoException) => {
+      logger.error("LocutorStreamer", "Socket error", {
+        error: err.message,
+        code: err.code,
+      });
+      if (closed) return;
+      closed = true;
+      readStream.destroy();
+      if (err.code === "ECONNREFUSED") {
+        reject(
+          new Error(
+            `Connection refused to ${HARBOR_HOST}:${HARBOR_PORT}. Check LIQUIDSOAP_HARBOR_PORT`
+          )
+        );
+      } else {
+        reject(err);
+      }
     });
+
+    const timeout = setTimeout(() => {
+      if (!closed) {
+        logger.warn("LocutorStreamer", "Timeout while streaming", {
+          timeoutMs,
+          serverResponse: serverResponse.slice(0, 200) || "(empty)",
+        });
+        finish(new Error(`Timeout: stream did not finish within ${Math.round(timeoutMs / 1000)}s`));
+      }
+    }, timeoutMs);
+
+    socket.on("close", () => clearTimeout(timeout));
   });
 }
 
-export async function playFileAsLive(
-  filePath: string,
-  durationMs: number,
-  beforeConnect: () => Promise<void>
-): Promise<void> {
-  if (playing) throw new Error("Ya hay un aviso en curso");
-  playing = true;
+/**
+ * Sends a file to the harbour. `durationMs` sizes the timeout: a notice longer
+ * than the old fixed 30 s used to be cut in the middle.
+ */
+export async function playFileAsLive(filePath: string, durationMs = 0): Promise<void> {
+  const creds = await getOrCreateAnnouncementStreamer();
+  logger.info("LocutorStreamer", "Using streamer", {
+    username: creds.username,
+  });
+  await streamMp3AsLive(creds.username, creds.password, filePath, durationMs);
+}
+
+/**
+ * Estado del live con el nombre de quien lo ocupa.
+ *
+ * La distinción importa porque el aviso y un DJ humano usan el mismo mount: si
+ * el sistema no puede decir quién está al aire, su única reacción segura sería
+ * asumir, y asumir mal significa cortar a una persona.
+ */
+export interface LiveOwnership {
+  active: boolean;
+  humanStreamer: string | null;
+}
+
+export async function isOwnAnnouncementLive(): Promise<LiveOwnership> {
   try {
-    const credentials = await getOrCreateAnnouncementStreamer();
-    await beforeConnect();
-    await streamMp3AsLive(credentials, filePath, durationMs);
-  } finally {
-    playing = false;
+    const { data } = await azApi.get(`/nowplaying/${STATION_ID}`, { timeout: 8000 });
+    const active = data?.live?.is_live === true;
+    const raw = typeof data?.live?.streamer_name === "string" ? data.live.streamer_name.trim() : "";
+    const name = raw === "" ? null : raw;
+
+    if (!active || name === null) {
+      return { active, humanStreamer: null };
+    }
+
+    const identities = await getAnnouncementStreamerIdentities();
+    const isOwn = identities.has(normalizeStreamerName(name));
+
+    return { active, humanStreamer: isOwn ? null : name };
+  } catch (err) {
+    logger.warn("LocutorStreamer", "Failed to read live ownership", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    // Ante la duda se considera que hay una persona al aire: cortar el stream
+    // de un DJ es mucho peor que dejar un aviso sin finalizar.
+    return { active: true, humanStreamer: "desconocido" };
   }
 }

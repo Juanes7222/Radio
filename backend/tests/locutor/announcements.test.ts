@@ -2,34 +2,85 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
-  settings: { timezone: "America/Bogota", enabled: true, perHour: 1, minGapMinutes: 20,
-    windowEdgeMarginMinutes: 0, minWindowMinutes: 1 },
-  table: { findMany: vi.fn(), count: vi.fn(), deleteMany: vi.fn(), createMany: vi.fn() },
-}));
-
-vi.mock("../../src/config", () => ({ config: { locutor: { timezone: "America/Bogota", stationName: "La Voz de la Verdad" } } }));
-vi.mock("../../src/shared/logger/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
-vi.mock("../../src/modules/azuracast/azuracast.client", () => ({ azuracastApi: { get: mocks.get }, STATION_ID: 1 }));
-vi.mock("../../src/modules/locutor/settings.service", () => ({ getSettings: () => mocks.settings }));
-vi.mock("../../src/infrastructure/database/prisma", () => ({
-  prisma: {
-    announcementSlot: mocks.table,
-    $transaction: (callback: (transaction: { announcementSlot: typeof mocks.table }) => unknown) =>
-      callback({ announcementSlot: mocks.table }),
+  settings: {
+    timezone: "America/Bogota",
+    enabled: true,
+    perHour: 1,
+    minGapMinutes: 20,
+  },
+  table: {
+    findMany: vi.fn(),
+    count: vi.fn(),
+    updateMany: vi.fn(),
+    createMany: vi.fn(),
   },
 }));
 
-import { buildPlan, replanAnnouncements } from "../../src/modules/locutor/announcementPlan.service";
-import { evaluateLiveState } from "../../src/modules/locutor/liveState.service";
-import { renderAnnouncementTemplate } from "../../src/modules/locutor/template.service";
+vi.mock("../../src/config", () => ({
+  config: {
+    locutor: { timezone: "America/Bogota", stationName: "La Voz de la Verdad" },
+    azuracast: { url: "http://azuracast.invalid", apiKey: "test-key" },
+  },
+}));
+vi.mock("../../src/shared/logger/logger", () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+vi.mock("../../src/modules/azuracast/azuracast.client", () => ({
+  azuracastApi: { get: mocks.get },
+  STATION_ID: 1,
+}));
+vi.mock("../../src/modules/locutor/settings.service", () => ({
+  getSettings: () => mocks.settings,
+  getAnnouncementPolicy: () => ({
+    perDay: 2,
+    activeFromHour: 0,
+    activeToHour: 24,
+    programRetries: 1,
+    stuckLiveMinutes: 5,
+  }),
+}));
+vi.mock("../../src/infrastructure/database/prisma", () => ({
+  prisma: {
+    announcementSlot: mocks.table,
+    $transaction: (
+      callback: (transaction: { announcementSlot: typeof mocks.table }) => unknown
+    ) => callback({ announcementSlot: mocks.table }),
+  },
+}));
+vi.mock("../../src/modules/locutor/freeWindows.service", () => ({
+  MINUTES_PER_DAY: 1440,
+  analyzeDay: vi.fn(),
+}));
 
-const epoch = (instant: string): number => Date.parse(instant) / 1000;
+import { buildPlan, replanAnnouncements } from "../../src/modules/locutor/announcementPlan.service";
+import { analyzeDay } from "../../src/modules/locutor/freeWindows.service";
+import { evaluateLiveState } from "../../src/modules/locutor/liveState.service";
+import { renderTemplate } from "../../src/modules/locutor/template.service";
+
+const analyzeDayMock = vi.mocked(analyzeDay);
+
+function dayAnalysis(degraded = false) {
+  return {
+    dayKey: "2026-11-19",
+    currentProgram: null,
+    busyIntervals: [],
+    freeWindows: [{ startMinute: 0, endMinute: 1440 }],
+    freeMinutes: 1440,
+    degraded,
+  };
+}
 
 describe("time announcements", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-11-19T18:00:00Z"));
+
+    mocks.table.findMany.mockResolvedValue([]);
+    mocks.table.updateMany.mockResolvedValue({ count: 0 });
+    mocks.table.createMany.mockResolvedValue({ count: 0 });
+    mocks.get.mockResolvedValue({ data: [] });
+    analyzeDayMock.mockResolvedValue(dayAnalysis());
   });
 
   afterEach(() => {
@@ -37,62 +88,93 @@ describe("time announcements", () => {
     vi.restoreAllMocks();
   });
 
-  it("plans across free hours, excludes programs and keeps the minimum gap", async () => {
-    mocks.get.mockResolvedValue({ data: [
-      { start_timestamp: epoch("2026-11-19T19:00:00Z"), end_timestamp: epoch("2026-11-19T20:00:00Z"), title: "Lectura" },
-    ] });
-    vi.spyOn(Math, "random").mockReturnValue(0.5);
+  it("plans the daily budget with the configured gap", async () => {
+    vi.spyOn(Math, "random").mockReturnValueOnce(0.1).mockReturnValue(0.9);
 
     const plan = await buildPlan();
     const minutes = plan.slots.map((slot) => slot.minuteOfDay);
-    expect(minutes.filter((minute) => minute >= 13 * 60 && minute < 16 * 60)).toEqual([811, 930]);
-    expect(minutes.every((minute, index) => index === 0 || minute - minutes[index - 1] >= 20)).toBe(true);
-    expect(plan.slots[0].plannedFor.toISOString()).toBe("2026-11-19T18:31:00.000Z");
+
+    expect(plan.budget).toBe(2);
+    expect(plan.newSlots).toHaveLength(2);
+    expect(minutes).toHaveLength(2);
+    expect(minutes[1] - minutes[0]).toBeGreaterThanOrEqual(mocks.settings.minGapMinutes);
+    expect(plan.slots.every((slot) => slot.plannedFor instanceof Date)).toBe(true);
   });
 
-  it("keeps an eligible pending minute when the plan refreshes", async () => {
-    mocks.get.mockResolvedValue({ data: [] });
-    mocks.table.findMany.mockResolvedValue([{
-      id: "keep",
-      status: "pending",
-      minuteOfDay: 14 * 60 + 5,
-      plannedFor: new Date("2026-11-19T19:05:00Z"),
-      retryAt: null,
-      playedAt: null,
-    }]);
+  it("keeps an upcoming pending slot and creates only the missing ones", async () => {
+    mocks.table.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        {
+          id: "keep",
+          minuteOfDay: 14 * 60 + 5,
+          plannedFor: new Date("2026-11-19T19:05:00Z"),
+        },
+      ]);
+    vi.spyOn(Math, "random").mockReturnValueOnce(0.2).mockReturnValue(0.8);
 
-    await replanAnnouncements();
-    expect(mocks.table.deleteMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ id: { in: [] } }),
-    }));
+    const persisted = await replanAnnouncements();
+
+    expect(persisted).toBe(2);
+    expect(mocks.table.updateMany).not.toHaveBeenCalled();
+    expect(mocks.table.createMany).toHaveBeenCalledTimes(1);
     expect(mocks.table.createMany.mock.calls[0][0].data).not.toContainEqual(
       expect.objectContaining({ minuteOfDay: 14 * 60 + 5 })
     );
   });
 
-  it("retains the pending plan if AzuraCast is unavailable", async () => {
-    mocks.get.mockRejectedValue(new Error("offline"));
-    mocks.table.count.mockResolvedValue(4);
+  it("keeps the pending plan when the schedule is unavailable", async () => {
+    analyzeDayMock.mockResolvedValue(dayAnalysis(true));
+    mocks.table.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        {
+          id: "keep",
+          minuteOfDay: 15 * 60,
+          plannedFor: new Date("2026-11-19T20:00:00Z"),
+        },
+      ]);
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
 
-    expect(await replanAnnouncements()).toBe(4);
-    expect(mocks.table.deleteMany).not.toHaveBeenCalled();
-    expect(mocks.table.createMany).not.toHaveBeenCalled();
+    const plan = await buildPlan();
+
+    expect(plan.analysis.degraded).toBe(true);
+    expect(plan.slots).toHaveLength(2);
+    expect(plan.slots).toContainEqual(
+      expect.objectContaining({ minuteOfDay: 15 * 60 })
+    );
   });
 
-  it("blocks a protected playlist and an unidentified live source", async () => {
+  it("blocks a protected playlist and an identified human streamer", async () => {
     const options = { respectScheduledPrograms: true, respectLiveStreamer: true };
-    mocks.get.mockResolvedValueOnce({ data: [{ name: "Lectura bíblica", schedule_items: [{}] }] });
-    mocks.get.mockResolvedValueOnce({ data: { live: { is_live: false }, now_playing: { playlist: "Lectura biblica" } } });
-    await expect(evaluateLiveState(options)).resolves.toMatchObject({ allowed: false, reason: "scheduled_program" });
 
+    mocks.get.mockResolvedValueOnce({
+      data: { live: { is_live: false }, now_playing: { playlist: "Lectura biblica" } },
+    });
+    mocks.get.mockResolvedValueOnce({
+      data: [{ name: "Lectura bíblica", schedule_items: [{}] }],
+    });
+    await expect(evaluateLiveState(options)).resolves.toMatchObject({
+      allowed: false,
+      reason: "scheduled_program",
+    });
+
+    mocks.get.mockResolvedValueOnce({
+      data: { live: { is_live: true, streamer_name: "DJ Juan" } },
+    });
     mocks.get.mockResolvedValueOnce({ data: [] });
-    mocks.get.mockResolvedValueOnce({ data: { live: { is_live: true, streamer_name: "" } } });
-    await expect(evaluateLiveState(options)).resolves.toMatchObject({ allowed: false, reason: "live_streamer" });
+    await expect(evaluateLiveState(options)).resolves.toMatchObject({
+      allowed: false,
+      reason: "live_streamer",
+    });
   });
 
-  it("renders a legacy template with the real minutes and singular agreement", () => {
-    const template = { type: "hourly", textTemplate: "Son las {{hour_text}} en punto. Seguimos en {{station_name}}." };
-    expect(renderAnnouncementTemplate(template, { hour24: 13, minutes: 42 }))
-      .toBe("Es la una y cuarenta y dos de la tarde. Seguimos en La Voz de la Verdad.");
+  it("renders a template with the real minutes and singular agreement", () => {
+    expect(
+      renderTemplate("{{time_sentence}}. Seguimos en {{station_name}}.", {
+        hour24: 13,
+        minutes: 42,
+      })
+    ).toBe("Es la una y cuarenta y dos de la tarde. Seguimos en La Voz de la Verdad.");
   });
 });

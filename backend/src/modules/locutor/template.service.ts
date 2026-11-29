@@ -25,7 +25,8 @@ import {
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
 
 /** Station day of year (1 = January 1st), used to rotate templates. */
-function getDayIndex({ year, month, day }: ReturnType<typeof getStationTime>): number {
+function getDayIndex(): number {
+  const { year, month, day } = getStationTime();
   const startOfYear = Date.UTC(year, 0, 0);
   return Math.round((Date.UTC(year, month - 1, day) - startOfYear) / DAY_IN_MS);
 }
@@ -38,21 +39,17 @@ function getDayIndex({ year, month, day }: ReturnType<typeof getStationTime>): n
  * and the planner need it, and the planner also needs the template voice to
  * know which voice engine would answer for that hour.
  */
-export async function getTemplateForHour(
-  hour: number,
-  minute = 0,
-  stationTime = getStationTime()
-): Promise<AnnouncementTemplate> {
+export async function getTemplateForHour(hour: number): Promise<AnnouncementTemplate> {
   const templates = await prisma.announcementTemplate.findMany({
     where: { type: "hourly", active: true },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    orderBy: { createdAt: "asc" },
   });
 
   if (templates.length === 0) {
     throw new Error("No active hourly templates found");
   }
 
-  const index = (hour + minute + getDayIndex(stationTime)) % templates.length;
+  const index = (hour + getDayIndex()) % templates.length;
   return templates[index];
 }
 
@@ -70,11 +67,8 @@ export interface RenderVariables {
  * from the resolved instant, so a template that uses them describes a real
  * clock reading instead of an hour with the minutes missing.
  */
-export function renderTemplate(
-  template: string,
-  variables: RenderVariables = {},
-  stationTime = getStationTime()
-): string {
+export function renderTemplate(template: string, variables: RenderVariables = {}): string {
+  const stationTime = getStationTime();
 
   const hour24 = resolveHour24(variables.hour24, stationTime.hour);
   const minutes = resolveMinutes(variables.minutes, stationTime.minute);
@@ -108,38 +102,13 @@ export function renderTemplate(
   }
 
   return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => {
-    const value = Object.prototype.hasOwnProperty.call(merged, key) ? merged[key] : undefined;
+    const value = merged[key];
     if (value === undefined || value === null) {
       logger.warn("TemplateService", "Unknown template variable", { key, template });
       return "";
     }
     return value;
   });
-}
-
-export function renderAnnouncementTemplate(
-  template: Pick<AnnouncementTemplate, "type" | "textTemplate">,
-  variables: RenderVariables = {},
-  stationTime = getStationTime()
-): string {
-  let text = template.textTemplate;
-  const hasFullTime = /\{\{(?:time_text|time_sentence|time_bare)\}\}/.test(text);
-  const hasMinute = /\{\{(?:minutes|minutes_text)\}\}/.test(text);
-  const hasHour = /\{\{(?:hour|hour24|hour_text)\}\}/.test(text);
-
-  if (template.type === "hourly" && !hasFullTime) {
-    if (hasHour && !hasMinute) {
-      text = text
-        .replace(/\b(son las|es la)\s+\{\{hour_text\}\}(?:\s+en punto)?/gi,
-          (phrase) => phrase[0] === phrase[0].toUpperCase() ? "{{time_sentence}}" : "{{time_text}}")
-        .replace(/\{\{(?:hour|hour24|hour_text)\}\}(?:\s+en punto)?(\s+\{\{period\}\})?/g,
-          "{{time_bare}}");
-    } else if (!hasHour) {
-      text = `${text.trim()} {{time_sentence}}.`;
-    }
-  }
-
-  return renderTemplate(text, variables, stationTime);
 }
 
 function resolveHour24(value: string | number | undefined, fallback: number): number {
