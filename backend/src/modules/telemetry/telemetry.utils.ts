@@ -104,7 +104,7 @@ export function parseErrorId(raw: unknown): string {
   return raw;
 }
 
-/** Reads the only field of the resolution body and rejects anything else. */
+/** Reads the resolution flag from the body and rejects a missing or non-boolean value. */
 export function parseResolvedFlag(body: unknown): boolean {
   if (typeof body !== "object" || body === null || !("resolved" in body)) {
     throw new AppError(400, '"resolved" es obligatorio.');

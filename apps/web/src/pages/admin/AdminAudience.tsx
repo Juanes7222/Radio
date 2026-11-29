@@ -196,6 +196,18 @@ export default function AdminAudience() {
     [setTelemetryErrorResolved]
   );
 
+  const errorFilterSummary = [
+    platform === ALL_VALUES ? null : formatPlatform(platform),
+    appVersion === ALL_VALUES ? null : `v${appVersion}`,
+  ]
+    .filter((value): value is string => value !== null)
+    .join(' · ');
+
+  const errorCountDescription =
+    errorFilterSummary === ''
+      ? ERROR_STATUS_DESCRIPTIONS[errorStatus]
+      : `${ERROR_STATUS_DESCRIPTIONS[errorStatus]} · ${errorFilterSummary}`;
+
   const hasActivity = current?.dailyActive.some((point) => point.devices > 0) ?? false;
 
   return (
@@ -270,13 +282,13 @@ export default function AdminAudience() {
               title="Fallos únicos"
               value={current.errors.unique}
               icon={Bug}
-              description={ERROR_STATUS_DESCRIPTIONS[errorStatus]}
+              description={errorCountDescription}
             />
             <StatCard
               title="Avisos de fallo"
               value={current.errors.occurrences}
               icon={AlertTriangle}
-              description={ERROR_STATUS_DESCRIPTIONS[errorStatus]}
+              description={errorCountDescription}
             />
           </div>
 
