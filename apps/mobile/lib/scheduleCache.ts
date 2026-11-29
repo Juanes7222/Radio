@@ -12,6 +12,8 @@ export interface ScheduleCache {
   timestamp: number;
 }
 
+let pendingRefresh: Promise<ScheduleCache | null> | null = null;
+
 export async function readScheduleCache(): Promise<ScheduleCache | null> {
   try {
     const raw = await AsyncStorage.getItem(SCHEDULE_CACHE_KEY);
@@ -48,19 +50,32 @@ export async function loadScheduleWithCache(): Promise<ScheduleItem[] | null> {
   }
 
   if (cached) return cached.schedule;
-  return refreshScheduleCache();
+  return (await refreshScheduleCache())?.schedule ?? null;
 }
 
-async function refreshScheduleCache(): Promise<ScheduleItem[] | null> {
+export function refreshScheduleCache(): Promise<ScheduleCache | null> {
+  if (!pendingRefresh) {
+    pendingRefresh = fetchScheduleSnapshot().finally(() => {
+      pendingRefresh = null;
+    });
+  }
+  return pendingRefresh;
+}
+
+async function fetchScheduleSnapshot(): Promise<ScheduleCache | null> {
   try {
     const [schedule, categories] = await Promise.all([
       fetchSchedule(BACKEND_URL),
       fetchScheduleCategories(BACKEND_URL),
     ]);
-    if (!schedule || !categories) return schedule;
-
-    await writeScheduleCache({ schedule, categories, timestamp: Date.now() });
-    return schedule;
+    if (!schedule) return null;
+    const snapshot = {
+      schedule,
+      categories: categories ?? (await readScheduleCache())?.categories ?? [],
+      timestamp: Date.now(),
+    };
+    await writeScheduleCache(snapshot);
+    return snapshot;
   } catch {
     return null;
   }

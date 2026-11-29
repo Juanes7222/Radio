@@ -10,14 +10,12 @@ import {
   Share,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   useWindowDimensions,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useBottomTabBarHeight } from 'expo-router/js-tabs';
 import { useRouter } from 'expo-router';
 import Animated, {
   Easing,
@@ -54,7 +52,6 @@ interface PrayerFieldErrors {
 
 export default function PrayerScreen() {
   const insets = useSafeAreaInsets();
-  const tabBarHeight = useBottomTabBarHeight();
   const router = useRouter();
   const { height: screenHeight } = useWindowDimensions();
   const [name, setName] = useState('');
@@ -80,6 +77,8 @@ export default function PrayerScreen() {
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<PrayerFieldErrors>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const submitPending = useRef(false);
   const verse = useDailyVerse();
   const nameRef = useRef<TextInput>(null);
   const requestRef = useRef<TextInput>(null);
@@ -112,6 +111,8 @@ export default function PrayerScreen() {
   }, [name, request, sent]);
 
   const handleSubmit = useCallback(async () => {
+    if (submitPending.current) return;
+    setSubmitError(null);
     const trimmedName = name.trim();
     const trimmedRequest = request.trim();
     const errors: PrayerFieldErrors = {};
@@ -134,6 +135,7 @@ export default function PrayerScreen() {
       return;
     }
 
+    submitPending.current = true;
     setLoading(true);
     try {
       const deviceId = await getDeviceId();
@@ -152,11 +154,14 @@ export default function PrayerScreen() {
         AsyncStorage.removeItem(DRAFT_KEY).catch(() => {});
       } else {
         const data = await res.json().catch(() => ({}));
-        Alert.alert('Error', data.error || 'No se pudo enviar la petición.');
+        setSubmitError(typeof data.error === 'string' && data.error.trim()
+          ? data.error
+          : 'No pudimos enviar tu petición. Intenta de nuevo.');
       }
     } catch {
-      Alert.alert('Error', 'Error de conexión. Intenta más tarde.');
+      setSubmitError('Revisa tu conexión y vuelve a intentar el envío.');
     } finally {
+      submitPending.current = false;
       setLoading(false);
     }
   }, [name, request, acceptsDataTreatment]);
@@ -166,12 +171,14 @@ export default function PrayerScreen() {
     setName('');
     setRequest('');
     setFieldErrors({});
+    setAcceptsDataTreatment(false);
+    setSubmitError(null);
     AsyncStorage.removeItem(DRAFT_KEY).catch(() => {});
   };
 
   return (
     <KeyboardAvoidingView
-      style={styles.container}
+      style={[styles.container, { paddingTop: insets.top }]}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <LinearGradient
@@ -184,8 +191,8 @@ export default function PrayerScreen() {
         contentContainerStyle={[
           styles.scroll,
           {
-            paddingTop: Math.max(insets.top, 12) + (isSmallScreen ? 8 : 16),
-            paddingBottom: tabBarHeight + (isSmallScreen ? 8 : 16),
+            paddingTop: isSmallScreen ? Spacing.sm : Spacing.md,
+            paddingBottom: isSmallScreen ? Spacing.sm : Spacing.md,
           },
         ]}
         keyboardShouldPersistTaps="handled"
@@ -292,7 +299,7 @@ export default function PrayerScreen() {
         ) : (
           <Animated.View entering={Entrances.enterBlock(100)} style={styles.form}>
             <View style={styles.field}>
-              <Text style={[styles.label, isSmallScreen && styles.labelSmall]}>Nombre (opcional)</Text>
+              <Text style={[styles.label, isSmallScreen && styles.labelSmall]}>Nombre (obligatorio)</Text>
               <TextInput
                 ref={nameRef}
                 style={[styles.input, isSmallScreen && styles.inputSmall, fieldErrors.name && styles.inputError]}
@@ -306,20 +313,21 @@ export default function PrayerScreen() {
                 }}
                 maxLength={NAME_MAX_LENGTH}
                 editable={!loading}
-                accessibilityLabel="Nombre, opcional"
+                accessibilityLabel="Nombre, obligatorio"
+                accessibilityHint={fieldErrors.name}
                 autoComplete="name"
                 returnKeyType="next"
                 onSubmitEditing={() => requestRef.current?.focus()}
               />
               {fieldErrors.name && (
-                <Text style={styles.errorText} accessibilityLiveRegion="polite">
+                <Text style={styles.errorText}>
                   {fieldErrors.name}
                 </Text>
               )}
             </View>
 
             <View style={styles.field}>
-              <Text style={[styles.label, isSmallScreen && styles.labelSmall]}>Petición</Text>
+              <Text style={[styles.label, isSmallScreen && styles.labelSmall]}>Petición (obligatoria)</Text>
               <TextInput
                 ref={requestRef}
                 style={[
@@ -341,10 +349,11 @@ export default function PrayerScreen() {
                 textAlignVertical="top"
                 maxLength={REQUEST_MAX_LENGTH}
                 editable={!loading}
-                accessibilityLabel="Tu petición de oración"
+                accessibilityLabel="Petición de oración, obligatoria"
+                accessibilityHint={fieldErrors.request ?? 'Escribe al menos 10 caracteres.'}
               />
               {fieldErrors.request && (
-                <Text style={styles.errorText} accessibilityLiveRegion="polite">
+                <Text style={styles.errorText}>
                   {fieldErrors.request}
                 </Text>
               )}
@@ -371,9 +380,11 @@ export default function PrayerScreen() {
               }}
               style={styles.consentRow}
               activeOpacity={0.8}
+              disabled={loading}
               accessibilityRole="checkbox"
-              accessibilityState={{ checked: acceptsDataTreatment }}
-              accessibilityLabel="Acepto la Política de Tratamiento de Datos Personales"
+              accessibilityState={{ checked: acceptsDataTreatment, disabled: loading }}
+              accessibilityLabel="Acepto la Política de Tratamiento de Datos Personales, obligatorio"
+              accessibilityHint={fieldErrors.consent}
             >
               <View
               style={styles.consentIconWrap}
@@ -399,12 +410,18 @@ export default function PrayerScreen() {
                 >
                   Política de Tratamiento de Datos Personales
                 </Text>{' '}
-                y autorizo el tratamiento de mis datos para gestionar esta petición de oración.
+                y autorizo el tratamiento de mis datos para gestionar esta petición de oración. (Obligatorio)
               </Text>
             </TouchableOpacity>
             {fieldErrors.consent && (
               <Text style={styles.errorText} accessibilityLiveRegion="polite">
                 {fieldErrors.consent}
+              </Text>
+            )}
+
+            {submitError && (
+              <Text style={styles.errorText} accessibilityRole="alert" accessibilityLiveRegion="polite">
+                {submitError}
               </Text>
             )}
 

@@ -3,15 +3,13 @@
 // bundle if app code imports react-navigation directly. `js-tabs` re-exports
 // the whole vendored module, so `Tabs`, `useBottomTabBarHeight` and the screen
 // option types all come from one supported entry point.
-import { Tabs } from 'expo-router/js-tabs';
+import { BottomTabBar, Tabs, type BottomTabBarProps } from 'expo-router/js-tabs';
 import { Ionicons } from '@expo/vector-icons';
-import { View, Text, StyleSheet, Pressable, PixelRatio } from 'react-native';
-import { PrayerIcon } from '@/components/icons/PrayerIcon';
 import { MiniPlayer } from '@/components/player/MiniPlayer';
+import { PrayerIcon } from '@/components/icons/PrayerIcon';
+import { View, Text, StyleSheet, Pressable, Keyboard, Platform, useWindowDimensions } from 'react-native';
 import type { ReactNode } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
-import { State, usePlaybackState } from 'react-native-track-player';
-import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BlurView } from 'expo-blur';
 import Animated, {
@@ -28,7 +26,7 @@ import { useEffect } from 'react';
 import { useFacebookLive } from '@/hooks/useFacebookLive';
 import { usePrayerAnswers } from '@/hooks/usePrayerAnswers';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
-import { Colors, Radii, Typography } from '@/constants/theme';
+import { Colors, Fonts, Radii, Typography } from '@/constants/theme';
 import { tick } from '@/lib/haptics';
 import { Durations, Easings, Spring } from '@/constants/motion';
 
@@ -99,12 +97,8 @@ function TabBarButton(props: TabBarButtonProps) {
 const TAB_BAR_CONTENT_BASE = 49;
 const TAB_BAR_CLEARANCE = 14;
 
-/**
- * The label keeps scaling (Dynamic Type stays accessible); the bar grows with
- * it at the same ratio so the two never diverge. Past this the bar would eat
- * the player, so the growth stops.
- */
-const MAX_TAB_BAR_FONT_SCALE = 2;
+/** Keeps all five labels readable across the supported phone widths. */
+const MAX_TAB_BAR_FONT_SCALE = 1.25;
 
 /** Extra height bought per unit of font scale, so the label still fits. */
 const TAB_BAR_LABEL_ROOM = 24;
@@ -193,36 +187,52 @@ const badgeStyles = StyleSheet.create({
   },
 });
 
+function RadioTabBar(props: BottomTabBarProps) {
+  const [keyboardVisible, setKeyboardVisible] = useState(Keyboard.isVisible());
+  const activeRoute = props.state.routes[props.state.index]?.name;
+
+  useEffect(() => {
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardVisible(true));
+    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardVisible(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+
+  return (
+    <View>
+      {activeRoute !== 'index' && !keyboardVisible && (
+        <MiniPlayer onOpen={() => props.navigation.navigate('index')} />
+      )}
+      <BottomTabBar {...props} />
+    </View>
+  );
+}
+
 export default function TabLayout() {
   const { liveUrl } = useFacebookLive();
   const { unreadAnswerCount } = usePrayerAnswers();
   const insets = useSafeAreaInsets();
-  const router = useRouter();
-
-  const playbackState = usePlaybackState();
-  const isPlaying = playbackState.state === State.Playing;
-
   // The tab bar's height is ours to set: BottomTabBar spreads the screen
   // options' style LAST, so anything left unset falls back to its own
   // 49 + inset. Height and padding are kept consistent with each other.
-  const fontScale = Math.min(PixelRatio.getFontScale(), MAX_TAB_BAR_FONT_SCALE);
+  const { fontScale: deviceFontScale } = useWindowDimensions();
+  const fontScale = Math.min(deviceFontScale, MAX_TAB_BAR_FONT_SCALE);
   const tabBarLabelRoom = Math.round((fontScale - 1) * TAB_BAR_LABEL_ROOM);
   const tabBarPaddingBottom = insets.bottom + TAB_BAR_CLEARANCE + tabBarLabelRoom;
   const tabBarHeight = TAB_BAR_CONTENT_BASE + tabBarPaddingBottom;
 
   return (
-    <>
-      {isPlaying && (
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        <MiniPlayer onPress={() => router.push('index' as any)} />
-      )}
-      <Tabs
-      initialRouteName="social"
+    <Tabs
+      initialRouteName="index"
+      tabBar={(props) => <RadioTabBar {...props} />}
       screenOptions={{
         headerShown: false,
         sceneStyle: { backgroundColor: Colors.background },
         tabBarActiveTintColor: Colors.signal,
-        tabBarInactiveTintColor: Colors.textFaint,
+        tabBarInactiveTintColor: Colors.textMuted,
+        tabBarHideOnKeyboard: true,
         tabBarStyle: {
           backgroundColor: 'transparent',
           borderTopWidth: 0,
@@ -231,7 +241,6 @@ export default function TabLayout() {
           paddingTop: 4,
           paddingHorizontal: 8,
           elevation: 0,
-          position: 'absolute',
         },
         tabBarBackground: () => (
           <BlurView
@@ -247,12 +256,14 @@ export default function TabLayout() {
           paddingVertical: 4,
           borderRadius: 14,
         },
-        tabBarLabelStyle: {
-          fontSize: 12,
-          fontWeight: '700',
-          letterSpacing: 0.3,
-          marginTop: 3,
-        },
+        tabBarLabel: ({ children, color }) => (
+          <Text
+            maxFontSizeMultiplier={MAX_TAB_BAR_FONT_SCALE}
+            style={[tabStyles.label, { color }]}
+          >
+            {children}
+          </Text>
+        ),
         tabBarAllowFontScaling: true,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         tabBarButton: (props: any) => (
@@ -328,6 +339,14 @@ export default function TabLayout() {
         }}
       />
     </Tabs>
-    </>
   );
 }
+
+const tabStyles = StyleSheet.create({
+  label: {
+    fontFamily: Fonts.bodyBold,
+    fontSize: 12,
+    marginTop: 3,
+    textAlign: 'center',
+  },
+});

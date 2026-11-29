@@ -8,7 +8,7 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import { Colors, Radii, Typography } from '@/constants/theme';
+import { Colors, Fonts, Radii } from '@/constants/theme';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { clamp, useResponsive } from '@/lib/responsive';
 
@@ -113,6 +113,9 @@ function createStyles(dotSize: number, scale: (size: number) => number) {
     row: {
       flexDirection: 'row',
       alignItems: 'center',
+      justifyContent: 'center',
+      flexWrap: 'wrap',
+      maxWidth: '100%',
       gap: clamp(scale(7), 6, 8),
       backgroundColor: Colors.tallyMuted,
       paddingHorizontal: clamp(scale(14), 11, 16),
@@ -141,7 +144,9 @@ function createStyles(dotSize: number, scale: (size: number) => number) {
       backgroundColor: Colors.danger,
     },
     liveLabel: {
-      ...Typography.label,
+      fontFamily: Fonts.bodyBold,
+      fontSize: 13,
+      lineHeight: 18,
       color: Colors.danger,
     },
     divider: {
@@ -150,9 +155,11 @@ function createStyles(dotSize: number, scale: (size: number) => number) {
       backgroundColor: Colors.tallyGlow,
     },
     listenersText: {
-      ...Typography.caption,
+      fontFamily: Fonts.bodyMedium,
+      fontSize: 13,
+      lineHeight: 18,
       color: Colors.danger,
-      fontWeight: '600',
+      flexShrink: 1,
     },
   });
 }

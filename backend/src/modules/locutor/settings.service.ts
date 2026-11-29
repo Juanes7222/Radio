@@ -86,27 +86,43 @@ export function getAnnouncementPolicy(): AnnouncementPolicy {
  * synchronous path keeps working, and decrypts the password from its own table.
  */
 export async function getSettings(): Promise<AnnouncementSettings> {
-  const credential = await readStreamerPassword();
+  return prisma.announcementSettings.upsert({
+    where: { id: SINGLETON_ID },
+    create: { id: SINGLETON_ID, ...fromEnv() },
+    update: {},
+  });
+}
 
-  return {
-    id: SINGLETON_ID,
-    enabled: getBooleanSetting("announcements.enabled"),
-    timezone: getTextSetting("station.timezone"),
-    perHour: getNumberSetting("announcements.maxPerHour"),
-    minGapMinutes: getNumberSetting("announcements.minGapMinutes"),
-    retryIntervalMinutes: getNumberSetting("announcements.retryIntervalMinutes"),
-    // The old form and the new policy name the same retry budget differently.
-    maxRetries: getNumberSetting("announcements.programRetries"),
-    respectLiveStreamer: getBooleanSetting("announcements.respectLiveStreamer"),
-    respectScheduledPrograms: getBooleanSetting("announcements.respectScheduledPrograms"),
-    streamerUser: getTextSetting("announcements.streamerUser") || null,
-    streamerPassword: credential.password,
-    streamerPasswordStatus: credential.status,
-    bedsDir: getTextSetting("announcements.bedsDir"),
-    bedVolume: getNumberSetting("announcements.bedVolume"),
-    trailingSilenceSeconds: getNumberSetting("announcements.trailingSilenceSeconds"),
-    updatedAt: latestUpdatedAt(),
-  };
+/** Límites de lo que el panel puede enviar. El backend no confía en la UI. */
+const LIMITS = {
+  perHour: { min: 1, max: 12 },
+  minGapMinutes: { min: 0, max: 180 },
+  windowEdgeMarginMinutes: { min: 0, max: 30 },
+  minWindowMinutes: { min: 1, max: 120 },
+  retryIntervalMinutes: { min: 1, max: 60 },
+  maxRetries: { min: 0, max: 20 },
+  trailingSilenceSeconds: { min: 0, max: 30 },
+  bedVolume: { min: 0, max: 1 },
+} as const;
+
+function clampInt(value: unknown, fallback: number, range: { min: number; max: number }): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.min(range.max, Math.max(range.min, Math.round(value)));
+}
+
+function clampFloat(value: unknown, fallback: number, range: { min: number; max: number }): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.min(range.max, Math.max(range.min, value));
+}
+
+function boolOr(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function textOrNull(value: unknown, fallback: string | null): string | null {
+  if (typeof value !== "string") return fallback;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
 }
 
 export interface AnnouncementSettingsPatch {
@@ -201,13 +217,62 @@ type StreamerPasswordWrite =
 function prepareStreamerPassword(patch: AnnouncementSettingsPatch): StreamerPasswordWrite {
   if (!("streamerPassword" in patch)) return { kind: "keep" };
 
-  const password = typeof patch.streamerPassword === "string" ? patch.streamerPassword.trim() : "";
-  if (password === "") return { kind: "clear" };
-
-  if (password.length > MAX_STREAMER_PASSWORD_LENGTH) {
-    throw new AppError(
-      400,
-      `La contraseña del locutor no puede pasar de ${MAX_STREAMER_PASSWORD_LENGTH} caracteres.`
+  if ("enabled" in patch) data.enabled = boolOr(patch.enabled, current.enabled);
+  if ("timezone" in patch) {
+    const timezone = textOrNull(patch.timezone, current.timezone) ?? current.timezone;
+    try {
+      new Intl.DateTimeFormat("es-CO", { timeZone: timezone });
+      data.timezone = timezone;
+    } catch {
+      data.timezone = current.timezone;
+    }
+  }
+  if ("perHour" in patch) data.perHour = clampInt(patch.perHour, current.perHour, LIMITS.perHour);
+  if ("minGapMinutes" in patch) {
+    data.minGapMinutes = clampInt(patch.minGapMinutes, current.minGapMinutes, LIMITS.minGapMinutes);
+  }
+  if ("windowEdgeMarginMinutes" in patch) {
+    data.windowEdgeMarginMinutes = clampInt(
+      patch.windowEdgeMarginMinutes,
+      current.windowEdgeMarginMinutes,
+      LIMITS.windowEdgeMarginMinutes
+    );
+  }
+  if ("minWindowMinutes" in patch) {
+    data.minWindowMinutes = clampInt(
+      patch.minWindowMinutes,
+      current.minWindowMinutes,
+      LIMITS.minWindowMinutes
+    );
+  }
+  if ("retryIntervalMinutes" in patch) {
+    data.retryIntervalMinutes = clampInt(
+      patch.retryIntervalMinutes,
+      current.retryIntervalMinutes,
+      LIMITS.retryIntervalMinutes
+    );
+  }
+  if ("maxRetries" in patch) data.maxRetries = clampInt(patch.maxRetries, current.maxRetries, LIMITS.maxRetries);
+  if ("respectLiveStreamer" in patch) {
+    data.respectLiveStreamer = boolOr(patch.respectLiveStreamer, current.respectLiveStreamer);
+  }
+  if ("respectScheduledPrograms" in patch) {
+    data.respectScheduledPrograms = boolOr(
+      patch.respectScheduledPrograms,
+      current.respectScheduledPrograms
+    );
+  }
+  if ("streamerUser" in patch) data.streamerUser = textOrNull(patch.streamerUser, current.streamerUser);
+  if ("streamerPassword" in patch) {
+    data.streamerPassword = textOrNull(patch.streamerPassword, current.streamerPassword);
+  }
+  if ("bedsDir" in patch) data.bedsDir = textOrNull(patch.bedsDir, current.bedsDir) ?? current.bedsDir;
+  if ("bedVolume" in patch) data.bedVolume = clampFloat(patch.bedVolume, current.bedVolume, LIMITS.bedVolume);
+  if ("trailingSilenceSeconds" in patch) {
+    data.trailingSilenceSeconds = clampInt(
+      patch.trailingSilenceSeconds,
+      current.trailingSilenceSeconds,
+      LIMITS.trailingSilenceSeconds
     );
   }
 
@@ -279,9 +344,8 @@ function latestUpdatedAt(): Date {
 export function toPublicSettings(settings: AnnouncementSettings) {
   return {
     ...settings,
-    ...getAnnouncementPolicy(),
-    streamerUser: settings.streamerUser,
+    streamerUser: settings.streamerUser || config.locutor.streamerUser || null,
     streamerPassword: null,
-    streamerPasswordStatus: settings.streamerPasswordStatus,
+    hasStreamerPassword: Boolean(settings.streamerPassword || config.locutor.streamerPassword),
   };
 }

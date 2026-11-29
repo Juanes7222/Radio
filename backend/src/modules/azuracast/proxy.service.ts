@@ -33,10 +33,14 @@ export interface SongRequest {
   };
 }
 
-let requestsCache: {
+interface RequestableSongsCache {
   data: SongRequest[];
+  discovery: SongRequest[];
   expiresAt: number;
-} | null = null;
+}
+
+let requestsCache: RequestableSongsCache | null = null;
+let requestsRefresh: Promise<RequestableSongsCache> | null = null;
 
 /** True when the connection to AzuraCast itself failed. */
 export function isConnectionError(err: unknown): boolean {
@@ -158,19 +162,25 @@ export async function fetchFromAzuraCast(
  * Fetches all requestable songs for the station, paginating until the
  * last page. Results are cached for a short period to protect AzuraCast.
  */
-export async function getAllRequestableSongs(req: ProxyRequest, publicUrl: string): Promise<SongRequest[]> {
-  if (requestsCache && requestsCache.expiresAt > Date.now()) {
-    return requestsCache.data;
+export async function getAllRequestableSongs(req: ProxyRequest, discovery = false): Promise<SongRequest[]> {
+  if (!requestsCache || requestsCache.expiresAt <= Date.now()) {
+    requestsRefresh ??= refreshRequestableSongs(req).finally(() => {
+      requestsRefresh = null;
+    });
+    requestsCache = await requestsRefresh;
   }
+  return discovery ? requestsCache.discovery : requestsCache.data;
+}
 
+async function refreshRequestableSongs(req: ProxyRequest): Promise<RequestableSongsCache> {
   const allSongs: SongRequest[] = [];
   let page = 1;
 
   while (true) {
     const { data } = await fetchFromAzuraCast(
-      req,
+      { ...req, query: {} },
       `/api/station/${config.azuracast.stationId}/requests`,
-      (d) => rewriteInternalUrls(d, publicUrl),
+      undefined,
       { page, per_page: SONG_REQUESTS_PAGE_SIZE }
     );
 
@@ -186,22 +196,34 @@ export async function getAllRequestableSongs(req: ProxyRequest, publicUrl: strin
 
   const uniqueSongs = Array.from(new Map(allSongs.map((song) => [song.request_id, song])).values());
 
-  requestsCache = {
+  logger.info("AzuraProxy", "Refreshed song requests cache", { count: uniqueSongs.length });
+  return {
     data: uniqueSongs,
+    discovery: diversifyRequestableSongs(uniqueSongs),
     expiresAt: Date.now() + SONG_REQUESTS_CACHE_TTL_MS,
   };
+}
 
-  logger.info("AzuraProxy", "Refreshed song requests cache", { count: uniqueSongs.length });
-  return uniqueSongs;
+function diversifyRequestableSongs(songs: SongRequest[]): SongRequest[] {
+  const artistCounts = new Map<string, number>();
+  const rounds: SongRequest[][] = [];
+  for (const item of songs) {
+    const artist = normalizeSearch(item.song?.artist ?? "");
+    const round = artistCounts.get(artist) ?? 0;
+    (rounds[round] ??= []).push(item);
+    artistCounts.set(artist, round + 1);
+  }
+  return rounds.flat();
 }
 
 /** Filters and paginates the cached song list by a normalized search term. */
 export function searchRequestableSongs(songs: SongRequest[], search: string, page: number, perPage: number): SongRequest[] {
+  const words = search.split(/\s+/).filter(Boolean);
   const filteredSongs = !search
     ? songs
     : songs.filter((item) => {
         const haystack = normalizeSearch([item.song?.title ?? "", item.song?.artist ?? ""].join(" "));
-        return haystack.includes(search);
+        return words.every((word) => haystack.includes(word));
       });
 
   const start = (page - 1) * perPage;

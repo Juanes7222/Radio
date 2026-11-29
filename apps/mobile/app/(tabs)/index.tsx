@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,22 +6,14 @@ import {
   TouchableOpacity,
   Alert,
   Linking,
-  Image,
+  ScrollView,
   Share,
   useWindowDimensions,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, {
-  Easing,
-  Extrapolation,
-  FadeIn,
-  interpolate,
-  useAnimatedScrollHandler,
-  useAnimatedStyle,
-  useSharedValue,
-} from 'react-native-reanimated';
+import Animated, { Easing, FadeIn } from 'react-native-reanimated';
 import { ShimmerBox } from '@/components/ui/Shimmer';
 import { ConnectingDial } from '@/components/player/ConnectingDial';
 import { DialVivo } from '@/components/player/DialVivo';
@@ -32,22 +24,13 @@ import { ConnectionBanner } from '@/components/player/ConnectionBanner';
 import { PlayerTopBar } from '@/components/player/PlayerTopBar';
 import { ListeningOptionsSheet } from '@/components/player/ListeningOptionsSheet';
 import { SleepTimerSheet } from '@/components/player/SleepTimerSheet';
-import { useStreamQuality } from '@/hooks/useStreamQuality';
 import type { StreamQuality } from '@radio/types';
 // Recordatorios deshabilitados temporalmente - codigo conservado en components/player/ReminderBanner.tsx
 // import { ReminderBanner } from '@/components/player/ReminderBanner';
 import { NowPlayingInfo } from '@/components/player/NowPlayingInfo';
 import { SleepTimerBubble } from '@/components/player/SleepTimerBubble';
-import { NextUpCard } from '@/components/player/NextUpCard';
-import { useAzuraCast } from '@radio/api';
-import { useBottomTabBarHeight } from 'expo-router/js-tabs';
+import { LiveBadge } from '@/components/LiveBadge';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { State, usePlaybackState } from 'react-native-track-player';
-import { AppState } from 'react-native';
-import { useAudioPlayer } from '@/hooks/useAudioPlayer';
-import { useFacebookLive } from '@/hooks/useFacebookLive';
-import { useSleepTimer } from '@/hooks/useSleepTimer';
-import { useProgramNotify } from '@/hooks/useProgramNotify';
 // import { useNotificationReminder } from '@/hooks/useNotificationReminder'; // deshabilitado
 import { useAlarmClock } from '@/hooks/useAlarmClock';
 import { AlarmModal } from '@/components/AlarmModal';
@@ -56,28 +39,11 @@ import {
   loadFavoriteSongKeys,
   saveFavoriteSongKeys,
 } from '@/hooks/useFavoriteNotify';
-import { BACKEND_URL } from '@/constants/api';
-import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
+import { Colors, Fonts, Radii, Spacing } from '@/constants/theme';
 import { clamp, CONTENT_MAX_WIDTH } from '@/lib/responsive';
-import { formatMediaTitle } from '@/lib/formatMedia';
-import { buildPlayStoreUrl } from '@/lib/playStore';
-import { incrementPlayerRenders, markNowPlayingEvent } from '@/lib/perf';
-import LOGO from '@assets/img/LOGO_COMPLETO_SINFONDO2-opt.png';
-
-/**
- * Dial sizing. The disc is the hero, so it takes most of the width; the height
- * term only binds on short phones, where shrinking it keeps the title and the
- * controls within reach instead of pushing them below the fold. The ceiling
- * stops it at a realistic phone size and the floor keeps it a hero on 320dp
- * screens; everything between grows with the canvas.
- */
-const DIAL_WIDTH_RATIO = 0.64;
-const DIAL_HEIGHT_RESERVE = 300;
-const DIAL_MIN_SIZE = 190;
-const DIAL_MAX_SIZE = 272;
-
-/** Logo authored at 168x72; it follows the screen width between two bounds. */
-const LOGO_ASPECT_RATIO = 168 / 72;
+import { incrementPlayerRenders } from '@/lib/perf';
+import { useStationPlayer } from '@/hooks/useStationPlayer';
+import { formatTrackTime } from '@/lib/time';
 
 /** Tagged so Play Console attributes the install to a share from the player. */
 const PLAY_STORE_SHARE_URL = buildPlayStoreUrl({
@@ -88,30 +54,11 @@ const PLAY_STORE_SHARE_URL = buildPlayStoreUrl({
 
 export default function PlayerScreen() {
   const insets = useSafeAreaInsets();
-  const tabBarHeight = useBottomTabBarHeight();
-
-  // Window size has to come from the hook, not a module-scope read: split
-  // screen and multi-window resize the app without any reload, and a frozen
-  // value left the dial sized for the window the app happened to open in.
-  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
-  const vinylSize = useMemo(
-    () =>
-      clamp(
-        Math.min(screenWidth * DIAL_WIDTH_RATIO, (screenHeight - DIAL_HEIGHT_RESERVE) * 0.62),
-        DIAL_MIN_SIZE,
-        DIAL_MAX_SIZE
-      ),
-    [screenHeight, screenWidth]
-  );
-  const logoWidth = clamp(screenWidth * 0.448, 150, 192);
-
-  const [appActive, setAppActive] = useState(true);
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (state) => {
-      setAppActive(state === 'active');
-    });
-    return () => subscription.remove();
-  }, []);
+  const { width, height, fontScale } = useWindowDimensions();
+  const usableWidth = width - insets.left - insets.right;
+  const usableHeight = height - insets.top - insets.bottom;
+  const vinylSize = clamp(Math.min(usableWidth * 0.46, usableHeight * 0.34 / fontScale), 108, 196);
+  const horizontalInsets = { paddingLeft: insets.left, paddingRight: insets.right };
 
   const [isFocused, setIsFocused] = useState(true);
   useFocusEffect(
@@ -121,62 +68,21 @@ export default function PlayerScreen() {
     }, [])
   );
 
-  const playbackState = usePlaybackState();
-  const isPlayingNow = playbackState.state === State.Playing;
-
-  // The realtime now-playing connection is only useful while the screen is
-  // visible or while audio keeps playing (to refresh the notification
-  // metadata). It is suspended when the app is backgrounded and paused.
-  const realtimeEnabled = appActive || isPlayingNow;
-
-  const { data, isLoading, error, getStreamUrl, refresh } = useAzuraCast({
-    apiBaseUrl: BACKEND_URL,
-    pollInterval: 5000,
-    enabled: realtimeEnabled,
-  });
+  const {
+    data, isLoading, error, refresh, song, title, artist, isPreaching, artworkUri,
+    availableQualities, quality, setQuality, streamUrl, audio, liveUrl, sleepTimer, exactAlarmGranted,
+  } = useStationPlayer();
+  const { isPlaying, isBuffering, error: audioError, reconnectAttempt, toggle, play } = audio;
+  const currentTrack = data?.now_playing;
+  const trackDuration = currentTrack?.duration ?? 0;
+  const trackElapsed = clamp(currentTrack?.elapsed ?? 0, 0, trackDuration);
+  const trackProgress = !liveUrl && !isPreaching && trackDuration > 0 ? trackElapsed / trackDuration : null;
 
   useEffect(() => {
     incrementPlayerRenders();
   });
 
-  useEffect(() => {
-    if (data) {
-      markNowPlayingEvent();
-    }
-  }, [data]);
-
-  const song = data?.now_playing?.song;
-  const { title, artist, isPreaching } = formatMediaTitle(
-    song?.title ?? '',
-    song?.artist ?? '',
-  );
-  const artworkUri = song?.art ?? null;
-
-  const availableQualities = useMemo<StreamQuality[]>(() => {
-    const bitrates = new Set((data?.station.mounts ?? []).map((m) => m.bitrate));
-    return (['64', '128', '320'] as StreamQuality[]).filter((q) => bitrates.has(Number(q)));
-  }, [data]);
-
-  const { quality, setQuality } = useStreamQuality(availableQualities);
-  const streamUrl = getStreamUrl(quality);
-
-  const { isPlaying, isBuffering, error: audioError, reconnectAttempt, toggle, pause, play } =
-    useAudioPlayer({
-      streamUrl,
-      title,
-      artist,
-      artwork: artworkUri,
-    });
-
-  const { liveUrl } = useFacebookLive();
-
-  useEffect(() => {
-    if (liveUrl) {
-      pause();
-    }
-  }, [liveUrl, pause]);
-
-const [showBible, setShowBible] = useState(false);
+  const [showBible, setShowBible] = useState(false);
   const [hasOpenedBible, setHasOpenedBible] = useState(false);
   const [showAlarmMenu, setShowAlarmMenu] = useState(false);
   const [showOptions, setShowOptions] = useState(false);
@@ -195,18 +101,14 @@ const [showBible, setShowBible] = useState(false);
 
   // Alarm notification tapped while app was closed: start the stream.
   useEffect(() => {
-    if (autoplay !== '1' || autoplayHandledRef.current) return;
-    autoplayHandledRef.current = true;
-    if (!liveUrl) {
-      play();
+    if (autoplay !== '1') {
+      autoplayHandledRef.current = false;
+      return;
     }
-  }, [autoplay, liveUrl, play]);
-
-  const sleepTimer = useSleepTimer(useCallback(async () => {
-    await pause();
-  }, [pause]));
-
-  const { exactAlarmGranted } = useProgramNotify();
+    if (!streamUrl || autoplayHandledRef.current) return;
+    autoplayHandledRef.current = true;
+    void play();
+  }, [autoplay, streamUrl, play]);
 
   const [favoriteSongKeys, setFavoriteSongKeys] = useState<string[]>([]);
 
@@ -240,21 +142,6 @@ const [showBible, setShowBible] = useState(false);
   // const { showReminder, dismissReminder, dismissReminderForever } = useNotificationReminder();
   const listenersCount = data?.listeners?.current ?? 0;
 
-  // The now-playing poll hands back a fresh object every cycle, so NextUpCard
-  // would re-render (and restart its marquee) on every tick. Rebuilding the
-  // object only when the copy actually changes keeps the memo boundary honest.
-  const rawNextUp = data?.playing_next?.song;
-  const nextUpTitle = rawNextUp?.title;
-  const nextUpArtist = rawNextUp?.artist;
-  const nextUpSong = useMemo(
-    // `nextUpTitle !== undefined` guarantees rawNextUp is a real song, so
-    // reading .art directly off the payload path is safe here. rawNextUp is a
-    // fresh object each poll, so keying the memo on its primitives keeps the
-    // card from rebuilding (and restarting its marquee) on every tick.
-    () => (nextUpTitle !== undefined ? { title: nextUpTitle, artist: nextUpArtist ?? '', art: data?.playing_next?.song.art ?? null } : null),
-    [nextUpTitle, nextUpArtist, rawNextUp?.art],
-  );
-
   const handleShare = useCallback(async () => {
     // The stream URL is not useful for sharing: the Play Store link promotes
     // the app itself and points Android users to a real install.
@@ -265,28 +152,12 @@ const [showBible, setShowBible] = useState(false);
     await Share.share({ message });
   }, [title, artist]);
 
-  const wasPlayingRef = useRef(false);
-  useEffect(() => {
-    wasPlayingRef.current = isPlaying;
-  }, [isPlaying]);
-
-  // Restart the stream with the new mount when the quality changes while playing.
-  const prevQualityRef = useRef<StreamQuality | null>(null);
-  useEffect(() => {
-    if (prevQualityRef.current !== null && prevQualityRef.current !== quality) {
-      if (wasPlayingRef.current) {
-        play();
-      }
-    }
-    prevQualityRef.current = quality;
-  }, [quality, play]);
-
   const handleQualitySelect = useCallback(
     (next: StreamQuality) => {
       setQuality(next);
       setShowOptions(false);
     },
-    [setQuality],
+    [setQuality, setShowOptions],
   );
 
   const handleToggleNotify = useCallback(async () => {
@@ -315,184 +186,118 @@ const [showBible, setShowBible] = useState(false);
     }
   }, [notifyEnabled, enableNotify, disableNotify]);
 
-  // Scroll-linked dial parallax. Driven straight from the scroll offset with no
-  // timing, so it can never lag behind the finger or read as slow: the vinyl
-  // recedes as the metadata scrolls up under it.
-  const scrollY = useSharedValue(0);
-  const handleScroll = useAnimatedScrollHandler((event) => {
-    scrollY.value = event.contentOffset.y;
-  });
-  const dialStyle = useAnimatedStyle(() => ({
-    transform: [
-      { scale: interpolate(scrollY.value, [0, 140], [1, 0.94], Extrapolation.CLAMP) },
-    ],
-  }));
+  const hasPlaybackAlert = Boolean(audioError) || reconnectAttempt > 0;
+  const playbackLabel = isBuffering ? 'Conectando con la emisora…'
+    : streamUrl ? 'En pausa' : 'Emisión no disponible';
 
-  if (isLoading) {
+  if (isLoading || (error && !data)) {
     return (
-      <View style={styles.center}>
-        <LinearGradient
-          colors={[Colors.ink, Colors.inkSoft, Colors.ink]}
-          style={StyleSheet.absoluteFill}
-        />
-        <Animated.View entering={FadeIn.duration(280).easing(Easing.bezier(0.16, 1, 0.3, 1))}>
-          <ConnectingDial />
-        </Animated.View>
-        <Text style={styles.loadingText}>Conectando con la emisora…</Text>
-        <Animated.View
-          entering={FadeIn.delay(120).duration(260)}
-          style={styles.skeletonRow}
-        >
-          <ShimmerBox style={styles.skeletonLine} borderRadius={6} />
-          <ShimmerBox style={[styles.skeletonLine, styles.skeletonLineShort]} borderRadius={6} />
-        </Animated.View>
+      <View style={[styles.container, horizontalInsets, { paddingTop: insets.top }]}>
+        <LinearGradient colors={[Colors.ink, Colors.inkSoft, Colors.ink]} style={StyleSheet.absoluteFill} />
+        <ScrollView contentContainerStyle={styles.center}>
+          {isLoading ? (
+            <>
+              <Animated.View entering={FadeIn.duration(280).easing(Easing.bezier(0.16, 1, 0.3, 1))}>
+                <ConnectingDial />
+              </Animated.View>
+              <Text accessibilityLiveRegion="polite" style={styles.loadingText}>Conectando con la emisora…</Text>
+              <Animated.View entering={FadeIn.delay(120).duration(260)} style={styles.skeletonRow}>
+                <ShimmerBox style={styles.skeletonLine} borderRadius={6} />
+                <ShimmerBox style={[styles.skeletonLine, styles.skeletonLineShort]} borderRadius={6} />
+              </Animated.View>
+            </>
+          ) : (
+            <>
+              <View style={styles.errorIconWrap}>
+                <Ionicons name="wifi-outline" size={40} color={Colors.tally} />
+              </View>
+              <Text style={styles.errorText}>{error}</Text>
+              <Text style={styles.errorHint}>Reintentamos automáticamente cuando vuelva la señal</Text>
+              <TouchableOpacity
+                onPress={() => void refresh()}
+                style={styles.retryButton}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Reintentar conexión"
+              >
+                <Ionicons name="refresh" size={16} color={Colors.textOnSignal} />
+                <Text style={styles.retryButtonText}>Reintentar ahora</Text>
+              </TouchableOpacity>
+            </>
+          )}
+        </ScrollView>
       </View>
     );
   }
 
-  // A metadata failure is only fatal when there is nothing to play: with no
-  // station payload there is no stream URL either, so getStreamUrl() returns
-  // empty and the player genuinely cannot start. Once station data has landed,
-  // a later poll failure is degraded — the stream keeps playing and the controls
-  // must stay on screen, which is why that case goes to the banner instead.
-  if (error && !data) {
-    return (
-      <Animated.View
-        entering={FadeIn.duration(260).easing(Easing.bezier(0.16, 1, 0.3, 1))}
-        style={styles.center}
-      >
-        <LinearGradient
-          colors={[Colors.ink, Colors.inkSoft, Colors.ink]}
-          style={StyleSheet.absoluteFill}
-        />
-        <View style={styles.errorIconWrap}>
-          <Ionicons name="wifi-outline" size={40} color={Colors.tally} />
-        </View>
-        <Text style={styles.errorText} maxFontSizeMultiplier={1.4}>{error}</Text>
-        <Text style={styles.errorHint} maxFontSizeMultiplier={1.4}>Reintentamos automáticamente cuando vuelva la señal</Text>
-        <TouchableOpacity
-          onPress={() => void refresh()}
-          style={styles.retryButton}
-          activeOpacity={0.8}
-          accessibilityRole="button"
-          accessibilityLabel="Reintentar conexión"
-          accessibilityHint="Vuelve a intentar conectarse con la emisora ahora mismo"
-        >
-          <Ionicons name="refresh" size={16} color={Colors.textOnSignal} />
-          <Text style={styles.retryButtonText} maxFontSizeMultiplier={1.4}>Reintentar ahora</Text>
-        </TouchableOpacity>
-      </Animated.View>
-    );
-  }
-
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, horizontalInsets, { paddingTop: insets.top }]}>
       <LinearGradient
         colors={[Colors.ink, Colors.inkSoft, Colors.ink]}
         locations={[0, 0.5, 1]}
         style={StyleSheet.absoluteFill}
       />
 
-      <Animated.ScrollView
-        style={styles.scrollContainer}
-        contentContainerStyle={styles.scrollContent}
-        onScroll={handleScroll}
-        scrollEventThrottle={16}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={[styles.topSection, { paddingTop: insets.top + Spacing.sm }]}>
-          <PlayerTopBar
-            listenersCount={listenersCount}
-            onOpenOptions={() => setShowOptions(true)}
-          />
-
-          <View>
-            <Image
-              source={LOGO}
-              style={[styles.logo, { width: logoWidth, height: logoWidth / LOGO_ASPECT_RATIO }]}
-              resizeMode="contain"
-            />
-          </View>
-
-          <View>
-            <TouchableOpacity
-              style={styles.bibleButton}
-              onPress={() => {
-                setShowBible(true);
-              }}
-              activeOpacity={0.8}
-              accessibilityLabel="Abrir Biblia"
-              accessibilityRole="button"
-              accessibilityHint="Lee y busca pasajes sin detener la emisora"
-            >
-              <Ionicons name="book" size={18} color="#fff" />
-              <Text style={styles.bibleButtonText}>Biblia</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+      <ScrollView style={styles.scrollContainer} contentContainerStyle={styles.scrollContent}>
+        <PlayerTopBar
+          onOpenBible={() => setShowBible(true)}
+          onOpenOptions={() => setShowOptions(true)}
+        />
 
         <View style={styles.centerSection}>
-          <Animated.View style={dialStyle}>
-            {liveUrl ? (
-              <FacebookLivePlayer liveUrl={liveUrl} />
-            ) : (
-              <DialVivo
-                artworkUri={artworkUri}
-                isPlaying={(isPlaying || isBuffering) && isFocused}
-                isPreaching={isPreaching}
-                size={vinylSize}
-                progress={
-                  isPreaching
-                    ? null
-                    : data && data.now_playing.duration > 0
-                      ? data.now_playing.elapsed / data.now_playing.duration
-                      : null
-                }
-                songId={data?.now_playing.sh_id ?? null}
-              />
-            )}
-          </Animated.View>
+          {liveUrl ? (
+            <FacebookLivePlayer liveUrl={liveUrl} />
+          ) : (
+            <DialVivo
+              artworkUri={artworkUri}
+              isPlaying={isPlaying && isFocused}
+              isPreaching={isPreaching}
+              size={vinylSize}
+              progress={trackProgress}
+              songId={data?.now_playing.sh_id ?? null}
+            />
+          )}
 
           <NowPlayingInfo title={title} artist={artist} isPreaching={isPreaching} />
-
-          {nextUpSong && <NextUpCard song={nextUpSong} art={nextUpSong.art} active={isFocused} />}
+          {trackProgress !== null && (
+            <Text style={styles.trackTime}>
+              {formatTrackTime(trackElapsed)} / {formatTrackTime(trackDuration)} · Avance estimado
+            </Text>
+          )}
         </View>
-      </Animated.ScrollView>
 
-      <View
-        style={[styles.bannerOverlay, { top: insets.top + Spacing.sm }]}
-        pointerEvents="box-none"
-      >
-        <View style={styles.bannerInner}>
+        <View style={styles.controlsSection}>
           <ConnectionBanner
             reconnectAttempt={reconnectAttempt}
             error={audioError}
-            metadataError={error && data ? 'Sin datos del servidor. La radio sigue sonando.' : null}
+            metadataError={error && data ? 'No pudimos actualizar la información de la emisora.' : null}
+          />
+          {!liveUrl && !hasPlaybackAlert && (
+            isPlaying && !isBuffering ? (
+              <LiveBadge listenersCount={listenersCount} showListeners />
+            ) : (
+              <Text accessibilityLiveRegion="polite" style={styles.playbackStatus}>{playbackLabel}</Text>
+            )
+          )}
+          {sleepTimer.endTime !== null && (
+            <SleepTimerBubble
+              endTime={sleepTimer.endTime}
+              totalSeconds={sleepTimer.totalSeconds}
+              onPress={() => setShowSleepMenu(true)}
+              onCancel={sleepTimer.cancel}
+            />
+          )}
+          <PlayerControls
+            isPlaying={isPlaying}
+            isBuffering={isBuffering || reconnectAttempt > 0}
+            canPlay={Boolean(streamUrl)}
+            isFavorite={isFavorite}
+            onTogglePlay={toggle}
+            onToggleFavorite={toggleFavorite}
+            onShare={handleShare}
           />
         </View>
-      </View>
-
-      <View
-        style={[styles.bottomSection, { paddingBottom: tabBarHeight + Spacing.md }]}
-      >
-        {sleepTimer.isActive && (
-          <SleepTimerBubble
-            // `isActive` guarantees endTime is set; the bubble only mounts then.
-            endTime={sleepTimer.endTime!}
-            totalSeconds={sleepTimer.totalSeconds}
-            onPress={() => setShowSleepMenu(true)}
-            onCancel={sleepTimer.cancel}
-          />
-        )}
-        <PlayerControls
-          isPlaying={isPlaying}
-          isBuffering={isBuffering}
-          isFavorite={isFavorite}
-          onTogglePlay={toggle}
-          onToggleFavorite={toggleFavorite}
-          onShare={handleShare}
-        />
-      </View>
+      </ScrollView>
 
       <ListeningOptionsSheet
         visible={showOptions}
@@ -505,6 +310,11 @@ const [showBible, setShowBible] = useState(false);
         quality={quality}
         availableQualities={availableQualities.length > 0 ? availableQualities : ['128']}
         onSelectQuality={handleQualitySelect}
+        sleepTimerActive={sleepTimer.isActive}
+        onOpenSleepTimer={() => {
+          setShowOptions(false);
+          setShowSleepMenu(true);
+        }}
         onOpenAlarms={() => {
           setShowOptions(false);
           setShowAlarmMenu(true);
@@ -546,28 +356,29 @@ const [showBible, setShowBible] = useState(false);
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
 
-  // Allow ScrollView to take available space
-  scrollContainer: {
-    flex: 1,
-  },
+  scrollContainer: { flex: 1 },
   scrollContent: {
     flexGrow: 1,
-    paddingBottom: Spacing.xl,
+    alignItems: 'center',
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.sm,
+    paddingBottom: Spacing.md,
   },
 
   center: {
-    flex: 1,
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: Colors.background,
     gap: Spacing.md,
+    padding: Spacing.md,
   },
   skeletonRow: { gap: 8, alignItems: 'center', marginTop: Spacing.md },
   skeletonLine: { width: 160, height: 10, borderRadius: 6, backgroundColor: Colors.surfaceGlass, opacity: 0.9 },
   skeletonLineShort: { width: 110, opacity: 0.6 },
-  loadingText: { ...Typography.body, color: Colors.textMuted, marginTop: Spacing.sm },
-  errorText: { ...Typography.body, color: Colors.text, textAlign: 'center', maxWidth: 280, fontWeight: '600' as const },
-  errorHint: { ...Typography.caption, color: Colors.textFaint, textAlign: 'center', maxWidth: 260, marginTop: 4 },
+  loadingText: { fontFamily: Fonts.bodyMedium, fontSize: 16, lineHeight: 22, color: Colors.textMuted, textAlign: 'center' },
+  errorText: { fontFamily: Fonts.bodySemi, fontSize: 16, lineHeight: 22, color: Colors.text, textAlign: 'center', maxWidth: 280 },
+  errorHint: { fontFamily: Fonts.bodyRegular, fontSize: 13, lineHeight: 18, color: Colors.textMuted, textAlign: 'center', maxWidth: 260 },
   errorIconWrap: {
     width: 64,
     height: 64,
@@ -591,69 +402,38 @@ const styles = StyleSheet.create({
   },
   retryButtonText: {
     color: Colors.textOnSignal,
-    fontWeight: '700' as const,
+    fontFamily: Fonts.bodyBold,
     fontSize: 14,
-  },
-
-  topSection: {
-    paddingHorizontal: Spacing.lg,
-    paddingBottom: Spacing.xs,
-  },
-  bannerOverlay: {
-    position: 'absolute',
-    left: Spacing.lg,
-    right: Spacing.lg,
-    alignItems: 'center',
-    zIndex: 10,
-  },
-  bannerInner: {
-    width: '100%',
-    maxWidth: CONTENT_MAX_WIDTH,
-  },
-  bibleButton: {
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'transparent',
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.sm + 4,
-    minHeight: 48,
-    borderRadius: Radii.full,
-    gap: Spacing.xs,
-    marginBottom: Spacing.sm,
-    borderWidth: 1,
-    borderColor: Colors.signal,
-  },
-  bibleButtonText: {
-    color: Colors.signal,
-    fontWeight: '700' as const,
-    fontSize: 13,
-    letterSpacing: 0.4,
-  },
-  logo: {
-    alignSelf: 'center',
-    marginBottom: Spacing.sm,
+    flexShrink: 1,
   },
 
   centerSection: {
+    flexGrow: 1,
     alignItems: 'center',
-    justifyContent: 'flex-start',
+    justifyContent: 'center',
     width: '100%',
     maxWidth: CONTENT_MAX_WIDTH,
-    alignSelf: 'center',
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.lg,
-    paddingBottom: Spacing.md,
-    gap: Spacing.md,
+    paddingVertical: Spacing.md,
+    gap: Spacing.sm,
   },
-
-  bottomSection: {
-    paddingTop: Spacing.md,
-    paddingBottom: Spacing.xs,
-    paddingHorizontal: Spacing.lg,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Colors.borderGlass,
-    backgroundColor: Colors.scrimStrong,
+  trackTime: {
+    fontFamily: Fonts.bodyRegular,
+    fontSize: 13,
+    lineHeight: 18,
+    color: Colors.textMuted,
+    textAlign: 'center',
+  },
+  playbackStatus: {
+    fontFamily: Fonts.bodyMedium,
+    fontSize: 13,
+    lineHeight: 18,
+    color: Colors.textMuted,
+    textAlign: 'center',
+  },
+  controlsSection: {
+    width: '100%',
+    maxWidth: CONTENT_MAX_WIDTH,
+    alignItems: 'center',
+    gap: Spacing.sm,
   },
 });

@@ -13,7 +13,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
+import { Colors, Fonts, Radii, Spacing } from '@/constants/theme';
 import { tick } from '@/lib/haptics';
 import { Durations, Easings, Motion, Spring } from '@/constants/motion';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
@@ -54,7 +54,7 @@ function SleepTimerBubbleImpl({
   onCancel,
 }: SleepTimerBubbleProps) {
   const reduceMotion = useReducedMotion();
-  const [remaining, setRemaining] = useState<number | null>(() =>
+  const [remaining, setRemaining] = useState(() =>
     Math.max(0, Math.ceil((endTime - Date.now()) / 1000))
   );
 
@@ -69,10 +69,6 @@ function SleepTimerBubbleImpl({
     const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
   }, [endTime]);
-
-  if (remaining === null || remaining <= 0) {
-    return null;
-  }
 
   const display =
     `${String(Math.floor(remaining / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`;
@@ -124,6 +120,8 @@ function SleepTimerBubbleImpl({
     strokeDashoffset: CIRCUMFERENCE * (1 - arc.value),
   }));
 
+  if (remaining <= 0) return null;
+
   return (
     <Animated.View
       entering={FadeIn.duration(Durations.normal).easing(Easing.bezier(...Easings.enter))}
@@ -163,7 +161,7 @@ function SleepTimerBubbleImpl({
               />
             )}
           </Svg>
-          <Text style={styles.time}>{display}</Text>
+          <Text style={styles.time} numberOfLines={1} maxFontSizeMultiplier={1.25}>{display}</Text>
         </AnimatedPressable>
       </View>
 
@@ -215,7 +213,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   time: {
-    ...Typography.monoLarge,
+    fontFamily: Fonts.bodyBold,
+    fontVariant: ['tabular-nums'],
+    lineHeight: 18,
     color: Colors.warning,
     fontSize: 14,
   },

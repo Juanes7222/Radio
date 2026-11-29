@@ -18,7 +18,7 @@ import { Colors, Shadows } from '@/constants/theme';
 import { clamp } from '@/lib/responsive';
 import { Motion, Spring } from '@/constants/motion';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
-import DefaultAlbumArt from '../../assets/default-album-art.png';
+import stationArtwork from '@/assets/icon.png';
 
 interface DialVivoProps {
   artworkUri: string | null;
@@ -178,7 +178,7 @@ export function DialVivo({ artworkUri, isPlaying, isPreaching, size, progress, s
   const grooveStep = (grooveOuterFraction - grooveInnerFraction) / (GROOVE_COUNT - 1);
 
   return (
-    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+    <View style={{ width: ringSize, height: ringSize, alignItems: 'center', justifyContent: 'center' }}>
       {/* Program-clock ring — signature: fills as the song plays */}
       <View pointerEvents="none" style={{ position: 'absolute', width: ringSize, height: ringSize }}>
         <Svg width={ringSize} height={ringSize}>
@@ -296,6 +296,9 @@ export function DialVivo({ artworkUri, isPlaying, isPreaching, size, progress, s
             {artworkUri ? (
               <Image
                 source={{ uri: artworkUri }}
+                placeholder={stationArtwork}
+                placeholderContentFit="cover"
+                recyclingKey={artworkUri}
                 style={StyleSheet.absoluteFill}
                 contentFit="cover"
                 transition={320}
@@ -306,7 +309,7 @@ export function DialVivo({ artworkUri, isPlaying, isPreaching, size, progress, s
               <Ionicons name="mic" size={labelSize} color={Colors.signal} style={StyleSheet.absoluteFill} />
             ) : (
               <Image
-                source={DefaultAlbumArt}
+                source={stationArtwork}
                 style={StyleSheet.absoluteFill}
                 contentFit="cover"
                 transition={320}

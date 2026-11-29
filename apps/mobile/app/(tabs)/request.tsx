@@ -12,7 +12,6 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useBottomTabBarHeight } from 'expo-router/js-tabs';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Animated, {
   FadeInDown,
@@ -34,7 +33,7 @@ import { Snackbar } from '@/components/ui/Snackbar';
 import { PressScale } from '@/components/ui/PressScale';
 
 const PAGE_SIZE = 25;
-const CACHE_KEY = 'requestable_songs_cache_v2';
+const CACHE_KEY = 'requestable_songs_discovery_v1';
 const CACHE_TTL_MS = 1000 * 60 * 30;
 const DEBOUNCE_MS = 350;
 
@@ -53,6 +52,7 @@ type SongRowProps = {
   item: SongRequest;
   isSent: boolean;
   isRequesting: boolean;
+  requestPending: boolean;
   onRequest: (item: SongRequest) => void;
 };
 
@@ -60,6 +60,7 @@ const SongRow = memo(function SongRow({
   item,
   isSent,
   isRequesting,
+  requestPending,
   onRequest,
 }: SongRowProps) {
   const { title, artist, isPreaching } = formatMediaTitle(
@@ -82,6 +83,7 @@ const SongRow = memo(function SongRow({
           source={{ uri: item.song.art }}
           style={[styles.art, { width: artSize, height: artSize }]}
           contentFit="cover"
+          recyclingKey={item.request_id}
           transition={150}
         />
       ) : (
@@ -90,7 +92,7 @@ const SongRow = memo(function SongRow({
 
       <View style={styles.info}>
         {isPreaching && <Text style={styles.preachingBadge}>Prédica</Text>}
-        <Text style={styles.title} numberOfLines={1}>{title}</Text>
+        <Text style={styles.title} numberOfLines={2}>{title}</Text>
         {artist ? (
           <Text style={styles.artist} numberOfLines={1}>{artist}</Text>
         ) : null}
@@ -101,10 +103,10 @@ const SongRow = memo(function SongRow({
           tick();
           onRequest(item);
         }}
-        disabled={isSent || isRequesting}
+        disabled={isSent || requestPending}
         style={[styles.btn, isSent && styles.btnSent, { transform: [{ scale: btnScale }] }]}
         accessibilityLabel={isSent ? `Pedida: ${title}` : `Pedir ${title}`}
-        accessibilityState={{ disabled: isSent || isRequesting }}
+        accessibilityState={{ disabled: isSent || requestPending, busy: isRequesting }}
       >
         {isRequesting ? (
           <ActivityIndicator size="small" color={Colors.textMuted} />
@@ -122,7 +124,6 @@ const SongRow = memo(function SongRow({
 
 export default function RequestScreen() {
   const insets = useSafeAreaInsets();
-  const tabBarHeight = useBottomTabBarHeight();
 
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -141,6 +142,7 @@ export default function RequestScreen() {
   const [refreshing, setRefreshing] = useState(false);
 
   const requestSeq = useRef(0);
+  const sendingRequest = useRef(false);
 
   const sentSet = useMemo(() => new Set(sent), [sent]);
   const normalizedQuery = debouncedQuery.trim();
@@ -158,15 +160,19 @@ export default function RequestScreen() {
       pageToLoad,
       search,
       reset = false,
+      refresh = false,
     }: {
       pageToLoad: number;
       search: string;
       reset?: boolean;
+      refresh?: boolean;
     }) => {
       const seq = ++requestSeq.current;
 
       try {
-        if (reset) {
+        if (refresh) {
+          setRefreshing(true);
+        } else if (reset) {
           setSongs([]);
           setPage(1);
           setHasMore(true);
@@ -178,23 +184,17 @@ export default function RequestScreen() {
 
         const isFirstPageWithoutSearch = pageToLoad === 1 && !search;
 
-        if (isFirstPageWithoutSearch) {
-          const cached = await AsyncStorage.getItem(CACHE_KEY);
-          if (cached) {
-            const parsed = JSON.parse(cached) as {
-              songs: SongRequest[];
-              timestamp: number;
-            };
-
-            if (Date.now() - parsed.timestamp < CACHE_TTL_MS) {
-              if (seq === requestSeq.current) {
-                setSongs(parsed.songs);
-                setPage(1);
-                setHasMore(parsed.songs.length === PAGE_SIZE);
-                setIsInitialLoading(false);
-              }
-              return;
+        if (isFirstPageWithoutSearch && !refresh) {
+          const cached = await AsyncStorage.getItem(CACHE_KEY).then((raw) =>
+            raw ? JSON.parse(raw) as { songs: SongRequest[]; timestamp: number } : null
+          ).catch(() => null);
+          if (cached && Array.isArray(cached.songs) && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+            if (seq === requestSeq.current) {
+              setSongs(cached.songs);
+              setPage(1);
+              setHasMore(cached.songs.length === PAGE_SIZE);
             }
+            return;
           }
         }
 
@@ -202,36 +202,38 @@ export default function RequestScreen() {
           page: pageToLoad,
           perPage: PAGE_SIZE,
           search,
+          sort: search ? undefined : 'discovery',
         });
 
         const safe = Array.isArray(result) ? result : [];
         if (seq !== requestSeq.current) return;
 
         setSongs(prev => {
-          const merged = reset ? safe : [...prev, ...safe];
+          const merged = reset || refresh ? safe : [...prev, ...safe];
           return dedupeSongs(merged);
         });
         setPage(pageToLoad);
         setHasMore(safe.length === PAGE_SIZE);
 
         if (isFirstPageWithoutSearch) {
-          await AsyncStorage.setItem(
+          void AsyncStorage.setItem(
             CACHE_KEY,
             JSON.stringify({
               songs: safe,
               timestamp: Date.now(),
             }),
-          );
+          ).catch(() => {});
         }
       } catch {
         if (seq === requestSeq.current) {
-          setHasMore(false);
+          if (!refresh) setHasMore(false);
           setLoadFailed(true);
         }
       } finally {
         if (seq === requestSeq.current) {
           setIsInitialLoading(false);
           setIsLoadingMore(false);
+          setRefreshing(false);
         }
       }
     },
@@ -247,50 +249,31 @@ export default function RequestScreen() {
   }, [normalizedQuery, loadPage]);
 
   const handleLoadMore = useCallback(() => {
-    if (isInitialLoading || isLoadingMore || !hasMore) return;
+    if (isInitialLoading || isLoadingMore || refreshing || loadFailed || !hasMore) return;
 
     loadPage({
       pageToLoad: page + 1,
       search: normalizedQuery,
       reset: false,
     });
-  }, [isInitialLoading, isLoadingMore, hasMore, loadPage, page, normalizedQuery]);
+  }, [isInitialLoading, isLoadingMore, refreshing, loadFailed, hasMore, loadPage, page, normalizedQuery]);
 
-  const handleRefresh = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      const result = await fetchRequestableSongs(BACKEND_URL, {
-        page: 1,
-        perPage: PAGE_SIZE,
-        search: normalizedQuery,
-      });
-      const safe = Array.isArray(result) ? result : [];
-      setSongs(dedupeSongs(safe));
-      setPage(1);
-      setHasMore(safe.length === PAGE_SIZE);
-      if (!normalizedQuery) {
-        await AsyncStorage.setItem(
-          CACHE_KEY,
-          JSON.stringify({ songs: safe, timestamp: Date.now() }),
-        );
-      }
-    } catch {
-      // keep the current list on failure
-    } finally {
-      setRefreshing(false);
-    }
-  }, [normalizedQuery]);
+  const handleRefresh = useCallback(() => {
+    void loadPage({ pageToLoad: 1, search: normalizedQuery, refresh: true });
+  }, [loadPage, normalizedQuery]);
 
   const handleRetry = useCallback(() => {
     loadPage({
       pageToLoad: 1,
       search: normalizedQuery,
-      reset: true,
+      refresh: true,
     });
   }, [loadPage, normalizedQuery]);
 
   const handleRequest = useCallback(
     async (item: SongRequest) => {
+      if (sendingRequest.current) return;
+      sendingRequest.current = true;
       setRequesting(item.request_id);
       setRequestError(null);
       const { title } = formatMediaTitle(item.song.title, item.song.artist);
@@ -303,17 +286,23 @@ export default function RequestScreen() {
             prev.includes(item.request_id) ? prev : [...prev, item.request_id],
           );
           success();
-          setSnackbar(`${title} entra en la cola`);
+          setSnackbar(`Solicitud aceptada. «${title}» se añadió a la cola.`);
         } else {
           setRequestError(result.errorMessage);
-          setTimeout(() => setRequestError(null), 4000);
         }
       } finally {
+        sendingRequest.current = false;
         setRequesting(null);
       }
     },
     [],
   );
+
+  useEffect(() => {
+    if (!requestError) return;
+    const timer = setTimeout(() => setRequestError(null), 6000);
+    return () => clearTimeout(timer);
+  }, [requestError]);
 
   return (
     <View style={styles.container}>
@@ -386,9 +375,13 @@ export default function RequestScreen() {
             item={item}
             isSent={sentSet.has(item.request_id)}
             isRequesting={requesting === item.request_id}
+            requestPending={requesting !== null}
             onRequest={handleRequest}
           />
         )}
+        ListHeaderComponent={!normalizedQuery && songs.length > 0
+          ? <Text style={styles.libraryHeading}>Explora canciones</Text>
+          : null}
         ListEmptyComponent={
           isInitialLoading ? (
             <View style={{ paddingTop: 32, gap: 12 }}>
@@ -438,7 +431,7 @@ export default function RequestScreen() {
         }
         contentContainerStyle={[
           styles.list,
-          { paddingBottom: tabBarHeight + 16 },
+          { paddingBottom: 16 },
         ]}
         ItemSeparatorComponent={() => <View style={styles.separator} />}
         showsVerticalScrollIndicator={false}
@@ -452,7 +445,9 @@ export default function RequestScreen() {
         <Animated.View
           entering={FadeInDown.duration(260).easing(Easing.bezier(0.16, 1, 0.3, 1))}
           exiting={FadeOut.duration(180).easing(Easing.bezier(0.4, 0, 1, 1))}
-          style={[styles.errorBanner, { bottom: tabBarHeight + 12 }]}
+          style={[styles.errorBanner, { bottom: 12 }]}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
         >
           <Ionicons name="alert-circle" size={16} color={ERROR_TEXT} />
           <Text style={styles.errorBannerText}>{requestError}</Text>
@@ -462,13 +457,14 @@ export default function RequestScreen() {
       <Snackbar
         message={snackbar}
         onHide={() => setSnackbar(null)}
-        bottom={tabBarHeight + 12}
+        bottom={12}
       />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  libraryHeading: { ...Typography.sectionTitle, color: Colors.text, marginBottom: Spacing.sm },
   container: { flex: 1, backgroundColor: Colors.backgroundAlt },
   headerWrap: { paddingHorizontal: 20, marginBottom: 14 },
   searchWrapper: {
@@ -565,7 +561,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   title: { ...Typography.bodyStrong, color: Colors.textSoft },
-  artist: { ...Typography.caption, color: Colors.textAltFaint, marginTop: 3 },
+  artist: { ...Typography.caption, color: Colors.textMuted, marginTop: 3 },
   btn: {
     backgroundColor: 'transparent',
     borderWidth: 1,

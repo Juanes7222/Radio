@@ -30,24 +30,28 @@ export default function PrayerDetailScreen() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const controller = new AbortController();
     async function load() {
+      setDetail(null);
+      setError(null);
+      setLoading(true);
       try {
-        const deviceId = await getDeviceId().catch(() => null);
-        const url = deviceId
-          ? `${BACKEND_URL}/api/prayer/${id}?deviceId=${encodeURIComponent(deviceId)}`
-          : `${BACKEND_URL}/api/prayer/${id}`;
+        const deviceId = await getDeviceId();
+        const url = `${BACKEND_URL}/api/prayer/${encodeURIComponent(id)}`;
         const res = await fetch(url, {
-          headers: deviceId ? { 'x-device-id': deviceId } : undefined,
+          headers: { 'x-device-id': deviceId },
+          signal: controller.signal,
         });
         if (res.ok) {
-          const data = await res.json();
+          const data = (await res.json()) as PrayerItem;
+          if (controller.signal.aborted) return;
           setDetail(data);
 
           // Opening the answer IS the read receipt, so it goes to its own
           // endpoint: POST /:id/read stamps the station team's unread marker, and
           // writing that column from a phone would clear the admin inbox badge
           // without anyone in the panel having opened the petition.
-          if (deviceId && data.respuesta && data.answerReadAt === null) {
+          if (data.respuesta && data.answerReadAt === null) {
             acknowledgeAnswer();
             fetch(`${BACKEND_URL}/api/prayer/${id}/answer-read`, {
               method: 'POST',
@@ -61,12 +65,13 @@ export default function PrayerDetailScreen() {
           setError('Petición no encontrada');
         }
       } catch {
-        setError('Error de conexion');
+        if (!controller.signal.aborted) setError('Error de conexión');
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
-    load();
+    void load();
+    return () => controller.abort();
   }, [id, acknowledgeAnswer]);
 
   if (loading) {

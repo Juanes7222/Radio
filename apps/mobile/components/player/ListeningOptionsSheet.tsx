@@ -33,6 +33,8 @@ interface ListeningOptionsSheetProps {
   availableQualities: StreamQuality[];
   onSelectQuality: (q: StreamQuality) => void;
   onOpenAlarms: () => void;
+  onOpenSleepTimer: () => void;
+  sleepTimerActive: boolean;
 }
 
 function qualityLabel(quality: StreamQuality | null): string {
@@ -85,6 +87,8 @@ export function ListeningOptionsSheet({
   availableQualities,
   onSelectQuality,
   onOpenAlarms,
+  onOpenSleepTimer,
+  sleepTimerActive,
 }: ListeningOptionsSheetProps) {
   const reduceMotion = useReducedMotion();
   const fadeMs = reduceMotion ? 0 : FADE_MS;
@@ -126,7 +130,7 @@ export function ListeningOptionsSheet({
             entering={FadeIn.duration(fadeMs).easing(Easing.bezier(...Easings.enter))}
             exiting={FadeOut.duration(fadeMs).easing(Easing.bezier(...Easings.exit))}
           >
-            <View style={styles.rows}>
+            <BottomSheetScrollView showsVerticalScrollIndicator={false}>
               {showQuality && (
                 <IndexRow
                   label="Calidad del audio"
@@ -140,6 +144,11 @@ export function ListeningOptionsSheet({
                 onPress={() => setView('notifications')}
               />
               <IndexRow
+                label="Temporizador de apagado"
+                value={sleepTimerActive ? 'Activo' : 'Desactivado'}
+                onPress={onOpenSleepTimer}
+              />
+              <IndexRow
                 label="Alarmas de radio"
                 value={alarmLabel(alarmsCount)}
                 onPress={() => {
@@ -147,7 +156,7 @@ export function ListeningOptionsSheet({
                   onOpenAlarms();
                 }}
               />
-            </View>
+            </BottomSheetScrollView>
           </Animated.View>
         ) : (
           <Animated.View
@@ -203,7 +212,6 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
   },
-  rows: {},
   row: {
     flexDirection: 'row',
     alignItems: 'center',

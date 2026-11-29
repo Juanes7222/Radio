@@ -1,3 +1,6 @@
+import type { ScheduleItem } from '@radio/types';
+import { mergeConsecutiveScheduleItems } from '@radio/api';
+
 /**
  * Time helpers for the mobile app. All schedule times are displayed in the
  * station's timezone (America/Bogota) regardless of the device timezone.
@@ -14,6 +17,22 @@ export function formatScheduleTime(timestampInSeconds: number): string {
     minute: '2-digit',
     hour12: true,
   }).format(date);
+}
+
+export function formatTrackTime(seconds: number): string {
+  const elapsed = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`;
+}
+
+export function isScheduledNow(program: ScheduleItem, now: number): boolean {
+  return program.start_timestamp <= now && program.end_timestamp > now;
+}
+
+export function getScheduleHighlights(schedule: ScheduleItem[], now: number) {
+  const ordered = mergeConsecutiveScheduleItems(schedule);
+  const current = ordered.find((program) => isScheduledNow(program, now));
+  const next = ordered.find((program) => program.start_timestamp >= (current?.end_timestamp ?? now + 1));
+  return { current, next };
 }
 
 /**

@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
-import { Platform } from 'react-native';
+import { Alert, Linking, Platform } from 'react-native';
 import { BACKEND_URL } from '@/constants/api';
 
 const DEVICE_ID_KEY = '@radio/deviceId';
@@ -33,17 +33,22 @@ function generateUUID(): string {
   return uuid;
 }
 
-let cachedDeviceId: string | null = null;
+let pendingDeviceId: Promise<string> | null = null;
 
-export async function getDeviceId(): Promise<string> {
-  if (cachedDeviceId) return cachedDeviceId;
+export function getDeviceId(): Promise<string> {
+  pendingDeviceId ??= loadDeviceId().catch((error: unknown) => {
+    pendingDeviceId = null;
+    throw error;
+  });
+  return pendingDeviceId;
+}
 
+async function loadDeviceId(): Promise<string> {
   let deviceId = await AsyncStorage.getItem(DEVICE_ID_KEY);
   if (!deviceId) {
     deviceId = generateUUID();
     await AsyncStorage.setItem(DEVICE_ID_KEY, deviceId);
   }
-  cachedDeviceId = deviceId;
   return deviceId;
 }
 
@@ -100,6 +105,19 @@ export async function ensureNotificationPermission(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export async function requestProgramNotificationAccess(): Promise<boolean> {
+  if (await ensureNotificationPermission()) return true;
+  Alert.alert(
+    'Notificaciones desactivadas',
+    'Activa las notificaciones de la app para recibir los recordatorios de tus programas.',
+    [
+      { text: 'Ahora no', style: 'cancel' },
+      { text: 'Abrir ajustes', onPress: () => { void Linking.openSettings(); } },
+    ],
+  );
+  return false;
 }
 
 export async function registerDevice(): Promise<void> {

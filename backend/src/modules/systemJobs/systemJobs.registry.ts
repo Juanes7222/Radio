@@ -58,7 +58,7 @@ export const SYSTEM_JOB_CATALOG: SystemJobMeta[] = [
     key: "playback-reschedule",
     label: "Replanificar anuncios",
     description: "Recalcula los horarios aleatorios de anuncios del día. No reproduce nada de inmediato.",
-    schedule: "diario 00:01",
+    schedule: "cada 15 min",
     requiresConfirm: false,
   },
   {

@@ -125,11 +125,11 @@ export const Typography = {
   display: { fontFamily: Fonts.displayBold, fontSize: 28, fontWeight: '700' as const, letterSpacing: -0.8, lineHeight: 32 },
   screenTitle: { fontFamily: Fonts.bodyBold, fontSize: 20, fontWeight: '700' as const, letterSpacing: -0.4, lineHeight: 26 },
   sectionTitle: { fontFamily: Fonts.bodySemi, fontSize: 14, fontWeight: '700' as const, letterSpacing: -0.2, lineHeight: 18 },
-  songTitle: { fontFamily: Fonts.displaySemi, fontSize: 22, fontWeight: '700' as const, letterSpacing: -0.5, lineHeight: 26 },
+  songTitle: { fontFamily: Fonts.bodyBold, fontSize: 22, letterSpacing: -0.4, lineHeight: 28 },
   // The body of a letter: a petition, or the answer the team wrote back. Set
   // in the serif because this is the one place the app is read, not used.
   message: { fontFamily: Fonts.displaySemi, fontSize: 20, fontWeight: '600' as const, lineHeight: 30 },
-  artistName: { fontFamily: Fonts.bodyMedium, fontSize: 15, fontWeight: '500' as const, letterSpacing: -0.1, lineHeight: 20 },
+  artistName: { fontFamily: Fonts.bodyMedium, fontSize: 15, lineHeight: 20 },
   albumName: { fontFamily: Fonts.bodyRegular, fontSize: 13, fontWeight: '400' as const, lineHeight: 18 },
   body: { fontFamily: Fonts.bodyRegular, fontSize: 16, fontWeight: '400' as const, lineHeight: 23 },
   bodyStrong: { fontFamily: Fonts.bodySemi, fontSize: 16, fontWeight: '600' as const, lineHeight: 23 },

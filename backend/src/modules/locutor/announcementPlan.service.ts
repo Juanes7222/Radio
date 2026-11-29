@@ -1,23 +1,8 @@
 import { prisma } from "../../infrastructure/database/prisma";
 import { logger } from "../../shared/logger/logger";
 import { getStationTime } from "../../shared/utils/date";
-import { analyzeDay, MINUTES_PER_DAY, type DayAnalysis } from "./freeWindows.service";
-import { getAnnouncementPolicy, getSettings } from "./settings.service";
-
-/**
- * Construcción del plan diario de avisos.
- *
- * El plan es una propuesta, no un compromiso: la decisión final se toma en vivo
- * al momento de cada slot (liveState.service.ts). Lo que el plan sí garantiza es
- * el presupuesto: se sortean `perDay` avisos repartidos por el día completo y el
- * contador cuenta solo los emitidos, no los intentos.
- *
- * El muestreo es sobre el día entero y no sobre las ventanas libres de la
- * programación. Un programa que termina antes de lo previsto libera su hora en
- * vivo, así que sembrar ahí no cuesta nada: un slot bloqueado gasta una consulta
- * y cero caracteres. Sembrar solo en huecos era lo que perdía la hora de una
- * predica que acabó temprano.
- */
+import { analyzeDay, isFreeMinuteAt, type DayAnalysis } from "./freeWindows.service";
+import { getSettings, type AnnouncementSettings } from "./settings.service";
 
 /**
  * Márgenes del rail del día. Fueron ajustes mientras el muestreo se hacía por
@@ -41,195 +26,154 @@ export interface PlanResult {
   /** Pendientes que sobran del presupuesto y hay que descartar. */
   cancelledIds: string[];
   analysis: DayAnalysis;
-  /** Candidatos que se perdieron por la separación mínima. */
   droppedByGap: number;
   budget: number;
   played: number;
 }
 
-/**
- * Construye el instante real de un minuto de estación a partir de la zona
- * horaria configurada, sin asumir que el host comparte zona con la estación.
- */
-function stationInstantFor(timezone: string, dayKey: string, minuteOfDay: number): Date {
-  const [year, month, day] = dayKey.split("-").map((part) => Number(part));
-  const hour = Math.floor(minuteOfDay / 60);
-  const minute = minuteOfDay % 60;
-  const utcGuess = Date.UTC(year, month - 1, day, hour, minute);
+/** Resolves a station-local minute and skips clock times absent on a DST change. */
+function stationInstantFor(timezone: string, dayKey: string, minuteOfDay: number): Date | null {
+  const [year, month, day] = dayKey.split("-").map(Number);
+  const wallClock = Date.UTC(year, month - 1, day, 0, minuteOfDay);
+  let instant = wallClock;
 
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-
-  let result = new Date(utcGuess);
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const parts = formatter.formatToParts(result);
-    const asUtc = Date.UTC(
-      Number(parts.find((p) => p.type === "year")?.value),
-      Number(parts.find((p) => p.type === "month")?.value) - 1,
-      Number(parts.find((p) => p.type === "day")?.value),
-      Number(parts.find((p) => p.type === "hour")?.value) % 24,
-      Number(parts.find((p) => p.type === "minute")?.value)
-    );
-    result = new Date(utcGuess - (asUtc - Math.floor(result.getTime() / 60_000) * 60_000));
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const time = getStationTime(new Date(instant), timezone);
+    const represented = Date.UTC(time.year, time.month - 1, time.day, time.hour, time.minute);
+    if (represented === wallClock) return new Date(instant);
+    instant += wallClock - represented;
   }
 
-  return result;
+  return null;
 }
 
-interface SampleParams {
-  from: number;
-  to: number;
-  count: number;
-  minGapMinutes: number;
-  maxPerHour: number;
-  taken: number[];
-}
+type ExistingSlot = PlannedSlot & {
+  id: string;
+  status: string;
+  playedAt: Date | null;
+  retryAt: Date | null;
+};
 
-/**
- * Sortea minutos uniformes en la franja activa respetando las dos restricciones
- * que el operador configura: separación mínima entre avisos y techo por hora de
- * reloj. Si la franja no admite tantos avisos, se siembran los que caben:
- * perder uno tarde en el día es correcto, amontonarlos no.
- */
-function sampleMinutes(params: SampleParams): { minutes: number[]; dropped: number } {
-  const { from, to, count, minGapMinutes, maxPerHour, taken } = params;
+function selectSlots(
+  date: Date,
+  analysis: DayAnalysis,
+  settings: AnnouncementSettings,
+  existing: ExistingSlot[]
+): PlanResult {
+  const time = getStationTime(date, settings.timezone);
+  const nowMinute = time.hour * 60 + time.minute;
+  const firstNewMinute = nowMinute + 2;
+  const reserved: number[] = [];
+  const slots: PlannedSlot[] = [];
+  let droppedByGap = 0;
 
-  if (count <= 0 || to <= from) return { minutes: [], dropped: 0 };
+  for (const slot of existing) {
+    if (slot.status === "pending" && slot.plannedFor > date) continue;
 
-  const chosen: number[] = [];
-  const perHour = new Map<number, number>();
-  for (const minute of taken) {
+    const actualTime = slot.playedAt ?? slot.retryAt ?? slot.plannedFor;
+    const actual = getStationTime(actualTime, settings.timezone);
+    if (actual.dayKey === analysis.dayKey) reserved.push(actual.hour * 60 + actual.minute);
+  }
+
+  function hasRoom(minute: number): boolean {
     const hour = Math.floor(minute / 60);
-    perHour.set(hour, (perHour.get(hour) ?? 0) + 1);
+    return reserved.filter((other) => Math.floor(other / 60) === hour).length < settings.perHour;
   }
 
-  let attempts = 0;
-  const maxAttempts = Math.max(500, count * 400);
+  function tryMinute(minuteOfDay: number, plannedFor: Date): void {
+    if (reserved.some((other) => other === minuteOfDay || Math.abs(other - minuteOfDay) < settings.minGapMinutes)) {
+      droppedByGap++;
+      return;
+    }
 
-  while (chosen.length < count && attempts < maxAttempts) {
-    attempts++;
-    const candidate = from + Math.floor(Math.random() * (to - from));
-    const hour = Math.floor(candidate / 60);
-
-    if ((perHour.get(hour) ?? 0) >= maxPerHour) continue;
-    if (taken.some((minute) => Math.abs(minute - candidate) < minGapMinutes)) continue;
-    if (chosen.some((minute) => Math.abs(minute - candidate) < minGapMinutes)) continue;
-
-    chosen.push(candidate);
-    perHour.set(hour, (perHour.get(hour) ?? 0) + 1);
+    slots.push({ minuteOfDay, plannedFor });
+    reserved.push(minuteOfDay);
   }
 
-  chosen.sort((a, b) => a - b);
-  return { minutes: chosen, dropped: count - chosen.length };
+  for (const slot of existing) {
+    if (slot.status !== "pending" || slot.plannedFor <= date || !hasRoom(slot.minuteOfDay) ||
+      !isFreeMinuteAt(analysis, slot.minuteOfDay)) continue;
+    const expected = stationInstantFor(settings.timezone, analysis.dayKey, slot.minuteOfDay);
+    if (expected?.getTime() === slot.plannedFor.getTime()) tryMinute(slot.minuteOfDay, slot.plannedFor);
+  }
+
+  for (let hour = time.hour; hour < 24; hour++) {
+    const start = hour * 60;
+    const end = start + 60;
+    const candidates = analysis.freeWindows.flatMap((window) => {
+      const from = Math.max(start, firstNewMinute, window.startMinute);
+      const until = Math.min(end, window.endMinute);
+      return Array.from({ length: Math.max(0, until - from) }, (_, index) => from + index);
+    });
+
+    while (hasRoom(start) && candidates.length > 0) {
+      const index = Math.floor(Math.random() * candidates.length);
+      const [minuteOfDay] = candidates.splice(index, 1);
+      const plannedFor = stationInstantFor(settings.timezone, analysis.dayKey, minuteOfDay);
+      if (plannedFor && plannedFor > date) tryMinute(minuteOfDay, plannedFor);
+    }
+  }
+
+  slots.sort((first, second) => first.minuteOfDay - second.minuteOfDay);
+  return { dayKey: analysis.dayKey, slots, analysis, droppedByGap };
 }
 
-/**
- * Arma el plan del día: conserva los slots pendientes que todavía están por
- * delante, descarta los que sobran del presupuesto y sortea solo los que faltan.
- *
- * El día no se reconstruye desde cero porque el replan corre cada quince
- * minutos: borrar y volver a sortear regalaba cupo y movía avisos ya elegidos.
- */
 export async function buildPlan(date: Date = new Date()): Promise<PlanResult> {
   const settings = await getSettings();
-  const policy = getAnnouncementPolicy();
-  const station = getStationTime(date);
-  const nowMinute = station.hour * 60 + station.minute;
-
-  const analysis = await analyzeDay(date, {
-    edgeMarginMinutes: WINDOW_EDGE_MARGIN_MINUTES,
-    minWindowMinutes: MIN_WINDOW_MINUTES,
-  });
-
-  const [playedRows, openRows] = await Promise.all([
-    prisma.announcementSlot.findMany({
-      where: { planDate: analysis.dayKey, status: "played" },
-      select: { minuteOfDay: true },
-    }),
-    prisma.announcementSlot.findMany({
-      where: { planDate: analysis.dayKey, status: { in: ["pending", "deferred"] } },
-      orderBy: { minuteOfDay: "asc" },
-      select: { id: true, minuteOfDay: true, plannedFor: true },
-    }),
-  ]);
-
-  const budget = Math.max(0, policy.perDay - playedRows.length);
-
-  const upcoming = openRows.filter((row) => row.minuteOfDay > nowMinute + 1);
-  const kept = upcoming.slice(0, budget);
-  const cancelledIds = upcoming.slice(budget).map((row) => row.id);
-
-  const needed = Math.max(0, budget - kept.length);
-  const from = Math.max(policy.activeFromHour * 60, nowMinute + 2);
-  const to = Math.min(MINUTES_PER_DAY, policy.activeToHour * 60);
-
-  const { minutes, dropped } = sampleMinutes({
-    from,
-    to,
-    count: needed,
-    minGapMinutes: settings.minGapMinutes,
-    maxPerHour: settings.perHour,
-    taken: [...playedRows, ...kept].map((row) => row.minuteOfDay),
-  });
-
-  const newSlots: PlannedSlot[] = minutes.map((minute) => ({
-    minuteOfDay: minute,
-    plannedFor: stationInstantFor(settings.timezone, analysis.dayKey, minute),
-  }));
-
-  const slots: PlannedSlot[] = [
-    ...kept.map((row) => ({ minuteOfDay: row.minuteOfDay, plannedFor: row.plannedFor })),
-    ...newSlots,
-  ].sort((a, b) => a.minuteOfDay - b.minuteOfDay);
-
-  return {
-    dayKey: analysis.dayKey,
-    slots,
-    newSlots,
-    cancelledIds,
-    analysis,
-    droppedByGap: dropped,
-    budget,
-    played: playedRows.length,
-  };
+  const analysis = await getDayAnalysis(date, settings);
+  return selectSlots(date, analysis, settings, []);
 }
 
-/**
- * Persiste el plan: inserta solo los slots nuevos y descarta los pendientes que
- * quedaron fuera del presupuesto. Los settled se conservan en la bitácora para
- * poder auditar por qué no sonó una hora concreta.
- */
-export async function persistPlan(plan: PlanResult): Promise<number> {
-  if (plan.cancelledIds.length > 0) {
+export async function replanAnnouncements(date: Date = new Date()): Promise<number> {
+  const settings = await getSettings();
+  if (!settings.enabled) {
     await prisma.announcementSlot.updateMany({
-      where: { id: { in: plan.cancelledIds } },
-      data: {
-        status: "skipped",
-        reason: "Fuera del presupuesto diario",
-        settledAt: new Date(),
+      where: { status: { in: ["pending", "deferred"] } },
+      data: { status: "skipped", reason: "Deshabilitado desde el panel", settledAt: new Date() },
+    });
+    return 0;
+  }
+
+  const analysis = await getDayAnalysis(date, settings);
+  if (analysis.degraded) {
+    return prisma.announcementSlot.count({ where: { planDate: analysis.dayKey, status: "pending" } });
+  }
+
+  const cutoff = new Date(Math.max(date.getTime(), Date.now()));
+  if (getStationTime(cutoff, settings.timezone).dayKey !== analysis.dayKey) return 0;
+
+  const plan = await prisma.$transaction(async (transaction) => {
+    const existing = await transaction.announcementSlot.findMany({
+      where: { planDate: analysis.dayKey, status: { in: ["pending", "running", "deferred", "played"] } },
+      orderBy: { minuteOfDay: "asc" },
+    });
+    const plan = selectSlots(cutoff, analysis, settings, existing);
+    const futurePending = existing.filter((slot) => slot.status === "pending" && slot.plannedFor > cutoff);
+    const existingByTime = new Map(futurePending.map((slot) => [slot.plannedFor.getTime(), slot.id]));
+    const retained = new Set(plan.slots.map((slot) => slot.plannedFor.getTime()));
+    const removals = futurePending.filter((slot) => {
+      const time = slot.plannedFor.getTime();
+      return !retained.has(time) || existingByTime.get(time) !== slot.id;
+    });
+
+    await transaction.announcementSlot.deleteMany({
+      where: {
+        status: "pending",
+        plannedFor: { gt: cutoff },
+        id: { in: removals.map((slot) => slot.id) },
       },
     });
-  }
 
-  if (plan.newSlots.length > 0) {
-    await prisma.announcementSlot.createMany({
-      data: plan.newSlots.map((slot) => ({
-        minuteOfDay: slot.minuteOfDay,
-        plannedFor: slot.plannedFor,
-        planDate: plan.dayKey,
-        status: "pending",
-      })),
-    });
-  }
+    const added = plan.slots.filter((slot) => !existingByTime.has(slot.plannedFor.getTime()));
+    if (added.length > 0) {
+      await transaction.announcementSlot.createMany({
+        data: added.map((slot) => ({ ...slot, planDate: plan.dayKey })),
+      });
+    }
+    return plan;
+  });
 
-  logger.info("AnnouncementPlan", "Plan persisted", {
+  logger.info("AnnouncementPlan", "Plan reconciled", {
     dayKey: plan.dayKey,
     slots: plan.slots.length,
     added: plan.newSlots.length,
@@ -237,63 +181,31 @@ export async function persistPlan(plan: PlanResult): Promise<number> {
     budget: plan.budget,
     played: plan.played,
     droppedByGap: plan.droppedByGap,
-    degraded: plan.analysis.degraded,
+    freeMinutes: plan.analysis.freeMinutes,
   });
 
   return plan.slots.length;
 }
 
-/**
- * Reconstruye y persiste el plan. Se llama al arranque, al cambiar la
- * programación y de forma periódica, porque un programa que termina antes de
- * lo previsto libera horas que el plan anterior descartó.
- */
-export async function replanAnnouncements(date: Date = new Date()): Promise<number> {
-  const settings = await getSettings();
-  if (!settings.enabled) {
-    await prisma.announcementSlot.updateMany({
-      where: { status: "pending" },
-      data: { status: "skipped", reason: "Deshabilitado desde el panel", settledAt: new Date() },
-    });
-    logger.info("AnnouncementPlan", "Announcements disabled, pending slots cancelled");
-    return 0;
-  }
-
-  const plan = await buildPlan(date);
-  return persistPlan(plan);
-}
-
-/**
- * Minutos libres del día ya calculados, reutilizados por el panel para no
- * repetir la consulta a AzuraCast en cada render. El análisis ya no decide
- * dónde se siembran los avisos: solo explica el día en el panel.
- */
-export async function getDayAnalysis(date: Date = new Date()): Promise<DayAnalysis> {
+export async function getDayAnalysis(
+  date: Date = new Date(),
+  settings?: AnnouncementSettings
+): Promise<DayAnalysis> {
+  const effective = settings ?? await getSettings();
   return analyzeDay(date, {
-    edgeMarginMinutes: WINDOW_EDGE_MARGIN_MINUTES,
-    minWindowMinutes: MIN_WINDOW_MINUTES,
+    timezone: effective.timezone,
+    edgeMarginMinutes: effective.windowEdgeMarginMinutes,
+    minWindowMinutes: effective.minWindowMinutes,
   });
 }
 
-/**
- * Horas con al menos una ventana libre utilizable en la fecha dada. Lo usa el
- * job nocturno heredado; el camino de emisión ya no depende de él.
- */
 export async function getHoursWithFreeWindow(date: Date): Promise<Set<number>> {
-  const analysis = await analyzeDay(date, {
-    edgeMarginMinutes: WINDOW_EDGE_MARGIN_MINUTES,
-    minWindowMinutes: MIN_WINDOW_MINUTES,
-  });
-
+  const analysis = await getDayAnalysis(date);
   const hours = new Set<number>();
   for (const window of analysis.freeWindows) {
     const firstHour = Math.floor(window.startMinute / 60);
     const lastHour = Math.floor((window.endMinute - 1) / 60);
-    for (let hour = firstHour; hour <= lastHour; hour++) {
-      if (hour >= 0 && hour <= 23) hours.add(hour);
-    }
+    for (let hour = firstHour; hour <= lastHour; hour++) hours.add(hour);
   }
   return hours;
 }
-
-export { MINUTES_PER_DAY };

@@ -17,8 +17,7 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import { Colors, Spacing } from '@/constants/theme';
-import { CONTENT_MAX_WIDTH, useResponsive } from '@/lib/responsive';
+import { Colors, Fonts } from '@/constants/theme';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 
 const PULSE_MS = 900;
@@ -27,17 +26,9 @@ interface FacebookLivePlayerProps {
   liveUrl: string | null;
 }
 
-/**
- * The player fills its slot instead of computing a width from the raw window:
- * it lives inside the padded centre section, so the old `SCREEN_WIDTH - 32`
- * was 16dp wider than its container (the section pads 24 on each side) and
- * overflowed horizontally on every phone. The measured width is only needed
- * for the Facebook embed URL, which wants a pixel value.
- */
 export function FacebookLivePlayer({ liveUrl }: FacebookLivePlayerProps) {
   const [isLoading, setIsLoading] = useState(true);
-  const { width: screenWidth } = useResponsive();
-  const playerWidth = Math.min(screenWidth, CONTENT_MAX_WIDTH) - Spacing.lg * 2;
+  const [playerWidth, setPlayerWidth] = useState(0);
   const reduceMotion = useReducedMotion();
   const pulse = useSharedValue(0);
 
@@ -108,21 +99,26 @@ export function FacebookLivePlayer({ liveUrl }: FacebookLivePlayerProps) {
         </View>
       </View>
 
-      <View style={styles.playerContainer}>
+      <View
+        style={styles.playerContainer}
+        onLayout={({ nativeEvent }) => setPlayerWidth(Math.floor(nativeEvent.layout.width))}
+      >
         {isLoading && (
           <View style={styles.loadingOverlay}>
             <ActivityIndicator size="large" color={Colors.accent} />
           </View>
         )}
-        <WebView
-          source={{ uri: embedUrl }}
-          style={styles.webview}
-          scrollEnabled={false}
-          bounces={false}
-          allowsInlineMediaPlayback={true}
-          mediaPlaybackRequiresUserAction={false}
-          onLoad={() => setIsLoading(false)}
-        />
+        {playerWidth > 0 && (
+          <WebView
+            source={{ uri: embedUrl }}
+            style={styles.webview}
+            scrollEnabled={false}
+            bounces={false}
+            allowsInlineMediaPlayback={true}
+            mediaPlaybackRequiresUserAction={false}
+            onLoad={() => setIsLoading(false)}
+          />
+        )}
       </View>
 
       <TouchableOpacity
@@ -166,13 +162,14 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   title: {
+    fontFamily: Fonts.bodySemi,
     fontSize: 18,
-    fontWeight: '600',
     color: '#e2e8f0',
     marginBottom: 8,
     textAlign: 'center',
   },
   subtitle: {
+    fontFamily: Fonts.bodyRegular,
     fontSize: 14,
     color: '#94a3b8',
     textAlign: 'center',
@@ -217,8 +214,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffffff',
   },
   liveText: {
+    fontFamily: Fonts.bodyBold,
     color: '#ffffff',
-    fontWeight: 'bold',
     fontSize: 14,
     letterSpacing: 1,
     marginRight: 8,
@@ -261,6 +258,7 @@ const styles = StyleSheet.create({
     minWidth: 48,
   },
   linkText: {
+    fontFamily: Fonts.bodyMedium,
     fontSize: 14,
     color: '#60a5fa',
   },

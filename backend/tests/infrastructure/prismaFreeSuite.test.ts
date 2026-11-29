@@ -27,11 +27,20 @@ function testFiles(): string[] {
  * that asks for it runs, and the suite never calls those functions. A static
  * import, on the other hand, loads the module when the suite loads it.
  */
-function staticImports(file: string): string[] {
-  const source = parse(file);
+function parseSource(file: string): ts.SourceFile {
+  return ts.createSourceFile(
+    file,
+    readFileSync(file, "utf8"),
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+}
+
+function staticImports(source: ts.SourceFile): string[] {
   const specifiers: string[] = [];
   const visit = (node: ts.Node): void => {
-    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+    if (ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly && ts.isStringLiteral(node.moduleSpecifier)) {
       specifiers.push(node.moduleSpecifier.text);
     }
     if (
@@ -101,49 +110,54 @@ function resolveSpecifier(specifier: string, from: string): string | null {
   return null;
 }
 
-/**
- * The import edges a single test file really loads, following the static
- * imports and stopping at every module that file mocks.
- *
- * Traversal is per test file because that is how vitest isolates mocks: a module
- * mocked in one file is still booted by another. A shared walk would report a
- * clean suite that one test file alone breaks.
- */
-function loadedEdges(testFile: string): Array<{ file: string; specifier: string }> {
-  const mocked = mockedModules(testFile);
-  const seen = new Set<string>();
-  const queue = [testFile];
-  const edges: Array<{ file: string; specifier: string }> = [];
+/** Explicit Vitest mocks replace the module for imports reached from that test. */
+function mockedFiles(file: string, source: ts.SourceFile): Set<string> {
+  const mocked = new Set<string>();
+  for (const statement of source.statements) {
+    if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) continue;
+    const { expression, arguments: [moduleId, factory] } = statement.expression;
+    if (!ts.isPropertyAccessExpression(expression) || !ts.isIdentifier(expression.expression) ||
+      expression.expression.text !== "vi" || expression.name.text !== "mock" ||
+      !moduleId || !ts.isStringLiteral(moduleId) || !factory ||
+      (!ts.isArrowFunction(factory) && !ts.isFunctionExpression(factory))) continue;
 
-  while (queue.length > 0) {
-    const file = queue.pop();
-    if (file === undefined || seen.has(file)) continue;
-    seen.add(file);
-
-    for (const specifier of staticImports(file)) {
-      const target = resolveSpecifier(specifier, file);
-      const isMocked = target !== null && mocked.has(target);
-      if (isMocked) continue;
-
-      edges.push({ file, specifier });
-      if (target !== null) queue.push(target);
-    }
+    const target = resolveSpecifier(moduleId.text, file);
+    if (target) mocked.add(target);
   }
-
-  return edges;
+  return mocked;
 }
 
-/** The modules the suite boots that match, named by the edge that reaches them. */
-function offenders(matches: (specifier: string) => boolean): string[] {
-  const found = new Set<string>();
-  for (const testFile of testFiles()) {
-    for (const edge of loadedEdges(testFile)) {
-      if (matches(edge.specifier.replace(/\\/g, "/"))) {
-        found.add(`${edge.file} -> ${edge.specifier}`);
+function reachableImports(): Array<{ file: string; specifier: string }> {
+  const imports: Array<{ file: string; specifier: string }> = [];
+  const parsed = new Map<string, ts.SourceFile>();
+
+  function sourceFor(file: string): ts.SourceFile {
+    const existing = parsed.get(file);
+    if (existing) return existing;
+    const source = parseSource(file);
+    parsed.set(file, source);
+    return source;
+  }
+
+  for (const root of testFiles()) {
+    const mocked = mockedFiles(root, sourceFor(root));
+    const seen = new Set<string>();
+    const queue = [root];
+
+    while (queue.length > 0) {
+      const file = queue.pop();
+      if (file === undefined || seen.has(file)) continue;
+      seen.add(file);
+      for (const specifier of staticImports(sourceFor(file))) {
+        const target = resolveSpecifier(specifier, file);
+        if (target && mocked.has(target)) continue;
+        imports.push({ file, specifier });
+        if (target) queue.push(target);
       }
     }
   }
-  return [...found];
+
+  return imports;
 }
 
 /**
@@ -154,17 +168,24 @@ function offenders(matches: (specifier: string) => boolean): string[] {
  */
 describe("the backend suite", () => {
   it("never loads the Prisma client", () => {
-    const found = offenders(
-      (specifier) =>
-        specifier === "@prisma/client" ||
-        specifier.endsWith("infrastructure/database/prisma")
-    );
+    const offenders: string[] = [];
+    for (const { file, specifier } of reachableImports()) {
+      if (specifier === "@prisma/client" ||
+        specifier.replace(/\\/g, "/").endsWith("infrastructure/database/prisma")) {
+        offenders.push(`${file} -> ${specifier}`);
+      }
+    }
 
     expect(found, "the suite loads the Prisma client").toEqual([]);
   });
 
   it("never loads the AzuraCast client", () => {
-    const found = offenders((specifier) => specifier.endsWith("azuracast/azuracast.client"));
+    const offenders: string[] = [];
+    for (const { file, specifier } of reachableImports()) {
+      if (specifier.replace(/\\/g, "/").endsWith("azuracast/azuracast.client")) {
+        offenders.push(`${file} -> ${specifier}`);
+      }
+    }
 
     expect(found, "the suite loads the AzuraCast client").toEqual([]);
   });

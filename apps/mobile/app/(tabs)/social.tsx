@@ -10,7 +10,6 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useBottomTabBarHeight } from 'expo-router/js-tabs';
 import { useRouter } from 'expo-router';
 import Animated from 'react-native-reanimated';
 import { WEB_URL } from '@/constants/api';
@@ -58,7 +57,6 @@ const SOCIAL_LINKS = [
 
 export default function StationScreen() {
   const insets = useSafeAreaInsets();
-  const tabBarHeight = useBottomTabBarHeight();
   const router = useRouter();
   const { liveUrl } = useFacebookLive();
   const { scale } = useResponsive();
@@ -74,7 +72,7 @@ export default function StationScreen() {
   }, []);
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingTop: insets.top }]}>
       <LinearGradient
         colors={[Colors.ink, Colors.inkSoft, Colors.ink]}
         locations={[0, 0.5, 1]}
@@ -86,16 +84,16 @@ export default function StationScreen() {
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingTop: insets.top + Spacing.xl,
-            paddingBottom: tabBarHeight + Spacing.lg,
+            paddingTop: Spacing.xl,
+            paddingBottom: Spacing.lg,
           },
         ]}
         showsVerticalScrollIndicator={false}
       >
         <Animated.View entering={Entrances.enterBlock(40)}>
           <ScreenHeader
-            title="Estación"
-            subtitle="Redes sociales, sitio web y documentos legales."
+            title="La estación"
+            subtitle="Sitio web, redes sociales, contacto y documentos legales."
           />
         </Animated.View>
 
@@ -385,7 +383,7 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.sm,
   },
   legalSectionLabel: { ...Typography.label, color: Colors.signal },
-  legalHint: { ...Typography.mono, color: Colors.textAltFaint, flexShrink: 1, textAlign: 'right' },
+  legalHint: { ...Typography.caption, color: Colors.textMuted, flexShrink: 1, textAlign: 'right' },
   legalRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -397,7 +395,7 @@ const styles = StyleSheet.create({
   },
   legalRowText: { flex: 1, gap: 2 },
   legalLabel: { ...Typography.body, color: Colors.text, fontWeight: '600' },
-  legalNote: { ...Typography.caption, color: Colors.textAltFaint },
+  legalNote: { ...Typography.caption, color: Colors.textMuted },
   legalTag: {
     backgroundColor: Colors.signalMuted,
     borderRadius: Radii.xs,

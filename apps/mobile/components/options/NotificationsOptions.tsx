@@ -1,4 +1,3 @@
-import { useCallback, useEffect, useState } from 'react';
 import {
   Platform,
   View,
@@ -6,15 +5,13 @@ import {
   StyleSheet,
   Switch,
   ActivityIndicator,
-  Alert,
-  Linking,
 } from 'react-native';
 import { PressScale } from '@/components/ui/PressScale';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { tick } from '@/lib/haptics';
 import { useProgramSubscriptions } from '@/hooks/useProgramSubscriptions';
-import { ensureNotificationPermission } from '@/lib/device';
+import { requestProgramNotificationAccess } from '@/lib/device';
 import { openExactAlarmSettings } from '@/modules/exact-alarms';
 import { formatMediaTitle, normalizeTitle } from '@/lib/formatMedia';
 
@@ -32,6 +29,7 @@ export function NotificationsOptions({
   exactAlarmGranted,
 }: NotificationsOptionsProps) {
   const {
+    isLoading,
     subscribedPrograms,
     notifiablePrograms,
     toggleSubscription,
@@ -39,31 +37,7 @@ export function NotificationsOptions({
     unsubscribeAll,
   } = useProgramSubscriptions();
 
-  const [programs, setPrograms] = useState<string[]>([]);
-  const loading = notifiablePrograms.length === 0;
-
-  // Program reminders are shown by the OS, so the display permission is
-  // required: subscribing without it stores the program server-side but the
-  // reminder never becomes visible, either scheduled locally or pushed.
-  const requestNotificationAccess = useCallback(async () => {
-    const granted = await ensureNotificationPermission();
-    if (granted) return;
-
-    Alert.alert(
-      'Notificaciones desactivadas',
-      'Para recibir el recordatorio de tus programas activa las notificaciones de la app.',
-      [
-        { text: 'Ahora no', style: 'cancel' },
-        { text: 'Abrir ajustes', onPress: () => { void Linking.openSettings(); } },
-      ]
-    );
-  }, []);
-
-  // The notifiable list comes from the admin-configured catalog, not from the
-  // schedule: the admin decides what is offered even before the next sync.
-  useEffect(() => {
-    setPrograms(notifiablePrograms);
-  }, [notifiablePrograms]);
+  const programs = notifiablePrograms;
 
   return (
     <View>
@@ -120,10 +94,9 @@ export function NotificationsOptions({
           {programs.length > 0 && (
             <View style={styles.bulkActions}>
               <PressScale
-                onPress={() => {
+                onPress={async () => {
                   tick();
-                  void requestNotificationAccess();
-                  subscribeAll(programs);
+                  if (await requestProgramNotificationAccess()) subscribeAll(programs);
                 }}
                 style={styles.bulkAction}
                 accessibilityLabel="Suscribirse a todos los programas"
@@ -142,7 +115,7 @@ export function NotificationsOptions({
           )}
         </View>
 
-        {loading ? (
+        {isLoading ? (
           <View style={styles.loaderWrap}>
             <ActivityIndicator size="small" color={Colors.signal} />
             <Text style={styles.loaderText}>Cargando programas…</Text>
@@ -161,10 +134,9 @@ export function NotificationsOptions({
                 </View>
                 <Switch
                   value={isSubscribed}
-                  onValueChange={() => {
+                  onValueChange={async () => {
                     tick();
-                    if (!isSubscribed) void requestNotificationAccess();
-                    toggleSubscription(program);
+                    if (isSubscribed || await requestProgramNotificationAccess()) toggleSubscription(program);
                   }}
                   trackColor={{ false: Colors.borderGlass, true: Colors.signal }}
                   thumbColor="#fff"
