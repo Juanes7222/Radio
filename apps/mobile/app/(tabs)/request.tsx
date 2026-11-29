@@ -9,13 +9,11 @@ import {
 } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Animated, {
   FadeInDown,
-  FadeIn,
   FadeOut,
   Easing,
 } from 'react-native-reanimated';
@@ -24,9 +22,7 @@ import type { SongRequest } from '@radio/types';
 import { BACKEND_URL } from '@/constants/api';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { tick, success } from '@/lib/haptics';
-import { Durations, Easings } from '@/constants/motion';
 import { formatMediaTitle } from '@/lib/formatMedia';
-import { useResponsive } from '@/lib/responsive';
 import { ShimmerBox } from '@/components/ui/Shimmer';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Snackbar } from '@/components/ui/Snackbar';
@@ -40,7 +36,7 @@ const DEBOUNCE_MS = 350;
 const PLACEHOLDER = Colors.textFaint;
 const ERROR_BG = Colors.tallyMuted;
 const ERROR_BORDER = Colors.tallyGlow;
-const ERROR_TEXT = Colors.tally;
+const ERROR_TEXT = Colors.dangerText;
 
 function dedupeSongs(items: SongRequest[]) {
   const seen = new Map<string, SongRequest>();
@@ -68,57 +64,37 @@ const SongRow = memo(function SongRow({
     item.song.artist,
   );
 
-  const [btnScale, setBtnScale] = useState(1);
-  useEffect(() => {
-    setBtnScale(isSent ? 1.06 : 1);
-  }, [isSent]);
-
-  const { scale } = useResponsive();
-  const artSize = scale(50);
-
   return (
-    <Animated.View style={styles.row}>
-      {item.song.art ? (
-        <Image
-          source={{ uri: item.song.art }}
-          style={[styles.art, { width: artSize, height: artSize }]}
-          contentFit="cover"
-          recyclingKey={item.request_id}
-          transition={150}
-        />
-      ) : (
-        <View style={[styles.art, styles.artFallback, { width: artSize, height: artSize }]} />
-      )}
-
+    <View style={styles.row}>
       <View style={styles.info}>
         {isPreaching && <Text style={styles.preachingBadge}>Prédica</Text>}
-        <Text style={styles.title} numberOfLines={2}>{title}</Text>
+        <Text style={styles.title}>{title}</Text>
         {artist ? (
-          <Text style={styles.artist} numberOfLines={1}>{artist}</Text>
+          <Text style={styles.artist}>{artist}</Text>
         ) : null}
       </View>
 
-      <PressScale
-        onPress={() => {
-          tick();
-          onRequest(item);
-        }}
-        disabled={isSent || requestPending}
-        style={[styles.btn, isSent && styles.btnSent, { transform: [{ scale: btnScale }] }]}
-        accessibilityLabel={isSent ? `Pedida: ${title}` : `Pedir ${title}`}
-        accessibilityState={{ disabled: isSent || requestPending, busy: isRequesting }}
-      >
-        {isRequesting ? (
-          <ActivityIndicator size="small" color={Colors.textMuted} />
-        ) : isSent ? (
-          <Animated.View entering={FadeIn.duration(Durations.fast).easing(Easing.bezier(...Easings.enter))}>
-            <Ionicons name="checkmark" size={16} color={Colors.success} />
-          </Animated.View>
-        ) : (
-          <Text style={styles.btnText}>Pedir</Text>
-        )}
-      </PressScale>
-    </Animated.View>
+      {isSent ? (
+        <View style={styles.btnSent}>
+          <Text style={styles.sentText} accessibilityLabel={`Solicitada: ${title}`}>Solicitada</Text>
+        </View>
+      ) : (
+        <PressScale
+          onPress={() => {
+            tick();
+            onRequest(item);
+          }}
+          disabled={requestPending}
+          style={styles.btn}
+          accessibilityLabel={`Pedir ${title}${artist ? ` de ${artist}` : ''}`}
+          accessibilityState={{ disabled: requestPending, busy: isRequesting }}
+        >
+          {isRequesting
+            ? <ActivityIndicator size="small" color={Colors.textMuted} />
+            : <Text style={styles.btnText}>Pedir</Text>}
+        </PressScale>
+      )}
+    </View>
   );
 });
 
@@ -286,7 +262,7 @@ export default function RequestScreen() {
             prev.includes(item.request_id) ? prev : [...prev, item.request_id],
           );
           success();
-          setSnackbar(`Solicitud aceptada. «${title}» se añadió a la cola.`);
+          setSnackbar(`Aceptamos tu solicitud de «${title}».`);
         } else {
           setRequestError(result.errorMessage);
         }
@@ -332,7 +308,8 @@ export default function RequestScreen() {
         <TextInput
           style={styles.search}
           placeholder="Buscar canción o artista…"
-              placeholderTextColor={PLACEHOLDER}
+          placeholderTextColor={PLACEHOLDER}
+          accessibilityLabel="Buscar canción o artista"
           keyboardAppearance="dark"
           value={query}
           onChangeText={setQuery}
@@ -344,7 +321,8 @@ export default function RequestScreen() {
           <TouchableOpacity
             onPress={() => setQuery('')}
             activeOpacity={0.7}
-            hitSlop={14}
+            style={styles.clearSearch}
+            accessibilityRole="button"
             accessibilityLabel="Limpiar búsqueda"
           >
             <Ionicons name="close-circle" size={16} color={Colors.textAltFaint} />
@@ -367,7 +345,14 @@ export default function RequestScreen() {
         </View>
       )}
 
+      {!loadFailed && !isInitialLoading && normalizedQuery && normalizedQuery === query.trim() && songs.length === 0 ? (
+        <Text style={styles.searchEmpty} accessibilityLiveRegion="polite">
+          Sin resultados. Prueba con parte del título o con el artista.
+        </Text>
+      ) : null}
+
       <FlashList style={{ flex: 1 }}
+        keyboardShouldPersistTaps="handled"
         data={songs}
         keyExtractor={(item) => item.request_id}
         renderItem={({ item }) => (
@@ -387,42 +372,29 @@ export default function RequestScreen() {
             <View style={{ paddingTop: 32, gap: 12 }}>
               {[0,1,2].map((i)=>(
                 <Animated.View key={i} entering={FadeInDown.delay(i * 50).duration(260).easing(Easing.bezier(0.16, 1, 0.3, 1))} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                  <ShimmerBox style={{ width: 50, height: 50, borderRadius: 10 }} borderRadius={10} />
                   <View style={{ flex: 1, gap: 6 }}><ShimmerBox style={{ height: 12, width: '62%' }} borderRadius={6} /><ShimmerBox style={{ height: 8, width: 90 }} borderRadius={4} /></View>
                   <ShimmerBox style={{ width: 56, height: 32 }} borderRadius={10} />
                 </Animated.View>
               ))}
               <ActivityIndicator size="small" color={Colors.signalLight} style={{ marginTop: 12 }} />
             </View>
-          ) : (
+          ) : !normalizedQuery && !loadFailed ? (
             <View style={styles.emptyState}>
               <View style={styles.emptyIconWrap}>
                 <Ionicons
-                  name={normalizedQuery ? 'search-outline' : 'musical-notes-outline'}
+                  name="musical-notes-outline"
                   size={26}
                   color={Colors.textFaint}
                 />
               </View>
               <Text style={styles.emptyTitle}>
-                {normalizedQuery ? 'Sin coincidencias' : 'Aún no hay canciones para pedir'}
+                Aún no hay canciones para pedir
               </Text>
               <Text style={styles.emptyDesc}>
-                {normalizedQuery
-                  ? `No encontramos nada para “${normalizedQuery}”. Revisa la escritura o prueba con el artista.`
-                  : 'Vuelve a intentarlo en un rato o revisa tu conexión.'}
+                Vuelve a intentarlo en un rato.
               </Text>
-              {normalizedQuery ? (
-                <TouchableOpacity
-                  onPress={() => setQuery('')}
-                  style={styles.emptyAction}
-                  activeOpacity={0.8}
-                  accessibilityLabel="Limpiar búsqueda"
-                >
-                  <Text style={styles.emptyActionText}>Limpiar búsqueda</Text>
-                </TouchableOpacity>
-              ) : null}
             </View>
-          )
+          ) : null
         }
         ListFooterComponent={
           isLoadingMore ? (
@@ -475,12 +447,14 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surfaceSoft,
     borderRadius: 12,
     paddingHorizontal: 14,
-    paddingVertical: 11,
+    minHeight: 52,
     borderWidth: 1,
     borderColor: Colors.surfaceBorder,
     gap: 8,
   },
   searchIcon: { flexShrink: 0 },
+  clearSearch: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  searchEmpty: { ...Typography.body, color: Colors.textMuted, marginHorizontal: Spacing.lg },
   loadFailBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -505,7 +479,8 @@ const styles = StyleSheet.create({
     ...Typography.body,
     flex: 1,
     color: Colors.textSoft,
-    padding: 0,
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: 0,
   },
   list: { paddingHorizontal: 16 },
   emptyState: {
@@ -537,22 +512,8 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 4,
   },
-  emptyAction: {
-    marginTop: 16,
-    backgroundColor: Colors.signalMuted,
-    borderWidth: 1,
-    borderColor: Colors.signalGlow,
-    borderRadius: Radii.full,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.sm,
-    minHeight: 48,
-    justifyContent: 'center',
-  },
-  emptyActionText: { ...Typography.captionStrong, color: Colors.signal, fontSize: 13 },
-  separator: { height: 1, backgroundColor: Colors.surfaceFaint, marginLeft: 66 },
+  separator: { height: 1, backgroundColor: Colors.surfaceFaint },
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, gap: 12 },
-  art: { borderRadius: 10 },
-  artFallback: { backgroundColor: Colors.surfaceSoft },
   info: { flex: 1 },
   preachingBadge: {
     ...Typography.captionStrong,
@@ -575,8 +536,14 @@ const styles = StyleSheet.create({
   },
   btnSent: {
     backgroundColor: Colors.successMuted,
+    borderWidth: 1,
     borderColor: Colors.success,
+    borderRadius: Radii.md,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
+    maxWidth: '48%',
   },
+  sentText: { ...Typography.captionStrong, color: Colors.success },
   btnText: { ...Typography.captionStrong, color: Colors.textMuted },
   errorBanner: {
     position: 'absolute',

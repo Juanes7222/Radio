@@ -26,12 +26,7 @@ const BUFFER_STROKE = 2.5;
 /** Glyph-to-button ratio authored at the 375dp baseline (34 over 76). */
 const PLAY_GLYPH_RATIO = 34 / 76;
 
-/**
- * Footprint of the three controls at every window width. The floors keep the
- * side buttons on the 44dp touch target even on 320dp phones (formerly ~39dp)
- * and the ceilings stop the play button from swallowing the row on large
- * phones, where the dial is capped and the proportions would invert.
- */
+/** Keeps secondary actions at least 48dp while the play button stays prominent. */
 interface PlayerControlMetrics {
   playSize: number;
   playGlyphSize: number;
@@ -48,7 +43,7 @@ function usePlayerControlMetrics(): PlayerControlMetrics {
     return {
       playSize,
       playGlyphSize: playSize * PLAY_GLYPH_RATIO,
-      sideSize: clamp(scale(46), 44, 50),
+      sideSize: clamp(scale(48), 48, 52),
       sideIconSize: clamp(scale(22), 20, 24),
       gap: clamp(scale(40), 30, 46),
     };
@@ -56,10 +51,7 @@ function usePlayerControlMetrics(): PlayerControlMetrics {
 }
 
 /**
- * Indeterminate arc drawn around the play button while the stream buffers.
- * Same rotation language as ConnectingDial, so "working" looks the same
- * everywhere in the app, and it keeps the play affordance in place instead of
- * replacing it with a spinner.
+ * Shows buffering around the playback control while it can still cancel the connection.
  */
 function BufferingArc({ playSize }: { playSize: number }) {
   const reduceMotion = useReducedMotion();
@@ -294,12 +286,8 @@ function createStyles(metrics: PlayerControlMetrics) {
     sideButton: {
       width: metrics.sideSize,
       height: metrics.sideSize,
-      borderRadius: Radii.full,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: Colors.surfaceGlass,
-      borderWidth: 1,
-      borderColor: Colors.borderGlass,
     },
     playButton: {
       width: metrics.playSize,

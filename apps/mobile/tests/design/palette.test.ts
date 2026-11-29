@@ -24,7 +24,7 @@ function contrast(a: string, b: string): number {
 describe('mobile palette', () => {
   it('keeps the night-blue family and earns the accent split', () => {
     expect(Colors.ink).toBe('#020817');
-    expect(Colors.inkElevated).toBe('#16264D');
+    expect(Colors.inkElevated).toBe('#101827');
     expect(Colors.backgroundElevated).toBe(Colors.inkElevated);
     expect(Colors.signal).toBe('#8D86F4');
     expect(Colors.signalFill).toBe('#7C74F0');
@@ -37,6 +37,11 @@ describe('mobile palette', () => {
     expect(contrast(Colors.textMuted, Colors.ink)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(Colors.textFaint, Colors.ink)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(Colors.textAltFaint, Colors.ink)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(Colors.dangerText, Colors.inkElevated)).toBeGreaterThanOrEqual(4.5);
+
+    for (const color of [Colors.text, Colors.textMuted, Colors.signalLight]) {
+      expect(contrast(color, Colors.inkElevated)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it('keeps the secondary text blue-grey instead of slate', () => {
@@ -62,6 +67,7 @@ describe('mobile palette', () => {
   });
 
   it('keeps the alarm wheel mask and glow on the sheet surface', () => {
+    expect(Colors.inkElevatedFade).toBe('rgba(16,24,39,0)');
     expect(read('components/alarm/TimeWheelPicker.tsx')).not.toMatch(/#12121f/i);
     expect(read('components/AlarmModal.tsx')).not.toMatch(/rgba\(245,\s*158,\s*11/);
   });

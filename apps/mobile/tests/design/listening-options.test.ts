@@ -30,6 +30,18 @@ describe('listening options', () => {
     expect(sheet).not.toMatch(/timerEndTime|onSelectPreset/);
   });
 
+  it('shows flat rows on a matte surface and labels active settings', () => {
+    const sheet = read('components/player/ListeningOptionsSheet.tsx');
+    expect(sheet).toMatch(/<AppBottomSheet/);
+    expect(read('components/ui/AppBottomSheet.tsx')).toMatch(/backgroundColor: Colors\.inkElevated/);
+    expect(sheet).toMatch(/borderBottomWidth: StyleSheet\.hairlineWidth/);
+    expect(sheet.match(/row: \{[^}]*\}/)?.[0]).not.toMatch(/backgroundColor|borderRadius/);
+    expect(sheet).toMatch(/isActive=\{notifyEnabled\}/);
+    expect(sheet).toMatch(/isActive=\{sleepTimerActive\}/);
+    expect(sheet).toMatch(/isActive && styles\.rowValueActive/);
+    expect(sheet).toMatch(/rowValueActive: \{\s*color: Colors\.signalLight/);
+  });
+
   it('shows the sleep timer in its own short sheet', () => {
     const sheet = read('components/player/SleepTimerSheet.tsx');
 

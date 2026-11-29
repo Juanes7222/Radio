@@ -17,12 +17,17 @@ describe('reduced motion', () => {
   it('keeps one source for the preference', () => {
     for (const file of [
       'components/player/DialVivo.tsx',
-      'components/player/NowPlayingInfo.tsx',
+      'components/player/StationCover.tsx',
+      'components/PlayerControls.tsx',
       'app/(tabs)/_layout.tsx',
     ]) {
       expect(read(file)).toMatch(/useReducedMotion/);
       expect(read(file)).not.toMatch(/isReduceMotionEnabled/);
     }
+  });
+
+  it('stops spinning the vinyl when reduced motion is enabled', () => {
+    expect(read('components/player/DialVivo.tsx')).toMatch(/if \(!isSpinning \|\| reduceMotion\) return/);
   });
 
   it('wakes the live moment up instead of showing a static circle', () => {

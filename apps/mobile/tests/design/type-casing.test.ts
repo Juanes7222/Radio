@@ -39,6 +39,15 @@ describe('sentence-case labels', () => {
     expect(request).toMatch(/Prédica/);
   });
 
+  it('uses the display title in the schedule row, its accessible label and the detail', () => {
+    const schedule = read('app/(tabs)/schedule.tsx');
+    expect(schedule).toMatch(/const displayTitle = formatScheduleTitle\(program\.title\)/);
+    expect(schedule).toMatch(/accessibilityLabel=\{\[displayTitle,/);
+    expect(schedule).toMatch(/styles\.rowTitle\}>\{displayTitle\}/);
+    expect(schedule).toMatch(/selectedProgram && formatScheduleTitle\(selectedProgram\.title\)/);
+    expect(schedule).toMatch(/toggleSubscription\(selectedProgram\.title\)/);
+  });
+
   it('has no kicker above a heading', () => {
     const header = read('components/ui/ScreenHeader.tsx');
 
@@ -53,8 +62,8 @@ describe('sentence-case labels', () => {
     }
   });
 
-  it('keeps the marks that are deliberately uppercase', () => {
-    expect(read('components/LiveBadge.tsx')).toMatch(/EN VIVO/);
+  it('keeps station status in sentence case and the feedback mark uppercase', () => {
+    expect(read('components/LiveBadge.tsx')).toMatch(/>Al aire</);
     expect(read('app/feedback.tsx')).toMatch(/textTransform: 'uppercase'/);
   });
 });

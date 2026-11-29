@@ -10,7 +10,7 @@ const source = readFileSync(
 
 describe('prayer sensitive-data notice', () => {
   it('reads as information, not as a warning', () => {
-    const notice = source.match(/sensitiveWarning: \{[\s\S]*?\n  \},/)?.[0] ?? '';
+    const notice = source.match(/sensitiveWarning: \{[\s\S]*?\n {2}\},/)?.[0] ?? '';
 
     expect(notice).not.toMatch(/Colors\.warning/);
     expect(notice).toMatch(/Colors\.textMuted/);
@@ -18,8 +18,8 @@ describe('prayer sensitive-data notice', () => {
   });
 
   it('leaves the consent error in danger', () => {
-    const error = source.match(/errorText: \{[\s\S]*?\n  \},/)?.[0] ?? '';
+    const error = source.match(/errorText: \{[\s\S]*?\n {2}\},/)?.[0] ?? '';
 
-    expect(error).toMatch(/Colors\.danger/);
+    expect(error).toMatch(/Colors\.dangerText/);
   });
 });

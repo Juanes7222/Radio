@@ -6,6 +6,8 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
+  AccessibilityInfo,
+  Keyboard,
   ScrollView,
   Share,
   KeyboardAvoidingView,
@@ -39,13 +41,13 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { useDailyVerse } from '@/hooks/useDailyVerse';
 import { getDeviceId } from '@/lib/device';
 import { openExternalUrl } from '@/lib/externalLinks';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 
 const NAME_MAX_LENGTH = 50;
 const REQUEST_MAX_LENGTH = 500;
 const DRAFT_KEY = 'prayer_draft_v1';
 
 interface PrayerFieldErrors {
-  name?: string;
   request?: string;
   consent?: string;
 }
@@ -57,12 +59,18 @@ export default function PrayerScreen() {
   const [name, setName] = useState('');
   const [request, setRequest] = useState('');
   const [acceptsDataTreatment, setAcceptsDataTreatment] = useState(false);
+  const [isWriting, setIsWriting] = useState(false);
+  const reduceMotion = useReducedMotion();
 
   // The consent checkbox is a legal gate, so its state change is the one the
   // user must be certain landed. A spring pop gives the toggle a physical
   // acknowledgement instead of relying on the glyph swap alone.
   const consentScale = useSharedValue(1);
   useEffect(() => {
+    if (reduceMotion) {
+      consentScale.value = 1;
+      return;
+    }
     consentScale.value = acceptsDataTreatment
       ? withSequence(
           withTiming(0.78, { duration: Durations.instant }),
@@ -70,7 +78,7 @@ export default function PrayerScreen() {
           withSpring(1, Spring.gentle)
         )
       : withTiming(0.92, { duration: Durations.fast, easing: Easing.out(Easing.ease) });
-  }, [acceptsDataTreatment, consentScale]);
+  }, [acceptsDataTreatment, consentScale, reduceMotion]);
   const consentIconStyle = useAnimatedStyle(() => ({
     transform: [{ scale: consentScale.value }],
   }));
@@ -80,8 +88,10 @@ export default function PrayerScreen() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const submitPending = useRef(false);
   const verse = useDailyVerse();
-  const nameRef = useRef<TextInput>(null);
+  const scrollRef = useRef<ScrollView>(null);
   const requestRef = useRef<TextInput>(null);
+  const formTop = useRef(0);
+  const requestTop = useRef(0);
   const draftLoadedRef = useRef(false);
 
   // Live height: the compact layout has to follow a window resize (split
@@ -129,9 +139,14 @@ export default function PrayerScreen() {
 
     if (errors.request) {
       requestRef.current?.focus();
-      return;
+      scrollRef.current?.scrollTo({
+        y: Math.max(0, formTop.current + requestTop.current - Spacing.md),
+        animated: !reduceMotion,
+      });
     }
-    if (errors.consent) {
+    const validationError = errors.request ?? errors.consent;
+    if (validationError) {
+      AccessibilityInfo.announceForAccessibilityWithOptions(validationError, { queue: true });
       return;
     }
 
@@ -146,7 +161,9 @@ export default function PrayerScreen() {
       });
 
       if (res.ok) {
+        Keyboard.dismiss();
         setSent(true);
+        scrollRef.current?.scrollTo({ y: 0, animated: false });
         success();
         setName('');
         setRequest('');
@@ -164,7 +181,7 @@ export default function PrayerScreen() {
       submitPending.current = false;
       setLoading(false);
     }
-  }, [name, request, acceptsDataTreatment]);
+  }, [name, request, acceptsDataTreatment, reduceMotion]);
 
   const handleReset = () => {
     setSent(false);
@@ -188,6 +205,7 @@ export default function PrayerScreen() {
       />
 
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={[
           styles.scroll,
           {
@@ -196,7 +214,7 @@ export default function PrayerScreen() {
           },
         ]}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode="none"
         showsVerticalScrollIndicator={false}
       >
         <Animated.View
@@ -204,20 +222,34 @@ export default function PrayerScreen() {
           style={styles.header}
         >
           <ScreenHeader
-            title="Petición de oración"
-            subtitle="Comparte tu petición y nuestro equipo intercederá por ti."
+            title="Oración"
+            subtitle={sent ? undefined : 'Comparte tu petición con nuestro equipo.'}
           />
         </Animated.View>
 
-        {!sent && !loading && (
-          <Animated.View entering={FadeIn.delay(80).duration(220)} style={styles.headerActions}>
-            <TouchableOpacity onPress={() => { tick(); router.push('/prayer-history'); }} style={styles.historyLink} activeOpacity={0.8}>
-              <Ionicons name="list-outline" size={14} color={Colors.accent} />
+        {!sent && !isWriting && (
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              onPress={() => { tick(); setIsWriting(true); }}
+              style={styles.submitBtn}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+            >
+              <Ionicons name="create-outline" size={20} color={Colors.textOnSignal} />
+              <Text style={styles.submitBtnText}>Escribir una petición</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => { tick(); router.push('/prayer-history'); }}
+              style={styles.historyLink}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+            >
+              <Ionicons name="list-outline" size={18} color={Colors.accent} />
               <Text style={styles.historyLinkText}>Mis peticiones</Text>
             </TouchableOpacity>
-          </Animated.View>
+          </View>
         )}
-        {verse && !sent && (
+        {verse && !sent && !isWriting && (
           <Animated.View
             entering={FadeIn.delay(40).duration(240).easing(Easing.bezier(...Easings.enter))}
             style={styles.verseHero}
@@ -242,8 +274,7 @@ export default function PrayerScreen() {
               <TouchableOpacity
                 onPress={() => {
                   tick();
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  router.push('index' as any);
+                  router.navigate({ pathname: '/', params: { bible: '1' } });
                 }}
                 style={styles.verseActionBtn}
                 activeOpacity={0.8}
@@ -296,37 +327,25 @@ export default function PrayerScreen() {
               </Animated.View>
             </View>
           </Animated.View>
-        ) : (
-          <Animated.View entering={Entrances.enterBlock(100)} style={styles.form}>
+        ) : isWriting ? (
+          <View style={styles.form} onLayout={(event) => { formTop.current = event.nativeEvent.layout.y; }}>
             <View style={styles.field}>
-              <Text style={[styles.label, isSmallScreen && styles.labelSmall]}>Nombre (obligatorio)</Text>
+              <Text style={[styles.label, isSmallScreen && styles.labelSmall]}>Nombre (opcional)</Text>
               <TextInput
-                ref={nameRef}
-                style={[styles.input, isSmallScreen && styles.inputSmall, fieldErrors.name && styles.inputError]}
-                placeholder="Tu nombre (opcional)"
-                placeholderTextColor={Colors.textMuted}
+                style={[styles.input, isSmallScreen && styles.inputSmall]}
                 keyboardAppearance="dark"
                 value={name}
-                onChangeText={(value) => {
-                  setName(value);
-                  if (fieldErrors.name) setFieldErrors((prev) => ({ ...prev, name: undefined }));
-                }}
+                onChangeText={setName}
                 maxLength={NAME_MAX_LENGTH}
                 editable={!loading}
-                accessibilityLabel="Nombre, obligatorio"
-                accessibilityHint={fieldErrors.name}
+                accessibilityLabel="Nombre, opcional"
                 autoComplete="name"
                 returnKeyType="next"
                 onSubmitEditing={() => requestRef.current?.focus()}
               />
-              {fieldErrors.name && (
-                <Text style={styles.errorText}>
-                  {fieldErrors.name}
-                </Text>
-              )}
             </View>
 
-            <View style={styles.field}>
+            <View style={styles.field} onLayout={(event) => { requestTop.current = event.nativeEvent.layout.y; }}>
               <Text style={[styles.label, isSmallScreen && styles.labelSmall]}>Petición (obligatoria)</Text>
               <TextInput
                 ref={requestRef}
@@ -352,11 +371,7 @@ export default function PrayerScreen() {
                 accessibilityLabel="Petición de oración, obligatoria"
                 accessibilityHint={fieldErrors.request ?? 'Escribe al menos 10 caracteres.'}
               />
-              {fieldErrors.request && (
-                <Text style={styles.errorText}>
-                  {fieldErrors.request}
-                </Text>
-              )}
+              {fieldErrors.request && <Text style={styles.errorText}>{fieldErrors.request}</Text>}
               <Text style={styles.charCounter}>
                 {request.length}/{REQUEST_MAX_LENGTH}
               </Text>
@@ -400,21 +415,19 @@ export default function PrayerScreen() {
               </Animated.View>
             </View>
             <Text style={styles.consentText}>
-                He leído y acepto la{' '}
-                <Text
-                  style={styles.consentLink}
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    openExternalUrl(legalUrl('data-treatment'));
-                  }}
-                >
-                  Política de Tratamiento de Datos Personales
-                </Text>{' '}
-                y autorizo el tratamiento de mis datos para gestionar esta petición de oración. (Obligatorio)
+                He leído y acepto la Política de Tratamiento de Datos Personales y autorizo el tratamiento
+                de mis datos para gestionar esta petición de oración. (Obligatorio)
               </Text>
             </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => openExternalUrl(legalUrl('data-treatment'))}
+              style={styles.policyLink}
+              accessibilityRole="link"
+            >
+              <Text style={styles.consentLink}>Leer la Política de Tratamiento de Datos</Text>
+            </TouchableOpacity>
             {fieldErrors.consent && (
-              <Text style={styles.errorText} accessibilityLiveRegion="polite">
+              <Text style={styles.errorText}>
                 {fieldErrors.consent}
               </Text>
             )}
@@ -446,8 +459,20 @@ export default function PrayerScreen() {
                 </>
               )}
             </TouchableOpacity>
-          </Animated.View>
-        )}
+            <TouchableOpacity
+              onPress={() => {
+                Keyboard.dismiss();
+                setIsWriting(false);
+                scrollRef.current?.scrollTo({ y: 0, animated: false });
+              }}
+              disabled={loading}
+              style={styles.historyLink}
+              accessibilityRole="button"
+            >
+              <Text style={styles.historyLinkText}>Volver a Oración</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -455,10 +480,10 @@ export default function PrayerScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.backgroundAlt },
-  scroll: { paddingHorizontal: 20, gap: 20, flexGrow: 1, justifyContent: 'center' },
-  header: { marginBottom: 8 },
+  scroll: { paddingHorizontal: Spacing.lg, gap: Spacing.lg, flexGrow: 1 },
+  header: { marginBottom: Spacing.xs },
   form: { gap: 16 },
-  field: { gap: 6 },
+  field: { gap: Spacing.xs },
   label: { ...Typography.bodyStrong, color: Colors.textAlt, fontSize: 13 },
   labelSmall: { fontSize: 12, lineHeight: 18 },
   input: {
@@ -482,7 +507,7 @@ const styles = StyleSheet.create({
   },
   errorText: {
     ...Typography.caption,
-    color: Colors.danger,
+    color: Colors.dangerText,
     marginTop: 4,
   },
   charCounter: {
@@ -519,7 +544,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
-    paddingVertical: 2,
+    paddingVertical: Spacing.xs,
+    minHeight: 48,
   },
   consentIconWrap: {
     width: 20,
@@ -534,14 +560,18 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
   consentLink: {
+    ...Typography.captionStrong,
     color: Colors.accent,
     fontWeight: '600',
     textDecorationLine: 'underline',
   },
+  policyLink: { minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start' },
   submitBtn: {
     backgroundColor: Colors.signalFill,
     borderRadius: 12,
     paddingVertical: 14,
+    paddingHorizontal: Spacing.md,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -551,20 +581,17 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   submitBtnDisabled: { opacity: 0.6 },
-  submitBtnText: { ...Typography.bodyStrong, color: Colors.textOnSignal },
+  submitBtnText: { ...Typography.bodyStrong, color: Colors.textOnSignal, flexShrink: 1 },
   submitBtnTextSmall: { fontSize: 13 },
   verseHero: {
     alignItems: 'center',
     paddingHorizontal: Spacing.lg,
-    marginBottom: Spacing.lg,
+    paddingVertical: Spacing.md,
+    marginVertical: Spacing.sm,
     position: 'relative',
   },
   verseHalo: {
-    position: 'absolute',
-    top: -Spacing.md,
-    left: -Spacing.md,
-    right: -Spacing.md,
-    bottom: -Spacing.sm,
+    ...StyleSheet.absoluteFill,
     borderRadius: Radii.xl,
     backgroundColor: Colors.signalGlow,
     zIndex: -1,
@@ -634,7 +661,7 @@ const styles = StyleSheet.create({
   successTitleSmall: { fontSize: 20, lineHeight: 28 },
   successText: { ...Typography.body, color: Colors.textAlt, textAlign: 'center', fontSize: 16, lineHeight: 24 },
   successTextSmall: { fontSize: 14, lineHeight: 20 },
-  headerActions: { flexDirection: 'row', justifyContent: 'flex-end' },
+  headerActions: { gap: Spacing.xs },
   historyLink: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -643,7 +670,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 8,
   },
-  historyLinkText: { ...Typography.captionStrong, color: Colors.accent },
+  historyLinkText: { ...Typography.bodyStrong, color: Colors.signalLight, flexShrink: 1 },
   resetBtn: {
     marginTop: 8,
     backgroundColor: Colors.surface,

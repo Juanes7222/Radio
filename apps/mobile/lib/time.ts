@@ -7,6 +7,8 @@ import { mergeConsecutiveScheduleItems } from '@radio/api';
  */
 
 const BOGOTA_TIME_ZONE = 'America/Bogota';
+const BOGOTA_UTC_OFFSET_SECONDS = 5 * 60 * 60;
+export const SECONDS_PER_DAY = 24 * 60 * 60;
 
 export function formatScheduleTime(timestampInSeconds: number): string {
   const date = new Date(timestampInSeconds * 1000);
@@ -19,9 +21,24 @@ export function formatScheduleTime(timestampInSeconds: number): string {
   }).format(date);
 }
 
-export function formatTrackTime(seconds: number): string {
-  const elapsed = Math.max(0, Math.floor(seconds));
-  return `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`;
+export function getBogotaDayStart(timestamp: number): number {
+  return Math.floor((timestamp - BOGOTA_UTC_OFFSET_SECONDS) / SECONDS_PER_DAY) * SECONDS_PER_DAY
+    + BOGOTA_UTC_OFFSET_SECONDS;
+}
+
+export function formatScheduleWeekday(timestamp: number): string {
+  return new Intl.DateTimeFormat('es-CO', { weekday: 'long', timeZone: BOGOTA_TIME_ZONE })
+    .format(timestamp * 1000);
+}
+
+export function formatScheduleDate(timestamp: number): string {
+  return new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'long', timeZone: BOGOTA_TIME_ZONE })
+    .format(timestamp * 1000);
+}
+
+export function getScheduleForDay(schedule: ScheduleItem[], dayStart: number): ScheduleItem[] {
+  const dayEnd = dayStart + SECONDS_PER_DAY;
+  return schedule.filter((program) => program.start_timestamp < dayEnd && program.end_timestamp > dayStart);
 }
 
 export function isScheduledNow(program: ScheduleItem, now: number): boolean {

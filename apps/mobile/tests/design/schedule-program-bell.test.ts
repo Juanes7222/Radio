@@ -15,8 +15,12 @@ describe('schedule program bell', () => {
     expect(src).toMatch(/isSubscribed/);
   });
 
-  it('aparece tanto en la vista por categoría como en la cronológica', () => {
+  it('only offers the bell for future eligible programs and shares the row between views', () => {
     const src = read('app/(tabs)/schedule.tsx');
-    expect((src.match(/bellButton/g) || []).length).toBeGreaterThanOrEqual(2);
+    expect(src).toMatch(/canRemind=\{program\.start_timestamp > now && availableReminders\.has\(programKey\)\}/);
+    expect(src).toMatch(/section\.items\.map\(renderProgram\)/);
+    expect(src).toMatch(/upcomingPrograms\.map\(renderProgram\)/);
+    expect(src).toMatch(/minWidth: 48,\s*minHeight: 48/);
+    expect(src).toMatch(/Recordatorio activado' : 'Recordarme'/);
   });
 });

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { BackHandler, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { Easing, FadeIn, FadeOut } from 'react-native-reanimated';
 import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
-import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
+import { Colors, Spacing, Typography } from '@/constants/theme';
 import { Easings } from '@/constants/motion';
 import { AppBottomSheet } from '@/components/ui/AppBottomSheet';
 import { NotificationsOptions } from '@/components/options/NotificationsOptions';
@@ -50,28 +50,24 @@ interface IndexRowProps {
   label: string;
   value: string;
   onPress: () => void;
+  isActive?: boolean;
+  showDivider?: boolean;
 }
 
-/**
- * Una fila del índice: etiqueta con su valor debajo, chevron a la derecha.
- * 48dp de alto para cumplir el objetivo de toque, y al menos 8dp entre filas.
- */
-function IndexRow({ label, value, onPress }: IndexRowProps) {
+function IndexRow({ label, value, onPress, isActive = false, showDivider = true }: IndexRowProps) {
   return (
-    <TouchableOpacity
-      style={styles.row}
-      activeOpacity={0.8}
-      hitSlop={8}
+    <Pressable
+      style={({ pressed }) => [styles.row, showDivider && styles.rowDivider, pressed && styles.rowPressed]}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityHint={`Abre ${label.toLowerCase()}`}
     >
       <View style={styles.rowText}>
         <Text style={styles.rowLabel}>{label}</Text>
-        <Text style={styles.rowValue}>{value}</Text>
+        <Text style={[styles.rowValue, isActive && styles.rowValueActive]}>{value}</Text>
       </View>
       <Ionicons name="chevron-forward-outline" size={16} color={Colors.textMuted} />
-    </TouchableOpacity>
+    </Pressable>
   );
 }
 
@@ -141,16 +137,19 @@ export function ListeningOptionsSheet({
               <IndexRow
                 label="Notificaciones"
                 value={notifyEnabled ? 'Activadas' : 'Desactivadas'}
+                isActive={notifyEnabled}
                 onPress={() => setView('notifications')}
               />
               <IndexRow
                 label="Temporizador de apagado"
                 value={sleepTimerActive ? 'Activo' : 'Desactivado'}
+                isActive={sleepTimerActive}
                 onPress={onOpenSleepTimer}
               />
               <IndexRow
                 label="Alarmas de radio"
                 value={alarmLabel(alarmsCount)}
+                showDivider={false}
                 onPress={() => {
                   onClose();
                   onOpenAlarms();
@@ -219,11 +218,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.sm,
     paddingVertical: Spacing.md,
     minHeight: 48,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.surfaceGlass,
-    borderWidth: 1,
-    borderColor: Colors.borderGlass,
-    marginBottom: Spacing.sm,
+  },
+  rowDivider: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.borderGlass,
+  },
+  rowPressed: {
+    backgroundColor: Colors.surfaceDim,
   },
   rowText: {
     flex: 1,
@@ -237,6 +238,9 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     color: Colors.textMuted,
     marginTop: 2,
+  },
+  rowValueActive: {
+    color: Colors.signalLight,
   },
   detail: {
     flex: 1,

@@ -4,6 +4,16 @@ const PREDICA_START = /^(\d+)[_ ]+/;
 const PREDICA_END = /[_ ](\d{2}-\d{2}-\d{4})$/;
 const PREACHER_TITLE_KEYWORD = /\b(rev\.?|pastor\.?|hno\.?|hermano\.?|hermana\.?|dr\.?|lic\.?)\b/i;
 
+const SCHEDULE_DISPLAY_TITLES = new Map([
+  ['lectura biblica', 'Lectura bíblica'],
+  ['noticias de israel', 'Noticias de Israel'],
+  ['para ti mujer - maria miranda', 'Para ti mujer - María Miranda'],
+  ['predicas convencion', 'Prédicas convención'],
+  ['rev humberto henao', 'Rev. Humberto Henao'],
+  ['rev javier carrascal', 'Rev. Javier Carrascal'],
+  ['rev jose soto', 'Rev. José Soto'],
+]);
+
 interface ParsedMedia {
   title: string;
   artist: string;
@@ -88,4 +98,12 @@ export function normalizeTitle(title: string): string {
     .trim()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
+}
+
+export function formatScheduleTitle(title: string): string {
+  const displayTitle = title.trim();
+  if (displayTitle !== displayTitle.toUpperCase()) return displayTitle;
+
+  return SCHEDULE_DISPLAY_TITLES.get(normalizeTitle(displayTitle))
+    ?? displayTitle.toLowerCase().replace(/\p{L}/u, (firstLetter) => firstLetter.toUpperCase());
 }

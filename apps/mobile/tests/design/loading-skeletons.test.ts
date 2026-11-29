@@ -9,7 +9,7 @@ const read = (file: string) => readFileSync(join(appRoot, file), 'utf8');
 describe('loading states', () => {
   it('paints a skeleton while the catalogue loads', () => {
     const request = read('app/(tabs)/request.tsx');
-    const initialLoad = request.match(/isInitialLoading \? \([\s\S]*?\) : \(/)?.[0] ?? '';
+    const initialLoad = request.match(/ListEmptyComponent=\{\s*isInitialLoading \? \([\s\S]*?\) : !normalizedQuery/)?.[0] ?? '';
 
     expect(initialLoad).toMatch(/ShimmerBox/);
   });

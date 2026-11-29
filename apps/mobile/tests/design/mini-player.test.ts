@@ -13,14 +13,16 @@ describe('mini player', () => {
 
   it('renderiza carátula, título, artista y botón pausa', () => {
     const src = read('components/player/MiniPlayer.tsx');
-    expect(src).toMatch(/<ExpoImage/);
-    expect(src).toMatch(/title/);
-    expect(src).toMatch(/artist/);
-    expect(src).toMatch(/pauseBar/);
+    expect(src).toMatch(/<Image[\s\S]*?source=\{artworkUri \|\| stationArtwork\}/);
+    expect(src).toMatch(/\{song \? title : 'La Voz de la Verdad'\}/);
+    expect(src).toMatch(/artist \|\| 'Escuchando en vivo'/);
+    expect(src).toMatch(/name=\{isPlaying \? 'pause' : 'play'\}/);
+    expect(src).toMatch(/void toggle\(\)/);
   });
 
-  it('se renderiza sobre las pestañas cuando hay audio activo', () => {
-    expect(read('app/(tabs)/_layout.tsx')).toMatch(/MiniPlayer/);
-    expect(read('app/(tabs)/_layout.tsx')).toMatch(/usePlaybackState/);
+  it('stays above the other tabs and gives up its space when the keyboard opens', () => {
+    const layout = read('app/(tabs)/_layout.tsx');
+    expect(layout).toMatch(/activeRoute !== 'index' && !keyboardVisible && \([\s\S]*?<MiniPlayer[\s\S]*?<BottomTabBar/);
+    expect(read('components/player/MiniPlayer.tsx')).toMatch(/useStationPlayer\(\)/);
   });
 });

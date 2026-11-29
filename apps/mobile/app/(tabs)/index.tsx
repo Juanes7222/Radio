@@ -13,9 +13,8 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { Easing, FadeIn } from 'react-native-reanimated';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import { ShimmerBox } from '@/components/ui/Shimmer';
-import { ConnectingDial } from '@/components/player/ConnectingDial';
 import { DialVivo } from '@/components/player/DialVivo';
 import { PlayerControls } from '@/components/PlayerControls';
 import { FacebookLivePlayer } from '@/components/FacebookLivePlayer';
@@ -30,7 +29,8 @@ import type { StreamQuality } from '@radio/types';
 import { NowPlayingInfo } from '@/components/player/NowPlayingInfo';
 import { SleepTimerBubble } from '@/components/player/SleepTimerBubble';
 import { LiveBadge } from '@/components/LiveBadge';
-import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useBottomTabBarHeight } from 'expo-router/js-tabs';
 // import { useNotificationReminder } from '@/hooks/useNotificationReminder'; // deshabilitado
 import { useAlarmClock } from '@/hooks/useAlarmClock';
 import { AlarmModal } from '@/components/AlarmModal';
@@ -40,10 +40,9 @@ import {
   saveFavoriteSongKeys,
 } from '@/hooks/useFavoriteNotify';
 import { Colors, Fonts, Radii, Spacing } from '@/constants/theme';
-import { clamp, CONTENT_MAX_WIDTH } from '@/lib/responsive';
+import { CONTENT_MAX_WIDTH } from '@/lib/responsive';
 import { incrementPlayerRenders } from '@/lib/perf';
 import { useStationPlayer } from '@/hooks/useStationPlayer';
-import { formatTrackTime } from '@/lib/time';
 import { buildPlayStoreUrl } from '@/lib/playStore';
 
 /** Tagged so Play Console attributes the install to a share from the player. */
@@ -55,29 +54,34 @@ const PLAY_STORE_SHARE_URL = buildPlayStoreUrl({
 
 export default function PlayerScreen() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const { width, height, fontScale } = useWindowDimensions();
+  const tabBarHeight = useBottomTabBarHeight();
   const usableWidth = width - insets.left - insets.right;
-  const usableHeight = height - insets.top - insets.bottom;
-  const vinylSize = clamp(Math.min(usableWidth * 0.46, usableHeight * 0.34 / fontScale), 108, 196);
+  const usableHeight = height - insets.top - tabBarHeight;
   const horizontalInsets = { paddingLeft: insets.left, paddingRight: insets.right };
-
-  const [isFocused, setIsFocused] = useState(true);
-  useFocusEffect(
-    useCallback(() => {
-      setIsFocused(true);
-      return () => setIsFocused(false);
-    }, [])
-  );
+  const [viewportHeight, setViewportHeight] = useState(0);
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const [trackDetailsHeight, setTrackDetailsHeight] = useState(0);
+  const [controlsHeight, setControlsHeight] = useState(0);
+  const availableHeight = Math.min(viewportHeight || usableHeight, usableHeight);
+  const compact = availableHeight < 620;
+  const sectionGap = compact ? Spacing.sm + Spacing.xs : Spacing.lg;
+  const sectionPadding = compact ? Spacing.sm : Spacing.md;
+  const reservedHeight = (headerHeight || 60) + (trackDetailsHeight || 96 * fontScale)
+    + (controlsHeight || 84) + Spacing.sm + Spacing.md + sectionPadding + 2 * sectionGap;
+  const vinylSize = Math.max(0, Math.min(
+    usableWidth * 0.75,
+    288,
+    availableHeight - reservedHeight,
+  ));
 
   const {
     data, isLoading, error, refresh, song, title, artist, isPreaching, artworkUri,
     availableQualities, quality, setQuality, streamUrl, audio, liveUrl, sleepTimer, exactAlarmGranted,
   } = useStationPlayer();
   const { isPlaying, isBuffering, error: audioError, reconnectAttempt, toggle, play } = audio;
-  const currentTrack = data?.now_playing;
-  const trackDuration = currentTrack?.duration ?? 0;
-  const trackElapsed = clamp(currentTrack?.elapsed ?? 0, 0, trackDuration);
-  const trackProgress = !liveUrl && !isPreaching && trackDuration > 0 ? trackElapsed / trackDuration : null;
+  const presenterArtworkUri = isPreaching && data?.live?.is_live ? data.live.art : null;
 
   useEffect(() => {
     incrementPlayerRenders();
@@ -97,8 +101,14 @@ export default function PlayerScreen() {
 
   const { alarms, saveAlarm, updateAlarm, removeAlarm, toggleAlarm } = useAlarmClock();
 
-  const { autoplay } = useLocalSearchParams<{ autoplay?: string }>();
+  const { autoplay, bible } = useLocalSearchParams<{ autoplay?: string; bible?: string }>();
   const autoplayHandledRef = useRef(false);
+
+  useEffect(() => {
+    if (bible !== '1') return;
+    setShowBible(true);
+    router.setParams({ bible: undefined });
+  }, [bible, router]);
 
   // Alarm notification tapped while app was closed: start the stream.
   useEffect(() => {
@@ -141,8 +151,6 @@ export default function PlayerScreen() {
 
   // Recordatorios deshabilitados - hook conservado en hooks/useNotificationReminder.ts
   // const { showReminder, dismissReminder, dismissReminderForever } = useNotificationReminder();
-  const listenersCount = data?.listeners?.current ?? 0;
-
   const handleShare = useCallback(async () => {
     // The stream URL is not useful for sharing: the Play Store link promotes
     // the app itself and points Android users to a real install.
@@ -188,8 +196,8 @@ export default function PlayerScreen() {
   }, [notifyEnabled, enableNotify, disableNotify]);
 
   const hasPlaybackAlert = Boolean(audioError) || reconnectAttempt > 0;
-  const playbackLabel = isBuffering ? 'Conectando con la emisora…'
-    : streamUrl ? 'En pausa' : 'Emisión no disponible';
+  const stationIsOnAir = Boolean(liveUrl || isPlaying || (data && !error && streamUrl));
+  const playbackLabel = isBuffering ? 'Conectando…' : !streamUrl ? 'Emisión no disponible' : null;
 
   if (isLoading || (error && !data)) {
     return (
@@ -198,10 +206,8 @@ export default function PlayerScreen() {
         <ScrollView contentContainerStyle={styles.center}>
           {isLoading ? (
             <>
-              <Animated.View entering={FadeIn.duration(280).easing(Easing.bezier(0.16, 1, 0.3, 1))}>
-                <ConnectingDial />
-              </Animated.View>
-              <Text accessibilityLiveRegion="polite" style={styles.loadingText}>Conectando con la emisora…</Text>
+              <DialVivo size={Math.min(usableWidth * 0.75, 224)} />
+              <Text accessibilityLiveRegion="polite" style={styles.loadingText}>Cargando la emisión…</Text>
               <Animated.View entering={FadeIn.delay(120).duration(260)} style={styles.skeletonRow}>
                 <ShimmerBox style={styles.skeletonLine} borderRadius={6} />
                 <ShimmerBox style={[styles.skeletonLine, styles.skeletonLineShort]} borderRadius={6} />
@@ -239,64 +245,69 @@ export default function PlayerScreen() {
         style={StyleSheet.absoluteFill}
       />
 
-      <ScrollView style={styles.scrollContainer} contentContainerStyle={styles.scrollContent}>
-        <PlayerTopBar
-          onOpenBible={() => setShowBible(true)}
-          onOpenOptions={() => setShowOptions(true)}
-        />
-
-        <View style={styles.centerSection}>
-          {liveUrl ? (
-            <FacebookLivePlayer liveUrl={liveUrl} />
-          ) : (
-            <DialVivo
-              artworkUri={artworkUri}
-              isPlaying={isPlaying && isFocused}
-              isPreaching={isPreaching}
-              size={vinylSize}
-              progress={trackProgress}
-              songId={data?.now_playing.sh_id ?? null}
-            />
-          )}
-
-          <NowPlayingInfo title={title} artist={artist} isPreaching={isPreaching} />
-          {trackProgress !== null && (
-            <Text style={styles.trackTime}>
-              {formatTrackTime(trackElapsed)} / {formatTrackTime(trackDuration)} · Avance estimado
-            </Text>
-          )}
+      <ScrollView
+        style={styles.scrollContainer}
+        contentContainerStyle={styles.scrollContent}
+        onLayout={(event) => setViewportHeight(Math.floor(event.nativeEvent.layout.height))}
+      >
+        <View style={styles.header} onLayout={(event) => setHeaderHeight(Math.ceil(event.nativeEvent.layout.height))}>
+          <PlayerTopBar
+            onOpenBible={() => setShowBible(true)}
+            onOpenOptions={() => setShowOptions(true)}
+          />
         </View>
 
-        <View style={styles.controlsSection}>
-          <ConnectionBanner
-            reconnectAttempt={reconnectAttempt}
-            error={audioError}
-            metadataError={error && data ? 'No pudimos actualizar la información de la emisora.' : null}
-          />
-          {!liveUrl && !hasPlaybackAlert && (
-            isPlaying && !isBuffering ? (
-              <LiveBadge listenersCount={listenersCount} showListeners />
-            ) : (
-              <Text accessibilityLiveRegion="polite" style={styles.playbackStatus}>{playbackLabel}</Text>
-            )
-          )}
-          {sleepTimer.endTime !== null && (
-            <SleepTimerBubble
-              endTime={sleepTimer.endTime}
-              totalSeconds={sleepTimer.totalSeconds}
-              onPress={() => setShowSleepMenu(true)}
-              onCancel={sleepTimer.cancel}
+        <View style={[styles.centerSection, { gap: sectionGap, paddingTop: sectionPadding }]}>
+          {liveUrl ? (
+            <FacebookLivePlayer liveUrl={liveUrl} />
+          ) : vinylSize >= 48 ? (
+            <DialVivo
+              artworkUri={artworkUri}
+              presenterArtworkUri={presenterArtworkUri}
+              size={vinylSize}
+              isSpinning={isPlaying && !isBuffering && !hasPlaybackAlert && !isPreaching}
+              track={stationIsOnAir && !error && !isPreaching ? data?.now_playing : undefined}
             />
-          )}
-          <PlayerControls
-            isPlaying={isPlaying}
-            isBuffering={isBuffering || reconnectAttempt > 0}
-            canPlay={Boolean(streamUrl)}
-            isFavorite={isFavorite}
-            onTogglePlay={toggle}
-            onToggleFavorite={toggleFavorite}
-            onShare={handleShare}
-          />
+          ) : null}
+
+          <View
+            style={styles.trackDetails}
+            onLayout={(event) => setTrackDetailsHeight(Math.ceil(event.nativeEvent.layout.height))}
+          >
+            {stationIsOnAir && <LiveBadge isPreaching={isPreaching} />}
+            <NowPlayingInfo title={title} artist={artist} isPreaching={isPreaching} compact={compact} />
+          </View>
+
+          <View
+            style={styles.controlsSection}
+            onLayout={(event) => setControlsHeight(Math.ceil(event.nativeEvent.layout.height))}
+          >
+            <PlayerControls
+              isPlaying={isPlaying}
+              isBuffering={isBuffering || reconnectAttempt > 0}
+              canPlay={Boolean(streamUrl)}
+              isFavorite={isFavorite}
+              onTogglePlay={toggle}
+              onToggleFavorite={toggleFavorite}
+              onShare={handleShare}
+            />
+            {!liveUrl && !hasPlaybackAlert && playbackLabel && (
+              <Text accessibilityLiveRegion="polite" style={styles.playbackStatus}>{playbackLabel}</Text>
+            )}
+            <ConnectionBanner
+              reconnectAttempt={reconnectAttempt}
+              error={audioError}
+              metadataError={error && data ? 'No pudimos actualizar la información de la emisora.' : null}
+            />
+            {sleepTimer.endTime !== null && (
+              <SleepTimerBubble
+                endTime={sleepTimer.endTime}
+                totalSeconds={sleepTimer.totalSeconds}
+                onPress={() => setShowSleepMenu(true)}
+                onCancel={sleepTimer.cancel}
+              />
+            )}
+          </View>
         </View>
       </ScrollView>
 
@@ -358,6 +369,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
 
   scrollContainer: { flex: 1 },
+  header: { width: '100%', maxWidth: CONTENT_MAX_WIDTH },
   scrollContent: {
     flexGrow: 1,
     alignItems: 'center',
@@ -386,7 +398,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     backgroundColor: Colors.tallyMuted,
     borderWidth: 1,
-    borderColor: 'rgba(255,59,58,0.18)',
+    borderColor: Colors.tallyGlow,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -414,15 +426,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: '100%',
     maxWidth: CONTENT_MAX_WIDTH,
-    paddingVertical: Spacing.md,
-    gap: Spacing.sm,
   },
-  trackTime: {
-    fontFamily: Fonts.bodyRegular,
-    fontSize: 13,
-    lineHeight: 18,
-    color: Colors.textMuted,
-    textAlign: 'center',
+  trackDetails: {
+    width: '100%',
+    alignItems: 'center',
+    gap: Spacing.sm,
   },
   playbackStatus: {
     fontFamily: Fonts.bodyMedium,

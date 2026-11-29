@@ -7,15 +7,18 @@
  * Mantiene aliases legacy (accent/cian) apuntando al primary para compatibilidad.
  */
 
+const INK_ELEVATED = '#101827';
+
 export const Colors = {
-  // ——— Core — noche azul: tres escalones, de ink a inkElevated ———
+  // ——— Core — noche azul ———
   ink: '#020817', // --background 222.2 84% 4.9%
-  inkElevated: '#16264D', // superficie elevada: marino de la familia
+  inkElevated: INK_ELEVATED, // superficie elevada en azul noche mate
   inkSoft: '#121C36', // escalón medio del degradado
   background: '#020817', // --background
   backgroundAlt: '#0B1530', // base bajo el degradado (medianoche)
-  backgroundElevated: '#16264D', // --card
+  backgroundElevated: INK_ELEVATED,
   gradientDeep: '#121C36', // escalón medio del degradado
+  artworkHighlight: '#16264D', // reflejo del vinilo y su etiqueta
 
   // ——— Surfaces (glass system sobre ink) ———
   // Glass se mantiene como overlay blanco translúcido; web usa bg-background/70 + backdrop-blur.
@@ -49,7 +52,7 @@ export const Colors = {
   scrimSoft: 'rgba(2,8,23,0.55)', // bible modal backdrop
   // The sheet surface at zero alpha. A gradient towards 'transparent'
   // interpolates through black and leaves a grey band.
-  inkElevatedFade: 'rgba(22,38,77,0)',
+  inkElevatedFade: 'rgba(16,24,39,0)',
 
   // ——— Legacy aliases (migración) ———
   accent: '#8D86F4',
@@ -62,6 +65,7 @@ export const Colors = {
   tallyMuted: 'rgba(228,68,86,0.14)',
   tallyGlow: 'rgba(228,68,86,0.28)',
   danger: '#E44456',
+  dangerText: '#FF8993',
   dangerMuted: 'rgba(228,68,86,0.14)',
   warning: '#F6A328', // --warning 36 92% 56%
   warningMuted: 'rgba(246,163,40,0.14)',

@@ -66,7 +66,7 @@ const PrayerRow = memo(function PrayerRow({ item, onOpen, isLast }: PrayerRowPro
           {item.request}
         </Text>
 
-        <Text style={styles.rowMeta} numberOfLines={1}>
+        <Text style={styles.rowMeta}>
           {item.name} · {config.label} · {getTimeAgo(item.createdAt)}
         </Text>
 
@@ -77,11 +77,11 @@ const PrayerRow = memo(function PrayerRow({ item, onOpen, isLast }: PrayerRowPro
             <Ionicons
               name="return-down-forward-outline"
               size={13}
-              color={unread ? Colors.signal : Colors.textAltFaint}
+              color={unread ? Colors.signalLight : Colors.textMuted}
             />
             <Text
               style={[styles.rowReplyText, unread && styles.rowReplyTextUnread]}
-              numberOfLines={1}
+              numberOfLines={2}
             >
               {item.respuesta}
             </Text>
@@ -326,6 +326,6 @@ const styles = StyleSheet.create({
   rowMeta: { ...Typography.caption, color: Colors.textMuted },
   rowUnreadLabel: { ...Typography.label, color: Colors.signal, marginTop: 2 },
   rowReply: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
-  rowReplyText: { ...Typography.caption, color: Colors.textMuted, flex: 1 },
-  rowReplyTextUnread: { color: Colors.textSoft },
+  rowReplyText: { ...Typography.body, color: Colors.textSoft, flex: 1 },
+  rowReplyTextUnread: { ...Typography.bodyStrong, color: Colors.textBright },
 });

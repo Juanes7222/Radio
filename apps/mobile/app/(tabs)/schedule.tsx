@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Pressable, RefreshControl, useWindowDimensions } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Pressable, RefreshControl } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -12,7 +12,10 @@ import { PressScale } from '@/components/ui/PressScale';
 import { Spring } from '@/constants/motion';
 import { Entrances } from '@/constants/motion';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
-import { formatScheduleTime, getBogotaDayOfWeek, getScheduleHighlights, isScheduledNow } from '@/lib/time';
+import {
+  formatScheduleDate, formatScheduleTime, formatScheduleWeekday,
+  getBogotaDayStart, getScheduleForDay, isScheduledNow, SECONDS_PER_DAY,
+} from '@/lib/time';
 import { SCHEDULE_CACHE_TTL_MS, readScheduleCache, refreshScheduleCache } from '@/lib/scheduleCache';
 import { AppBottomSheet } from '@/components/ui/AppBottomSheet';
 import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
@@ -20,28 +23,13 @@ import { ShimmerBox } from '@/components/ui/Shimmer';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 
 import { useScheduleClock } from '@/hooks/useScheduleClock';
-import { ProgramHighlights } from '@/components/player/ProgramHighlights';
-import { normalizeTitle } from '@/lib/formatMedia';
+import { formatScheduleTitle, normalizeTitle } from '@/lib/formatMedia';
 import { useProgramSubscriptions } from '@/hooks/useProgramSubscriptions';
 import { requestProgramNotificationAccess } from '@/lib/device';
-
-const DAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
-const DAYS_FULL = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
-
-/** Map JS/Bogota day (0=Sun..6=Sat) to strip position (0=Mon..6=Sun). */
-function dayToPosition(day: number): number {
-  return (day + 6) % 7;
-}
-
-/** Map strip position (0=Mon..6=Sun) back to JS/Bogota day (0=Sun..6=Sat). */
-function positionToDay(position: number): number {
-  return (position + 1) % 7;
-}
 
 const CARD_BG = Colors.inkElevated;
 const TEXT_MUTED = Colors.textMuted;
 const CIAN = Colors.signal;
-const CIAN_MUTED = Colors.signalMuted;
 
 const NEUTRAL_ACCENT = { dot: Colors.textFaint, glow: 'rgba(248,247,255,0.12)' };
 
@@ -72,16 +60,6 @@ function getCategoryIcon(category: ScheduleCategorySummary | null | undefined): 
   return CATEGORY_ICONS[category.icon] ?? 'radio';
 }
 
-/**
- * Tarjeta destacada del programa que está al aire ahora. Fondo índigo elevado,
- * insignia en vivo y rango horario. Es el único lugar de esta pantalla donde se
- * usa la luz violeta con fuerza.
- */
-/**
- * Fila de chips desplazables para filtrar por categoría. Cada chip lleva el
- * punto de color de su categoría; tocar uno filtra inmediatamente, sin abrir
- * una hoja intermedia.
- */
 function CategoryChips({
   categories,
   selectedCategoryId,
@@ -138,35 +116,6 @@ function CategoryChips({
   );
 }
 
-function OnAirCard({ program, onPress }: { program: ScheduleItem; onPress: () => void }) {
-  const startTime = formatScheduleTime(program.start_timestamp);
-  const endTime = formatScheduleTime(program.end_timestamp);
-  const accent = getAccent(program.category);
-
-  return (
-    <PressScale
-      onPress={() => onPress()}
-      style={styles.onAirCard}
-      accessibilityLabel={`${program.title}, ${startTime} a ${endTime}, al aire ahora`}
-    >
-      <View style={styles.onAirHeader}>
-        <View style={[styles.onAirDot, { backgroundColor: accent.dot }]} />
-        <Text style={styles.onAirLabel}>Al aire ahora</Text>
-      </View>
-      <Text style={styles.onAirTitle}>{program.title}</Text>
-      <View style={styles.onAirTime}>
-        <Text style={styles.onAirTimeText}>{startTime} – {endTime}</Text>
-      </View>
-      <View style={styles.onAirRow}>
-        <View style={[styles.onAirCategoryDot, { backgroundColor: accent.dot }]} />
-        <Text style={styles.onAirCategory}>
-          {program.category?.name ?? 'Otros programas'}
-        </Text>
-      </View>
-    </PressScale>
-  );
-}
-
 interface ScheduleSection {
   category: ScheduleCategorySummary | null;
   items: ScheduleItem[];
@@ -174,197 +123,86 @@ interface ScheduleSection {
 
 type ViewMode = 'categories' | 'chronological';
 
-/* ------------------------------------------------------------------ */
-/* Toggle entre vistas                                                 */
-/* ------------------------------------------------------------------ */
+function groupProgramsByCategory(
+  programs: ScheduleItem[],
+  categories: ScheduleCategorySummary[],
+  today: number,
+  selectedCategoryId: string | null,
+): ScheduleSection[] {
+  const groups = new Map<string, ScheduleSection>();
+  const end = today + 7 * SECONDS_PER_DAY;
+  for (const program of programs) {
+    if (program.end_timestamp <= today || program.start_timestamp >= end) continue;
+    const category = program.category ?? null;
+    if (selectedCategoryId !== null && category?.id !== selectedCategoryId) continue;
+    const key = category?.id ?? '__none__';
+    const group = groups.get(key);
+    if (group) group.items.push(program);
+    else groups.set(key, { category, items: [program] });
+  }
 
-function ViewToggle({ mode, onChange }: { mode: ViewMode; onChange: (mode: ViewMode) => void }) {
-  const handleChange = (next: ViewMode) => {
-    if (next !== mode) tick();
-    onChange(next);
-  };
-  return (
-    <View style={styles.viewToggle}>
-      <TouchableOpacity
-        onPress={() => handleChange('categories')}
-        activeOpacity={0.8}
-        style={[styles.viewToggleSegment, mode === 'categories' && styles.viewToggleSegmentActive]}
-        accessibilityRole="button"
-        accessibilityLabel="Ver por categoría"
-        accessibilityState={{ selected: mode === 'categories' }}
-      >
-        <Ionicons
-          name="grid-outline"
-          size={15}
-          color={mode === 'categories' ? Colors.textOnSignal : TEXT_MUTED}
-        />
-        <Text style={[styles.viewToggleText, mode === 'categories' && styles.viewToggleTextActive]}>
-          Por categoría
-        </Text>
-      </TouchableOpacity>
-      <TouchableOpacity
-        onPress={() => handleChange('chronological')}
-        activeOpacity={0.8}
-        style={[styles.viewToggleSegment, mode === 'chronological' && styles.viewToggleSegmentActive]}
-        accessibilityRole="button"
-        accessibilityLabel="Ver cronológico"
-        accessibilityState={{ selected: mode === 'chronological' }}
-      >
-        <Ionicons
-          name="time-outline"
-          size={15}
-          color={mode === 'chronological' ? Colors.textOnSignal : TEXT_MUTED}
-        />
-        <Text style={[styles.viewToggleText, mode === 'chronological' && styles.viewToggleTextActive]}>
-          Cronológico
-        </Text>
-      </TouchableOpacity>
-    </View>
+  const order = new Map(categories.map((category, index) => [category.id, index]));
+  return [...groups.values()].sort((a, b) =>
+    (order.get(a.category?.id ?? '') ?? categories.length)
+    - (order.get(b.category?.id ?? '') ?? categories.length),
   );
 }
-
-/* ------------------------------------------------------------------ */
-/* Filtro de categorías                                                */
-/* ------------------------------------------------------------------ */
-
-function CategoryPickerModal({
-  visible,
-  categories,
-  selectedId,
-  onSelect,
-  onClose,
-}: {
-  visible: boolean;
-  categories: ScheduleCategorySummary[];
-  selectedId: string | null;
-  onSelect: (id: string | null) => void;
-  onClose: () => void;
-}) {
-  const options: Array<{ id: string | null; name: string; color?: string; icon?: string }> = [
-    { id: null, name: 'Todas las categorías' },
-    ...categories.map((category) => ({
-      id: category.id,
-      name: category.name,
-      color: category.color,
-      icon: category.icon,
-    })),
-  ];
-
-  return (
-    <AppBottomSheet visible={visible} onClose={onClose} snapPoints={['48%', '68%']}>
-      <Text style={styles.pickerTitle}>Filtrar por categoría</Text>
-      <BottomSheetScrollView style={styles.pickerList} bounces={false} showsVerticalScrollIndicator={false}>
-        {options.map((option) => {
-          const isSelected = option.id === selectedId;
-          const dotColor = option.color ?? TEXT_MUTED;
-          const iconName: keyof typeof Ionicons.glyphMap = option.icon
-            ? CATEGORY_ICONS[option.icon] ?? 'radio'
-            : 'albums-outline';
-
-          return (
-            <TouchableOpacity
-              key={option.id ?? '__all__'}
-              onPress={() => {
-                tick();
-                onSelect(option.id);
-              }}
-              activeOpacity={0.8}
-              style={[styles.pickerOption, isSelected && styles.pickerOptionSelected]}
-            >
-              <View style={[styles.pickerOptionIcon, { backgroundColor: `${dotColor}26` }]}>
-                <Ionicons name={iconName} size={16} color={dotColor} />
-              </View>
-              <Text
-                style={[styles.pickerOptionText, isSelected && styles.pickerOptionTextSelected]}
-                numberOfLines={1}
-              >
-                {option.name}
-              </Text>
-              {isSelected && <Ionicons name="checkmark" size={18} color={CIAN} />}
-            </TouchableOpacity>
-          );
-        })}
-      </BottomSheetScrollView>
-    </AppBottomSheet>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Vista por categoría                                                 */
-/* ------------------------------------------------------------------ */
 
 function ProgramRow({
   program,
-  accent,
+  now,
+  showWeekday,
   onPress,
+  canRemind,
   isSubscribed,
-  onToggleSubscription,
 }: {
   program: ScheduleItem;
-  accent: { dot: string; glow: string };
+  now: number;
+  showWeekday: boolean;
   onPress: () => void;
+  canRemind: boolean;
   isSubscribed: boolean;
-  onToggleSubscription: () => void;
 }) {
-  const startTime = formatScheduleTime(program.start_timestamp);
-  const endTime = formatScheduleTime(program.end_timestamp);
-  const isLive = program.type === 'streamer';
-  const isNow = program.is_now;
+  const accent = getAccent(program.category);
+  const displayTitle = formatScheduleTitle(program.title);
+  const isNow = isScheduledNow(program, now);
+  const timeRange = `${formatScheduleTime(program.start_timestamp)} – ${formatScheduleTime(program.end_timestamp)}`;
+  const weekday = showWeekday ? formatScheduleWeekday(program.start_timestamp) : null;
 
   return (
-    <Animated.View
-      layout={LinearTransition.duration(260).easing(Easing.bezier(0.16, 1, 0.3, 1))}
-    >
-      <PressScale
-        onPress={() => {
-          tick();
-          onPress();
-        }}
-        style={[styles.rowCard, isNow && styles.rowCardNow]}
-        intensity={0.015}
-        accessibilityLabel={`${program.title}, ${startTime} a ${endTime}`}
-        accessibilityState={{ selected: !!isNow }}
+    <View style={[styles.programRow, isNow && styles.programRowNow]}>
+      <Pressable
+        onPress={() => { tick(); onPress(); }}
+        style={styles.programDetails}
+        accessibilityRole="button"
+        accessibilityLabel={[displayTitle, weekday, timeRange, isNow ? 'Al aire' : null].filter(Boolean).join(', ')}
       >
         <View style={[styles.rowDot, { backgroundColor: accent.dot }]} />
         <View style={styles.rowInfo}>
-          <Text style={styles.rowTitle} numberOfLines={2}>{program.title}</Text>
-          <Text style={styles.rowTime}>
-            {startTime} → {endTime}
-            {program.slots && program.slots > 1 ? ` · ${program.slots} bloques` : ''}
-          </Text>
+          <Text style={styles.rowTime}>{weekday ? `${weekday} · ` : ''}{timeRange}</Text>
+          <Text style={styles.rowTitle}>{displayTitle}</Text>
+          {isNow && <Text style={styles.onAirLabel}>Al aire</Text>}
         </View>
-        {isLive && (
-          <View style={[styles.liveBadge, { backgroundColor: accent.glow }]}>
-            <View style={[styles.liveBadgeDot, { backgroundColor: accent.dot }]} />
-            <Text style={[styles.liveBadgeText, { color: accent.dot }]}>
-              {isNow ? 'AHORA' : 'EN VIVO'}
-            </Text>
-          </View>
-        )}
+        {!canRemind && <Ionicons name="chevron-forward" size={16} color={TEXT_MUTED} />}
+      </Pressable>
+      {canRemind && (
         <Pressable
-          onPress={(e) => {
-            e.stopPropagation();
-            tick();
-            onToggleSubscription();
-          }}
+          onPress={() => { tick(); onPress(); }}
           style={styles.bellButton}
           accessibilityRole="button"
-          accessibilityLabel={
-            isSubscribed
-              ? 'Desactivar aviso de programa'
-              : 'Activar aviso de programa'
-          }
-          accessibilityState={{ selected: isSubscribed }}
-          hitSlop={8}
+          accessibilityLabel={isSubscribed
+            ? `Recordatorio activado para ${displayTitle}`
+            : `Configurar recordatorio para ${displayTitle}`}
+          accessibilityHint="Abre el detalle para gestionar el recordatorio"
         >
           <Ionicons
             name={isSubscribed ? 'notifications' : 'notifications-outline'}
             size={20}
-            color={isSubscribed ? Colors.signal : Colors.textMuted}
+            color={isSubscribed ? Colors.signalLight : TEXT_MUTED}
           />
         </Pressable>
-      </PressScale>
-    </Animated.View>
+      )}
+    </View>
   );
 }
 
@@ -372,16 +210,12 @@ function ScheduleSectionView({
   section,
   collapsed,
   onToggle,
-  onSelect,
-  isSubscribed,
-  onToggleSubscription,
+  renderProgram,
 }: {
   section: ScheduleSection;
   collapsed: boolean;
   onToggle: () => void;
-  onSelect: (program: ScheduleItem) => void;
-  isSubscribed: (title: string) => boolean;
-  onToggleSubscription: (title: string) => void;
+  renderProgram: (program: ScheduleItem) => React.ReactNode;
 }) {
   const accent = getAccent(section.category);
   const reduceMotion = useReducedMotion();
@@ -401,19 +235,18 @@ function ScheduleSectionView({
 
   return (
     <Animated.View layout={LinearTransition.duration(260).easing(Easing.bezier(0.16, 1, 0.3, 1))} style={styles.section}>
-      <TouchableOpacity onPress={() => { tick(); onToggle(); }} activeOpacity={0.8} style={styles.sectionHeader}>
+      <TouchableOpacity onPress={onToggle} activeOpacity={0.8} style={styles.sectionHeader} accessibilityRole="button" accessibilityState={{ expanded: !collapsed }}>
         <View style={[styles.sectionIcon, { backgroundColor: accent.glow }]}>
           <Ionicons name={getCategoryIcon(section.category)} size={16} color={accent.dot} />
         </View>
         <View style={styles.sectionHeaderInfo}>
-          <Text style={styles.sectionTitle} numberOfLines={1}>
+          <Text style={styles.sectionTitle}>
             {section.category ? section.category.name : 'Otros programas'}
           </Text>
           <Text style={styles.sectionCount}>
             {section.items.length} horario{section.items.length !== 1 ? 's' : ''}
           </Text>
         </View>
-        <View style={[styles.sectionLine, { backgroundColor: accent.dot }]} />
         <Animated.View style={chevronStyle}>
           <Ionicons
             name="chevron-down"
@@ -429,93 +262,12 @@ function ScheduleSectionView({
           exiting={FadeOut.duration(180).easing(Easing.bezier(0.4, 0, 1, 1))}
           style={styles.sectionRows}
         >
-          {section.items.map((program) => (
-            <ProgramRow
-              key={`${program.id}-${program.start_timestamp}`}
-              program={program}
-              accent={accent}
-              onPress={() => onSelect(program)}
-              isSubscribed={isSubscribed(program.title)}
-              onToggleSubscription={() => onToggleSubscription(program.title)}
-            />
-          ))}
+          {section.items.map(renderProgram)}
         </Animated.View>
       )}
     </Animated.View>
   );
 }
-
-/* ------------------------------------------------------------------ */
-/* Vista cronológica                                                   */
-/* ------------------------------------------------------------------ */
-
-function TimelineRow({
-  program,
-  isLast,
-  onPress,
-  isSubscribed,
-  onToggleSubscription,
-}: {
-  program: ScheduleItem;
-  isLast: boolean;
-  onPress: () => void;
-  isSubscribed: boolean;
-  onToggleSubscription: () => void;
-}) {
-  const accent = getAccent(program.category);
-  const startTime = formatScheduleTime(program.start_timestamp);
-  const endTime = formatScheduleTime(program.end_timestamp);
-  const isLive = program.type === 'streamer';
-  const isNow = program.is_now;
-
-  return (
-    <Animated.View
-      layout={LinearTransition.duration(260).easing(Easing.bezier(0.16, 1, 0.3, 1))}
-      style={styles.timelineRow}
-    >
-      <Text style={[styles.timelineTime, isNow && styles.timelineTimeNow]}>{startTime}</Text>
-
-      <View style={styles.timelineRail}>
-        <View style={[styles.timelineDot, { backgroundColor: accent.dot }]} />
-        {!isLast && <View style={[styles.timelineLine, { backgroundColor: accent.glow }]} />}
-      </View>
-
-      <TouchableOpacity
-        onPress={() => { tick(); onPress(); }}
-        activeOpacity={0.8}
-        style={[styles.timelineCard, isNow && styles.timelineCardNow]}
-      >
-        <View style={styles.timelineCardTop}>
-          <Text style={styles.timelineTitle} numberOfLines={2}>
-            {program.title}
-          </Text>
-          {isLive && (
-            <View style={[styles.liveBadge, { backgroundColor: accent.glow }]}>
-              <View style={[styles.liveBadgeDot, { backgroundColor: accent.dot }]} />
-              <Text style={[styles.liveBadgeText, { color: accent.dot }]}>
-                {isNow ? 'AHORA' : 'EN VIVO'}
-              </Text>
-            </View>
-          )}
-        </View>
-        <View style={styles.timelineMeta}>
-          <View style={[styles.timelineCategoryDot, { backgroundColor: accent.dot }]} />
-          <Text style={styles.timelineCategory} numberOfLines={1}>
-            {program.category ? program.category.name : 'Otros programas'}
-          </Text>
-          <Text style={styles.timelineRange}>
-            {endTime}
-            {program.slots && program.slots > 1 ? ` · ${program.slots} bloques` : ''}
-          </Text>
-        </View>
-      </TouchableOpacity>
-    </Animated.View>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Pantalla principal                                                  */
-/* ------------------------------------------------------------------ */
 
 export default function ScheduleScreen() {
   const insets = useSafeAreaInsets();
@@ -523,19 +275,19 @@ export default function ScheduleScreen() {
   const { programTitle, programStart } = useLocalSearchParams<{ programTitle?: string; programStart?: string }>();
   const { subscribedPrograms, notifiablePrograms, toggleSubscription } = useProgramSubscriptions();
   const now = useScheduleClock();
-  const { width, fontScale } = useWindowDimensions();
-  const compactDays = width < 400 || fontScale > 1.25;
   const [schedule, setSchedule] = useState<ScheduleItem[]>([]);
   const [categories, setCategories] = useState<ScheduleCategorySummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedProgram, setSelectedProgram] = useState<ScheduleItem | null>(null);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
-  const [showCategoryPicker, setShowCategoryPicker] = useState(false);
-  const [viewMode, setViewMode] = useState<ViewMode>('categories');
-  const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(new Set());
+  const [viewMode, setViewMode] = useState<ViewMode>('chronological');
+  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set());
 
-  const currentDay = getBogotaDayOfWeek(now);
-  const [selectedDay, setSelectedDay] = useState(dayToPosition(currentDay));
+  const today = getBogotaDayStart(now);
+  const [selectedDay, setSelectedDay] = useState<number | null>(null);
+  const [showEarlier, setShowEarlier] = useState(false);
+  const dayStart = selectedDay !== null && selectedDay >= today ? selectedDay : today;
+  const isToday = dayStart === today;
   const [refreshing, setRefreshing] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const refreshPending = useRef(false);
@@ -563,7 +315,7 @@ export default function ScheduleScreen() {
         setSchedule(cached.schedule);
         setCategories(cached.categories);
         setLoading(false);
-        if (Date.now() - cached.timestamp < SCHEDULE_CACHE_TTL_MS) return;
+        if (Date.now() - cached.timestamp < SCHEDULE_CACHE_TTL_MS && getBogotaDayStart(cached.timestamp / 1000) === today) return;
       }
 
       const snapshot = await refreshScheduleCache();
@@ -577,11 +329,12 @@ export default function ScheduleScreen() {
     }
     void load();
     return () => { mounted = false; };
-  }, []);
+  }, [today]);
 
   const openProgram = useCallback((program: ScheduleItem) => {
-    setSelectedDay(dayToPosition(getBogotaDayOfWeek(program.start_timestamp)));
-    setSelectedCategoryId(null);
+    setViewMode('chronological');
+    setSelectedDay(getBogotaDayStart(program.start_timestamp));
+    setShowEarlier(false);
     setSelectedProgram(program);
   }, []);
 
@@ -599,66 +352,42 @@ export default function ScheduleScreen() {
     router.setParams({ programTitle: undefined, programStart: undefined });
   }, [programTitle, programStart, loading, schedule, now, openProgram, router]);
 
-  const highlights = React.useMemo(() => getScheduleHighlights(schedule, now), [schedule, now]);
+  const availableReminders = new Set(notifiablePrograms.map(normalizeTitle));
+  const activeReminders = new Set(subscribedPrograms.map(normalizeTitle));
   const selectedProgramKey = selectedProgram ? normalizeTitle(selectedProgram.title) : '';
-  const canSetReminder = notifiablePrograms.some((title) => normalizeTitle(title) === selectedProgramKey);
-  const hasReminder = subscribedPrograms.some((title) => normalizeTitle(title) === selectedProgramKey);
-  const isSubscribed = (title: string): boolean =>
-    subscribedPrograms.some((t) => normalizeTitle(t) === normalizeTitle(title));
+  const canSetReminder = availableReminders.has(selectedProgramKey);
+  const hasReminder = activeReminders.has(selectedProgramKey);
 
-  const dayPrograms = React.useMemo(() => {
-    const selectedDayIndex = positionToDay(selectedDay);
-    const programsForDay = schedule
-      .filter(item => getBogotaDayOfWeek(item.start_timestamp) === selectedDayIndex)
-      .sort((a, b) => a.start_timestamp - b.start_timestamp)
-      .filter((item, index, self) =>
-        index === self.findIndex(i => i.id === item.id && i.start_timestamp === item.start_timestamp)
-      )
-      .filter(item =>
-        selectedCategoryId === null || item.category?.id === selectedCategoryId
-      );
+  const orderedPrograms = React.useMemo(() => {
+    const unique = new Map(schedule.map((program) => [`${program.id}-${program.start_timestamp}`, program]));
+    return mergeConsecutiveScheduleItems([...unique.values()]);
+  }, [schedule]);
+  const dayPrograms = getScheduleForDay(orderedPrograms, dayStart);
+  const earlierPrograms = isToday ? dayPrograms.filter((program) => program.end_timestamp <= now) : [];
+  const upcomingPrograms = isToday ? dayPrograms.filter((program) => program.end_timestamp > now) : dayPrograms;
 
-    return mergeConsecutiveScheduleItems(programsForDay);
-  }, [schedule, selectedDay, selectedCategoryId]);
-  const visiblePrograms = React.useMemo(
-    () => dayPrograms.map((program) => ({ ...program, is_now: isScheduledNow(program, now) })),
-    [dayPrograms, now],
-  );
+  const renderProgram = (program: ScheduleItem) => {
+    const programKey = normalizeTitle(program.title);
+    return (
+      <ProgramRow
+        key={`${program.id}-${program.start_timestamp}`}
+        program={program}
+        now={now}
+        showWeekday={viewMode === 'categories'}
+        onPress={() => setSelectedProgram(program)}
+        canRemind={program.start_timestamp > now && availableReminders.has(programKey)}
+        isSubscribed={activeReminders.has(programKey)}
+      />
+    );
+  };
 
-  const onAirProgram = dayPrograms.find((p) => p.is_now);
-
-  const sections: ScheduleSection[] = React.useMemo(() => {
-    const groups = new Map<string, ScheduleSection>();
-    for (const item of visiblePrograms) {
-      const key = item.category?.id ?? '__none__';
-      const existing = groups.get(key);
-      if (existing) {
-        existing.items.push(item);
-      } else {
-        groups.set(key, { category: item.category ?? null, items: [item] });
-      }
-    }
-
-    return [...groups.values()].sort((a, b) => {
-      const indexOf = (category: ScheduleCategorySummary | null) => {
-        if (!category) return categories.length;
-        const idx = categories.findIndex(c => c.id === category.id);
-        return idx === -1 ? categories.length : idx;
-      };
-      return indexOf(a.category) - indexOf(b.category);
-    });
-  }, [visiblePrograms, categories]);
-
-  const selectedCategory = categories.find(c => c.id === selectedCategoryId) ?? null;
-  const totalSlots = sections.reduce((acc, section) => acc + section.items.length, 0);
-
-  const sectionKeys = sections.map((section) => section.category?.id ?? '__none__');
-  const allSectionsCollapsed =
-    sectionKeys.length > 0 && sectionKeys.every((key) => collapsedCategories.has(key));
+  const sections = viewMode === 'categories'
+    ? groupProgramsByCategory(orderedPrograms, categories, today, selectedCategoryId)
+    : [];
 
   const toggleCategoryCollapse = useCallback((key: string) => {
     tick();
-    setCollapsedCategories((prev) => {
+    setExpandedCategories((prev) => {
       const next = new Set(prev);
       if (next.has(key)) {
         next.delete(key);
@@ -669,11 +398,6 @@ export default function ScheduleScreen() {
     });
   }, []);
 
-  const handleToggleAllSections = () => {
-    tick();
-    setCollapsedCategories(allSectionsCollapsed ? new Set() : new Set(sectionKeys));
-  };
-
   const renderContent = () => {
     if (loading) {
       return (
@@ -683,7 +407,7 @@ export default function ScheduleScreen() {
               key={i}
               entering={Entrances.enterList(i * 60)}
             >
-              <View style={[styles.rowCard, { opacity: 0.9 - i*0.08 }]}>
+              <View style={[styles.programDetails, { opacity: 0.9 - i*0.08 }]}>
                 <ShimmerBox style={[styles.rowDot, { backgroundColor: Colors.surfaceElevated }]} borderRadius={5} />
                 <View style={{ flex: 1, gap: 6 }}>
                   <ShimmerBox style={{ height: 12, width: `${68 - i * 7}%` }} borderRadius={6} />
@@ -698,19 +422,12 @@ export default function ScheduleScreen() {
       );
     }
 
-    if (dayPrograms.length === 0) {
+    const isEmpty = viewMode === 'chronological' ? dayPrograms.length === 0 : sections.length === 0;
+    if (isEmpty) {
       return (
         <View style={styles.emptyState}>
-          <View style={styles.emptyIconContainer}>
-            <Ionicons name="musical-notes" size={24} color={TEXT_MUTED} />
-          </View>
           <Text style={styles.emptyTitle}>
-            {selectedCategoryId ? 'Sin programas en esta categoría' : 'Programación continua'}
-          </Text>
-          <Text style={styles.emptyDesc}>
-            {selectedCategoryId
-              ? `No hay programas de "${selectedCategory?.name ?? 'esta categoría'}" agendados para este día.`
-              : 'La radio transmite música continua este día. No hay eventos especiales agendados.'}
+            {viewMode === 'categories' ? 'Sin horarios en esta categoría' : 'Sin espacios programados'}
           </Text>
         </View>
       );
@@ -718,18 +435,23 @@ export default function ScheduleScreen() {
 
     if (viewMode === 'chronological') {
       return (
-        <Animated.View layout={LinearTransition.duration(260)}>
-          {visiblePrograms.map((program, index) => (
-            <TimelineRow
-              key={`${program.id}-${program.start_timestamp}`}
-              program={program}
-              isLast={index === visiblePrograms.length - 1}
-              onPress={() => setSelectedProgram(program)}
-              isSubscribed={isSubscribed(program.title)}
-              onToggleSubscription={() => toggleSubscription(program.title)}
-            />
-          ))}
-        </Animated.View>
+        <View style={styles.sectionRows}>
+          {upcomingPrograms.map(renderProgram)}
+          {earlierPrograms.length > 0 && (
+            <>
+              <Pressable
+                onPress={() => setShowEarlier((value) => !value)}
+                style={styles.textAction}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: showEarlier }}
+              >
+                <Text style={styles.textActionLabel}>{showEarlier ? 'Ocultar' : 'Ver'} horarios anteriores</Text>
+                <Ionicons name={showEarlier ? 'chevron-up' : 'chevron-down'} size={16} color={Colors.signalLight} />
+              </Pressable>
+              {showEarlier && earlierPrograms.map(renderProgram)}
+            </>
+          )}
+        </View>
       );
     }
 
@@ -741,11 +463,9 @@ export default function ScheduleScreen() {
             <ScheduleSectionView
               key={sectionKey}
               section={section}
-              collapsed={collapsedCategories.has(sectionKey)}
+              collapsed={!expandedCategories.has(sectionKey)}
               onToggle={() => toggleCategoryCollapse(sectionKey)}
-              onSelect={setSelectedProgram}
-              isSubscribed={isSubscribed}
-              onToggleSubscription={toggleSubscription}
+              renderProgram={renderProgram}
             />
           );
         })}
@@ -777,113 +497,79 @@ export default function ScheduleScreen() {
             <Text style={styles.refreshErrorText}>No pudimos actualizar la programación. Reintentar</Text>
           </Pressable>
         )}
-        {(highlights.current || highlights.next) && (
-          <View style={styles.highlights}>
-            <ProgramHighlights {...highlights} onOpen={openProgram} />
-          </View>
-        )}
-
-        <View style={styles.daysContainer}>
-          {DAYS.map((day, i) => (
-            <TouchableOpacity
-              key={day}
-              onPress={() => {
-                if (selectedDay !== i) tick();
-                setSelectedDay(i);
-              }}
-              activeOpacity={0.8}
-              style={[
-                styles.dayPill,
-                compactDays && styles.dayPillCompact,
-                selectedDay === i && styles.dayPillSelected,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={currentDay === positionToDay(i) ? `${DAYS_FULL[i]}, hoy` : DAYS_FULL[i]}
-              accessibilityState={{ selected: selectedDay === i }}
-            >
-              <Text style={[styles.dayText, selectedDay === i && styles.dayTextSelected]}>{day}</Text>
-              {currentDay === positionToDay(i) && (
-                <View style={[styles.todayIndicator, selectedDay === i && styles.todayIndicatorSelected]} />
-              )}
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        {/* Alternar vista por categoría / cronológica */}
-        <ViewToggle mode={viewMode} onChange={setViewMode} />
-
-        {/* Filtro por categoría */}
-        <CategoryChips
-          categories={categories}
-          selectedCategoryId={selectedCategoryId}
-          onSelect={setSelectedCategoryId}
-        />
-
-        {/* Cabecera del día */}
         <View style={styles.dayHeader}>
-          <View>
-            <Text style={styles.dayTitle}>{DAYS_FULL[selectedDay]}</Text>
-            {!loading && totalSlots > 0 && (
-              <Text style={styles.programCount}>
-                {viewMode === 'chronological'
-                  ? `${totalSlots} horario${totalSlots !== 1 ? 's' : ''} en orden del día`
-                  : `${totalSlots} horario${totalSlots !== 1 ? 's' : ''} en ${sections.length} tipo${sections.length !== 1 ? 's' : ''}`}
-              </Text>
-            )}
-            {currentDay === positionToDay(selectedDay) && (
-              <View style={styles.todayBadge}>
-                <Text style={styles.todayBadgeText}>Hoy</Text>
-              </View>
-            )}
-            {viewMode === 'categories' && sectionKeys.length > 1 && (
-              <TouchableOpacity
-                onPress={handleToggleAllSections}
-                activeOpacity={0.8}
-                style={styles.collapseAllButton}
-              >
-                <Ionicons
-                  name={allSectionsCollapsed ? 'expand-outline' : 'contract-outline'}
-                  size={14}
-                  color={CIAN}
-                />
-                <Text style={styles.collapseAllText}>
-                  {allSectionsCollapsed ? 'Expandir todo' : 'Contraer todo'}
-                </Text>
-              </TouchableOpacity>
-            )}
-          </View>
+          <Text style={styles.dayTitle} accessibilityRole="header">
+            {viewMode === 'categories' ? 'Próximos siete días' : formatScheduleDate(dayStart)}
+          </Text>
+          <Pressable
+            onPress={() => {
+              tick();
+              setViewMode(viewMode === 'chronological' ? 'categories' : 'chronological');
+            }}
+            style={styles.textAction}
+            accessibilityRole="button"
+          >
+            <Text style={styles.textActionLabel}>
+              {viewMode === 'chronological' ? 'Ver por categoría' : 'Ver por día'}
+            </Text>
+          </Pressable>
         </View>
 
-        {onAirProgram && (
-          <View style={styles.onAirCardWrapper}>
-            <OnAirCard program={onAirProgram} onPress={() => setSelectedProgram(onAirProgram)} />
-          </View>
+        {viewMode === 'chronological' ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.daysContainer}
+          >
+            {Array.from({ length: 7 }, (_, index) => {
+              const day = today + index * SECONDS_PER_DAY;
+              const label = index === 0 ? 'Hoy' : formatScheduleWeekday(day);
+              const selected = day === dayStart;
+              return (
+                <TouchableOpacity
+                  key={day}
+                  onPress={() => {
+                    if (!selected) tick();
+                    setSelectedDay(index === 0 ? null : day);
+                    setShowEarlier(false);
+                  }}
+                  activeOpacity={0.8}
+                  style={[styles.dayPill, selected && styles.dayPillSelected]}
+                  accessibilityRole="button"
+                  accessibilityLabel={label}
+                  accessibilityState={{ selected }}
+                >
+                  <Text style={[styles.dayText, selected && styles.dayTextSelected]}>
+                    {index === 0 ? label : label.slice(0, 3)}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        ) : categories.length > 0 && (
+          <CategoryChips
+            categories={categories}
+            selectedCategoryId={selectedCategoryId}
+            onSelect={(id) => {
+              setSelectedCategoryId(id);
+              if (id) setExpandedCategories((previous) => new Set(previous).add(id));
+            }}
+          />
         )}
 
-        {/* Contenido según la vista */}
         {renderContent()}
       </ScrollView>
-
-      {/* Selector de categorías */}
-      <CategoryPickerModal
-        visible={showCategoryPicker}
-        categories={categories}
-        selectedId={selectedCategoryId}
-        onSelect={(id) => {
-          setSelectedCategoryId(id);
-          setShowCategoryPicker(false);
-        }}
-        onClose={() => setShowCategoryPicker(false)}
-      />
 
       {/* Program Detail Sheet */}
       <AppBottomSheet
         visible={!!selectedProgram}
         onClose={() => setSelectedProgram(null)}
-        snapPoints={['44%', '62%']}
+        snapPoints={['55%', '85%']}
       >
         <View style={styles.modalHeader}>
-          <Text style={styles.modalTitle}>{selectedProgram?.title}</Text>
+          <Text style={styles.modalTitle} accessibilityRole="header">
+            {selectedProgram && formatScheduleTitle(selectedProgram.title)}
+          </Text>
           <Pressable
             onPress={() => setSelectedProgram(null)}
             style={styles.closeButton}
@@ -904,7 +590,7 @@ export default function ScheduleScreen() {
                     color={selectedProgram.category.color}
                   />
                 </View>
-                <Text style={[styles.categoryName, { color: selectedProgram.category.color }]}>
+                <Text style={styles.categoryName}>
                   {selectedProgram.category.name}
                 </Text>
               </View>
@@ -955,7 +641,7 @@ export default function ScheduleScreen() {
               accessibilityLabel="Recordatorio del programa"
             >
               <Ionicons name={hasReminder ? 'notifications' : 'notifications-outline'} color={Colors.signalLight} size={20} />
-              <Text style={styles.reminderText}>{hasReminder ? 'Recordatorio activado' : 'Recordarme este programa'}</Text>
+              <Text style={styles.reminderText}>{hasReminder ? 'Recordatorio activado' : 'Recordarme'}</Text>
             </Pressable>
           )}
         </BottomSheetScrollView>
@@ -965,6 +651,32 @@ export default function ScheduleScreen() {
 }
 
 const styles = StyleSheet.create({
+  programRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.surface,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: Colors.borderGlass,
+  },
+  programRowNow: { backgroundColor: CARD_BG, borderColor: Colors.signalGlow },
+  programDetails: {
+    minHeight: 60,
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: Spacing.sm,
+    gap: Spacing.sm,
+  },
+  textAction: {
+    alignSelf: 'flex-start',
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    paddingVertical: Spacing.xs,
+  },
+  textActionLabel: { ...Typography.bodyStrong, color: Colors.signalLight, flexShrink: 1 },
   container: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -975,7 +687,6 @@ const styles = StyleSheet.create({
   },
   refreshError: { minHeight: 48, justifyContent: 'center', marginBottom: Spacing.sm },
   refreshErrorText: { ...Typography.captionStrong, color: Colors.signalLight },
-  highlights: { marginTop: Spacing.sm },
   reminderButton: {
     minHeight: 48,
     flexDirection: 'row',
@@ -986,25 +697,17 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   reminderText: { ...Typography.bodyStrong, color: Colors.text, flex: 1 },
-  daysContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.xs,
-    marginVertical: Spacing.md,
-  },
+  daysContainer: { gap: Spacing.xs, paddingBottom: Spacing.md },
   dayPill: {
-    flex: 1,
     minWidth: 48,
     minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: Spacing.xs,
-    paddingVertical: Spacing.sm,
-    borderRadius: 12,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
+    borderRadius: Radii.md,
     backgroundColor: CARD_BG,
-    position: 'relative',
   },
-  dayPillCompact: { flexGrow: 0, flexBasis: '23%' },
   dayPillSelected: {
     backgroundColor: Colors.accent,
   },
@@ -1013,49 +716,6 @@ const styles = StyleSheet.create({
     color: TEXT_MUTED,
   },
   dayTextSelected: {
-    color: Colors.textOnSignal,
-  },
-  todayIndicator: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: CIAN,
-  },
-  todayIndicatorSelected: { backgroundColor: Colors.textOnSignal },
-  viewToggle: {
-    flexDirection: 'row',
-    backgroundColor: CARD_BG,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Colors.surfaceBorder,
-    padding: 4,
-    marginBottom: 12,
-  },
-  viewToggleSegment: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    minHeight: 48,
-    paddingHorizontal: Spacing.xs,
-    paddingVertical: 10,
-    borderRadius: 10,
-  },
-  viewToggleSegmentActive: {
-    backgroundColor: Colors.accent,
-  },
-  viewToggleText: {
-    ...Typography.bodyStrong,
-    fontSize: 13,
-    color: TEXT_MUTED,
-    flexShrink: 1,
-    textAlign: 'center',
-  },
-  viewToggleTextActive: {
     color: Colors.textOnSignal,
   },
   chipsContainer: {
@@ -1097,45 +757,13 @@ const styles = StyleSheet.create({
   },
   dayHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 20,
+    columnGap: Spacing.sm,
+    marginTop: Spacing.md,
   },
-  dayTitle: {
-    ...Typography.bodyStrong,
-    fontSize: 18,
-    lineHeight: 24,
-    color: Colors.textBright,
-  },
-  programCount: {
-    ...Typography.caption,
-    color: TEXT_MUTED,
-    marginTop: 2,
-  },
-  collapseAllButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: 48,
-    justifyContent: 'center',
-    marginTop: 2,
-    marginLeft: -8,
-    alignSelf: 'flex-start',
-  },
-  collapseAllText: {
-    ...Typography.captionStrong,
-    color: CIAN,
-  },
-  todayBadge: {
-    backgroundColor: CIAN_MUTED,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-  todayBadgeText: {
-    ...Typography.captionStrong,
-    color: CIAN,
-  },
+  dayTitle: { ...Typography.sectionTitle, color: Colors.textBright, flexShrink: 1 },
   section: {
     marginBottom: 24,
   },
@@ -1168,29 +796,8 @@ const styles = StyleSheet.create({
     color: TEXT_MUTED,
     marginTop: 1,
   },
-  sectionLine: {
-    flex: 1,
-    height: 1,
-    opacity: 0.25,
-    marginLeft: 4,
-  },
   sectionRows: {
     gap: 8,
-  },
-  rowCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: CARD_BG,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Colors.surfaceFaint,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  rowCardNow: {
-    borderColor: CIAN,
-    borderWidth: 1.5,
   },
   rowDot: {
     width: 10,
@@ -1210,105 +817,12 @@ const styles = StyleSheet.create({
     color: TEXT_MUTED,
     marginTop: 2,
   },
-  liveBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  liveBadgeDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  liveBadgeText: {
-    ...Typography.captionStrong,
-    fontSize: 12,
-    lineHeight: 14,
-    letterSpacing: 0.5,
-  },
-  timelineRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-    marginBottom: Spacing.sm,
-  },
-  timelineTime: {
-    ...Typography.bodyStrong,
-    width: 64,
-    fontSize: 13,
-    color: TEXT_MUTED,
-    textAlign: 'right',
-    paddingTop: 13,
-  },
-  timelineTimeNow: {
-    color: CIAN,
-  },
-  timelineRail: {
-    alignItems: 'center',
-    width: 14,
-  },
-  timelineDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    borderWidth: 2,
-    borderColor: Colors.background,
-    marginTop: 14,
-    zIndex: 1,
-  },
-  timelineLine: {
-    flex: 1,
-    width: 2,
-    marginTop: 2,
-  },
-  timelineCard: {
-    flex: 1,
-    minWidth: 0,
-    backgroundColor: CARD_BG,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Colors.surfaceFaint,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  timelineCardNow: {
-    borderColor: CIAN,
-    borderWidth: 1.5,
-  },
-  timelineCardTop: {
-    alignItems: 'flex-start',
-    gap: Spacing.xs,
-  },
   bellButton: {
-    padding: 4,
-    marginLeft: 4,
-  },
-  timelineTitle: {
-    ...Typography.bodyStrong,
-    color: Colors.textBright,
-  },
-  timelineMeta: {
-    flexDirection: 'row',
+    minWidth: 48,
+    minHeight: 48,
     alignItems: 'center',
-    gap: 6,
-    marginTop: 6,
-  },
-  timelineCategoryDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
-  timelineCategory: {
-    ...Typography.caption,
-    flex: 1,
-    color: TEXT_MUTED,
-  },
-  timelineRange: {
-    ...Typography.caption,
-    flexShrink: 1,
-    color: TEXT_MUTED,
+    justifyContent: 'center',
+    marginRight: Spacing.xs,
   },
   emptyState: {
     alignItems: 'center',
@@ -1318,15 +832,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.surfaceFaint,
   },
-  emptyIconContainer: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
-    backgroundColor: Colors.surfaceFaint,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
   emptyTitle: {
     ...Typography.bodyStrong,
     fontSize: 16,
@@ -1335,112 +840,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     textAlign: 'center',
   },
-  emptyDesc: {
-    ...Typography.body,
-    color: TEXT_MUTED,
-    textAlign: 'center',
-  },
-  onAirCardWrapper: {
-    marginBottom: 20,
-  },
-  onAirCard: {
-    backgroundColor: Colors.inkElevated,
-    borderRadius: Radii.xl,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.lg,
-    borderWidth: 1,
-    borderColor: Colors.surfaceFaint,
-  },
-  onAirHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    marginBottom: Spacing.sm,
-  },
-  onAirDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  onAirLabel: {
-    ...Typography.captionStrong,
-    color: Colors.signal,
-    fontSize: 12,
-    letterSpacing: 0.5,
-  },
-  onAirTitle: {
-    ...Typography.bodyStrong,
-    color: Colors.textBright,
-    fontSize: 18,
-    lineHeight: 24,
-    marginBottom: Spacing.sm,
-  },
-  onAirTime: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    marginBottom: Spacing.sm,
-  },
-  onAirTimeText: {
-    ...Typography.caption,
-    color: Colors.textMuted,
-    fontSize: 13,
-  },
-  onAirRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-  },
-  onAirCategoryDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
-  onAirCategory: {
-    ...Typography.caption,
-    color: Colors.textMuted,
-    fontSize: 13,
-  },
-  pickerTitle: {
-    ...Typography.screenTitle,
-    fontSize: 16,
-    lineHeight: 22,
-    color: Colors.textBright,
-    marginBottom: 12,
-    paddingHorizontal: 4,
-  },
-  pickerList: {
-    flexShrink: 1,
-  },
-  pickerOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    minHeight: 48,
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    borderRadius: 12,
-    marginBottom: 4,
-  },
-  pickerOptionSelected: {
-    backgroundColor: Colors.signalMuted,
-  },
-  pickerOptionIcon: {
-    width: 30,
-    height: 30,
-    borderRadius: 9,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  pickerOptionText: {
-    ...Typography.body,
-    flex: 1,
-    color: Colors.textBright,
-  },
-  pickerOptionTextSelected: {
-    fontWeight: '700',
-    letterSpacing: -0.2,
-  },
+  onAirLabel: { ...Typography.captionStrong, color: Colors.signalLight },
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1480,6 +880,7 @@ const styles = StyleSheet.create({
   },
   categoryName: {
     ...Typography.bodyStrong,
+    color: Colors.textBright,
     fontWeight: '700',
     letterSpacing: -0.2,
     flex: 1,

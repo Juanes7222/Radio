@@ -31,9 +31,9 @@ export const PRAYER_STATUS_CONFIG: Record<
   PrayerStatus,
   { label: string; icon: PrayerStatusIcon; color: string }
 > = {
-  PENDIENTE: { label: 'Pendiente', icon: 'time-outline', color: Colors.textMuted },
+  PENDIENTE: { label: 'Recibida', icon: 'time-outline', color: Colors.textMuted },
   EN_REVISION: { label: 'En revisión', icon: 'sync-outline', color: Colors.info },
-  RESPONDIDA: { label: 'Respondida', icon: 'checkmark-circle', color: Colors.success },
+  RESPONDIDA: { label: 'El equipo respondió', icon: 'checkmark-circle', color: Colors.success },
   CERRADA: { label: 'Cerrada', icon: 'lock-closed-outline', color: Colors.textFaint },
 };
 
