@@ -28,6 +28,9 @@ import type {
   PlaybackEventList,
   PlaybackFilterOptions,
   PlaybackLogQuery,
+  TelemetryErrorFilter,
+  TelemetryRecentError,
+  TelemetrySnapshot,
   TtsBalance,
   TtsProviderId,
   ManagedAdminUser,
@@ -143,6 +146,26 @@ export function useAdminApi() {
       request<ListenerHistoryResponse>({
         url: '/admin-api/listeners/history',
         params: { hours },
+      }),
+    [request]
+  );
+
+  // ── Uso de la app móvil ──────────────────────────────────
+  const getTelemetry = useCallback(
+    (days = 30, filters: TelemetryErrorFilter = {}) =>
+      request<TelemetrySnapshot>({
+        url: '/admin-api/telemetry',
+        params: { days, ...filters },
+      }),
+    [request]
+  );
+
+  const setTelemetryErrorResolved = useCallback(
+    (id: string, resolved: boolean) =>
+      request<TelemetryRecentError>({
+        method: 'PATCH',
+        url: `/admin-api/telemetry/errors/${encodeURIComponent(id)}`,
+        data: { resolved },
       }),
     [request]
   );
@@ -1425,6 +1448,8 @@ export function useAdminApi() {
     getListeners,
     getNowPlaying,
     getListenerHistory,
+    getTelemetry,
+    setTelemetryErrorResolved,
     getPlaylists,
     createPlaylist,
     togglePlaylist,

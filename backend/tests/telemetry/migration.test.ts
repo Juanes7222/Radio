@@ -12,6 +12,15 @@ const MIGRATION = join(
   "migration.sql"
 );
 
+const RESOLUTION_MIGRATION = join(
+  process.cwd(),
+  "prisma",
+  "schema",
+  "migrations",
+  "20261126230000_add_app_error_resolution",
+  "migration.sql"
+);
+
 /**
  * Applies the real migration to an in-memory database. The suite never opens
  * the development database, so it can prove the SQL and its constraints
@@ -20,6 +29,12 @@ const MIGRATION = join(
 function migratedDatabase(): Database.Database {
   const db = new Database(":memory:");
   db.exec(readFileSync(MIGRATION, "utf8"));
+  return db;
+}
+
+function migratedDatabaseWithResolution(): Database.Database {
+  const db = migratedDatabase();
+  db.exec(readFileSync(RESOLUTION_MIGRATION, "utf8"));
   return db;
 }
 
@@ -56,6 +71,30 @@ describe("telemetry migration", () => {
     insert.run("one", "abc", "boom");
 
     expect(() => insert.run("two", "abc", "boom")).toThrow(/UNIQUE/);
+    db.close();
+  });
+
+  it("starts failures open and stores when they are resolved", () => {
+    const db = migratedDatabaseWithResolution();
+    db.prepare('INSERT INTO "app_errors" ("id", "fingerprint", "message") VALUES (?, ?, ?)').run(
+      "one",
+      "abc",
+      "boom"
+    );
+
+    const open = db
+      .prepare('SELECT "resolved_at" FROM "app_errors" WHERE "id" = ?')
+      .get("one") as { resolved_at: string | null };
+    expect(open.resolved_at).toBeNull();
+
+    db.prepare('UPDATE "app_errors" SET "resolved_at" = ? WHERE "id" = ?').run(
+      "2026-11-26 10:00:00",
+      "one"
+    );
+    const resolved = db
+      .prepare('SELECT "resolved_at" FROM "app_errors" WHERE "id" = ?')
+      .get("one") as { resolved_at: string | null };
+    expect(resolved.resolved_at).toBe("2026-11-26 10:00:00");
     db.close();
   });
 

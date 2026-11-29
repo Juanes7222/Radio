@@ -21,5 +21,6 @@ export { default as AdminJobs } from './AdminJobs';
 export { default as AdminBackups } from './AdminBackups';
 export { default as AdminHealth } from './AdminHealth';
 export { default as AdminPlaybackHistory } from './AdminPlaybackHistory';
+export { default as AdminAudience } from './AdminAudience';
 export { default as AdminUsers } from './AdminUsers';
 export { default as AdminLive } from './AdminLive';
