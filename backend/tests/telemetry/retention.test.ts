@@ -11,6 +11,9 @@ import {
   isValidDeviceId,
   normalizeMessage,
   normalizePlatform,
+  parseErrorFilters,
+  parseErrorId,
+  parseResolvedFlag,
   parseWindowDays,
 } from "../../src/modules/telemetry/telemetry.utils";
 import { AppError } from "../../src/shared/errors/app-error";
@@ -203,6 +206,69 @@ describe("parseWindowDays", () => {
   ])("rejects %s", (_label, raw) => {
     expect(() => parseWindowDays(raw)).toThrow(AppError);
   });
+});
+
+describe("parseErrorFilters", () => {
+  it("shows only open failures by default", () => {
+    expect(parseErrorFilters({})).toEqual({
+      platform: undefined,
+      appVersion: undefined,
+      status: "open",
+    });
+  });
+
+  it("normalizes the platform and trims the version", () => {
+    expect(
+      parseErrorFilters({
+        platform: "ANDROID",
+        appVersion: " 1.4.2 ",
+        status: "resolved",
+      })
+    ).toEqual({ platform: "android", appVersion: "1.4.2", status: "resolved" });
+  });
+
+  const invalidFilters: Array<[
+    string,
+    { platform?: unknown; appVersion?: unknown; status?: unknown },
+  ]> = [
+    ["an unknown platform", { platform: "windows" }],
+    ["a repeated platform", { platform: ["android", "ios"] }],
+    ["an empty version", { appVersion: "   " }],
+    ["an oversized version", { appVersion: "x".repeat(33) }],
+    ["an unknown status", { status: "dismissed" }],
+  ];
+
+  it.each(invalidFilters)("rejects %s", (_label, query) => {
+    expect(() => parseErrorFilters(query)).toThrow(AppError);
+  });
+});
+
+describe("resolution input", () => {
+  it("reads the boolean from the body", () => {
+    expect(parseResolvedFlag({ resolved: true })).toBe(true);
+    expect(parseResolvedFlag({ resolved: false })).toBe(false);
+  });
+
+  it.each([
+    ["a missing field", {}],
+    ["a string instead of a boolean", { resolved: "true" }],
+    ["no body", undefined],
+  ])("rejects %s", (_label, body) => {
+    expect(() => parseResolvedFlag(body)).toThrow(AppError);
+  });
+
+  it("accepts the uuid the table uses", () => {
+    expect(parseErrorId("8f14e45f-ceea-4b7a-9f4c-0123456789ab")).toBe(
+      "8f14e45f-ceea-4b7a-9f4c-0123456789ab"
+    );
+  });
+
+  it.each([["an empty value", ""], ["a path", "abc/def"], ["an object", {}]])(
+    "rejects a failure id that is %s",
+    (_label, value) => {
+      expect(() => parseErrorId(value)).toThrow(AppError);
+    }
+  );
 });
 
 describe("request validation", () => {

@@ -58,6 +58,7 @@ const AdminHealth = lazy(() => import('./pages/admin/AdminHealth.tsx'))
 const AdminSettings = lazy(() => import('./pages/admin/AdminSettings.tsx'))
 const AdminMaintenance = lazy(() => import('./pages/admin/AdminMaintenance.tsx'))
 const AdminPlaybackHistory = lazy(() => import('./pages/admin/AdminPlaybackHistory.tsx'))
+const AdminAudience = lazy(() => import('./pages/admin/AdminAudience.tsx'))
 const AdminLive = lazy(() => import('./pages/admin/AdminLive.tsx'))
 
 createRoot(document.getElementById('root')!).render(
@@ -122,6 +123,7 @@ createRoot(document.getElementById('root')!).render(
                   <Route path="settings" element={<AdminSettings />} />
                   <Route path="maintenance" element={<AdminMaintenance />} />
                   <Route path="playback-history" element={<AdminPlaybackHistory />} />
+                  <Route path="audience" element={<AdminAudience />} />
                   <Route path="users" element={<AdminUsers />} />
                 </Route>
 

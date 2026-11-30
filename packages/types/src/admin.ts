@@ -1431,3 +1431,71 @@ export interface AudioBankPurgeResult {
   playlistRemoved: string | null;
   playlistWarning: string | null;
 }
+
+// ── Mobile app telemetry ────────────────────────────────────────────────
+
+export type TelemetryPlatform = 'android' | 'ios';
+export type TelemetryErrorStatus = 'open' | 'resolved' | 'all';
+
+/** Filters of the failure section of `GET /admin-api/telemetry`. */
+export interface TelemetryErrorFilter {
+  platform?: TelemetryPlatform;
+  appVersion?: string;
+  status?: TelemetryErrorStatus;
+}
+
+/** One day of the daily active devices series. */
+export interface TelemetryDailyPoint {
+  /** Station day key, YYYY-MM-DD. */
+  day: string;
+  devices: number;
+}
+
+export interface TelemetryRetentionRate {
+  /** Devices old enough to have reached this day. */
+  eligible: number;
+  /** Devices that came back exactly on this day. */
+  retained: number;
+  /** Percentage with one decimal, or null when nobody was eligible yet. */
+  rate: number | null;
+}
+
+export interface TelemetryRetentionReport {
+  cohort: number;
+  d1: TelemetryRetentionRate;
+  d7: TelemetryRetentionRate;
+  d30: TelemetryRetentionRate;
+}
+
+/** A JavaScript failure grouped by fingerprint, as the panel reads it. */
+export interface TelemetryRecentError {
+  id: string;
+  message: string;
+  stack: string | null;
+  appVersion: string | null;
+  platform: string | null;
+  deviceId: string | null;
+  occurrences: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  /** Set when an operator marked the group as handled. */
+  resolvedAt: string | null;
+}
+
+/** Answer of `GET /admin-api/telemetry?days=N`. */
+export interface TelemetrySnapshot {
+  /** Station day of the last point, YYYY-MM-DD. */
+  stationDay: string;
+  windowDays: number;
+  activeToday: number;
+  dailyActive: TelemetryDailyPoint[];
+  retention: TelemetryRetentionReport;
+  errors: {
+    unique: number;
+    occurrences: number;
+    recent: TelemetryRecentError[];
+    /** Values present in the table, so the panel builds its filters. */
+    platforms: string[];
+    versions: string[];
+  };
+}

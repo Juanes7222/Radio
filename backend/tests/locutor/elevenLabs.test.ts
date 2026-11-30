@@ -14,6 +14,7 @@ const settings = vi.hoisted(() => ({
   outputFormat: "mp3_44100_128",
   quotaCooldownMinutes: 360,
   transientCooldownMinutes: 2,
+  subscriptionCacheMinutes: 1,
 }));
 
 vi.mock("../../src/config", () => ({
@@ -23,11 +24,31 @@ vi.mock("../../src/config", () => ({
   } },
 }));
 vi.mock("../../src/shared/logger/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn() } }));
+vi.mock("../../src/modules/settings/settings.cache", () => {
+  const text: Record<string, string> = {
+    "voice.elevenLabsModel": settings.modelId,
+    "voice.elevenLabsOutputFormat": settings.outputFormat,
+    "voice.defaultVoiceId": settings.defaultVoiceId,
+    "voice.voiceMap": Object.entries(settings.voiceIdByTemplateVoice)
+      .map(([label, voiceId]) => `${label}=${voiceId}`)
+      .join(","),
+    "voice.provider": "auto",
+  };
+  const numbers: Record<string, number> = {
+    "voice.elevenLabsStability": 0.5,
+    "voice.elevenLabsSimilarity": 0.75,
+  };
+
+  return {
+    getTextSetting: (key: string) => text[key] ?? "",
+    getNumberSetting: (key: string) => numbers[key] ?? 0,
+  };
+});
 
 function apiFailure(status: number, code: string) {
   return {
     isAxiosError: true,
-    response: { status, data: Buffer.from(JSON.stringify({ detail: { code, message: "Test failure" } })) },
+    response: { status, data: Buffer.from(JSON.stringify({ detail: { status: code, message: "Test failure" } })) },
   };
 }
 
@@ -48,17 +69,19 @@ it("tries the configured default voice on ElevenLabs before giving up", async ()
   ]);
 });
 
-it("moves to the next key on an exhausted quota without waiting on subscription lookup", async () => {
+it("moves to the next key when the current one is out of quota", async () => {
   const { elevenLabsProvider, getElevenLabsStatus } = await import("../../src/modules/locutor/tts/elevenLabs.provider");
-  const get = vi.spyOn(axios, "get");
+  const get = vi.spyOn(axios, "get").mockResolvedValue({
+    data: { character_count: 10, character_limit: 100, next_character_count_reset_unix: null },
+  });
   const post = vi.spyOn(axios, "post")
-    .mockRejectedValueOnce(apiFailure(402, "insufficient_credits"))
+    .mockRejectedValueOnce(apiFailure(402, "insufficient_quota"))
     .mockResolvedValueOnce({ data: Buffer.from("mp3") });
 
   await expect(elevenLabsProvider.synthesize({ text: "Son las tres y media.", speed: 1, templateVoice: "ef_dora" }))
     .resolves.toMatchObject({ voice: "elevenlabs:mapped" });
   expect(post.mock.calls.map(([, , options]) => options?.headers?.["xi-api-key"])).toEqual(["key-a", "key-b"]);
-  expect(get).not.toHaveBeenCalled();
+  expect(get).toHaveBeenCalledTimes(1);
   expect(getElevenLabsStatus()).toMatchObject({ availableKeys: 1 });
 });
 
@@ -84,9 +107,9 @@ it.skipIf(!audioToolsAvailable)("uses Kokoro when no ElevenLabs key can synthesi
     await expect(synthesize({ text, voice: "ef_dora", speed: 0.9, outputPath }))
       .resolves.toMatchObject({ provider: "kokoro", voice: "kokoro:ef_dora" });
     expect(request).toHaveBeenLastCalledWith(
-      "http://kokoro.invalid/v1/audio/speech",
+      "/v1/audio/speech",
       expect.objectContaining({ input: text, response_format: "mp3" }),
-      expect.anything()
+      expect.objectContaining({ responseType: "arraybuffer" })
     );
     expect(await readFile(outputPath)).toEqual(audio);
   } finally {

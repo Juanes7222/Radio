@@ -37,6 +37,8 @@ model AppError {
   occurrences Int      @default(1)
   firstSeenAt DateTime @default(now()) @map("first_seen_at")
   lastSeenAt  DateTime @default(now()) @map("last_seen_at")
+  // Set when an operator marks the group as handled; null while it is open.
+  resolvedAt  DateTime? @map("resolved_at")
 
   @@index([lastSeenAt])
   @@map("app_errors")

@@ -162,6 +162,7 @@ graphify-out/
 .superpowers
 .gradle/
 
+__pycache__/
 # k6 load-test output and stop switch
 /reports/
 /scripts/loadtest/.stop
