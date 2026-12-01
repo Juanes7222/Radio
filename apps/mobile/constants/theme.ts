@@ -93,6 +93,13 @@ export const Colors = {
   cianMuted: 'rgba(141,134,244,0.14)',
 } as const;
 
+export const StationBrandColors = {
+  facebook: '#9CBEFF',
+  youtube: '#FF908B',
+  spotify: '#72DFA7',
+  instagram: '#EFA9D2',
+} as const;
+
 export const Radii = {
   xs: 8,
   sm: 10,

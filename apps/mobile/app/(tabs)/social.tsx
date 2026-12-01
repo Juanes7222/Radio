@@ -1,217 +1,89 @@
-import { useCallback } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  ScrollView,
-} from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import FontAwesome from '@expo/vector-icons/FontAwesome';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import Animated from 'react-native-reanimated';
+import { useCallback } from 'react';
+import { Alert, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StationAction } from '@/components/station/StationAction';
+import { StationChannels } from '@/components/station/StationChannels';
+import { STATION_NAME, StationMasthead } from '@/components/station/StationMasthead';
 import { WEB_URL } from '@/constants/api';
 import { LEGAL_DOCUMENTS, legalUrl } from '@/constants/legalDocuments';
-import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
-import { tick } from '@/lib/haptics';
-import { Entrances } from '@/constants/motion';
-import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { Colors, Fonts, Radii, Spacing, Typography } from '@/constants/theme';
 import { useFacebookLive } from '@/hooks/useFacebookLive';
 import { openExternalUrl } from '@/lib/externalLinks';
-import { useResponsive } from '@/lib/responsive';
-
-const STATION_DOMAIN = WEB_URL.replace(/^https?:\/\//, '').replace(/\/+$/, '');
-
-const SOCIAL_LINKS = [
-  {
-    id: 'facebook',
-    label: 'Facebook',
-    url: 'https://www.facebook.com/profile.php?id=100074024491964',
-    icon: 'logo-facebook' as const,
-  },
-  {
-    id: 'instagram',
-    label: 'Instagram',
-    url: 'https://www.instagram.com/iglesiacartagommm/',
-    icon: 'logo-instagram' as const,
-  },
-  {
-    id: 'youtube',
-    label: 'YouTube',
-    url: 'https://www.youtube.com/@emisoralavozdelaverdad9188',
-    icon: 'logo-youtube' as const,
-  },
-  {
-    id: 'spotify',
-    label: 'Spotify',
-    url: 'https://open.spotify.com/show/7hSkCQDHvdjr4aYE5X6Gv4?si=a4cfd87d109543a2',
-    icon: null,
-  },
-] as const;
+import { tick } from '@/lib/haptics';
+import { CONTENT_MAX_WIDTH, useResponsive } from '@/lib/responsive';
 
 export default function StationScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { liveUrl } = useFacebookLive();
-  const { scale } = useResponsive();
-
-  const socialLinks = SOCIAL_LINKS.map((link) =>
-    link.id === 'facebook' && liveUrl
-      ? { ...link, url: liveUrl, isLive: true }
-      : { ...link, isLive: false });
+  const { width, fontScale } = useResponsive();
+  const compact = width - insets.left - insets.right < 360 || fontScale > 1.2;
 
   const openLink = useCallback((url: string) => {
     tick();
     openExternalUrl(url);
   }, []);
 
+  async function shareStation(): Promise<void> {
+    tick();
+    try {
+      await Share.share({ message: `Escucha ${STATION_NAME}:\n${WEB_URL}` });
+    } catch {
+      Alert.alert('No se pudo compartir el enlace', 'Inténtalo de nuevo.');
+    }
+  }
+
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
-      <LinearGradient
-        colors={[Colors.ink, Colors.inkSoft, Colors.ink]}
-        locations={[0, 0.5, 1]}
-        style={StyleSheet.absoluteFill}
-      />
+    <View style={[styles.container, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
+      <ScrollView contentContainerStyle={styles.content}>
+        <StationMasthead compact={compact} onOpenWebsite={() => openLink(WEB_URL)} onShare={shareStation} />
+        <StationChannels liveUrl={liveUrl} twoColumns={!compact} onOpenLink={openLink} />
 
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={[
-          styles.scrollContent,
-          {
-            paddingTop: Spacing.xl,
-            paddingBottom: Spacing.lg,
-          },
-        ]}
-        showsVerticalScrollIndicator={false}
-      >
-        <Animated.View entering={Entrances.enterBlock(40)}>
-          <ScreenHeader
-            title="La Voz de la Verdad"
-            subtitle="Radio cristiana desde Cartago, Colombia. Compartimos música, prédicas y lectura bíblica."
-          />
-        </Animated.View>
+        <StationAction
+          style={styles.contact}
+          darkFocus
+          onPress={() => {
+            tick();
+            router.push('/feedback');
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Escríbenos"
+          accessibilityHint="Abre el formulario para enviar una sugerencia, una consulta o un aviso sobre la emisión"
+        >
+          <View style={styles.contactText}>
+            <Text style={styles.contactTitle}>Escríbenos</Text>
+            <Text style={styles.contactBody}>Envíanos tus ideas, preguntas o avisos sobre la emisión.</Text>
+          </View>
+          <Ionicons name="arrow-forward" size={24} color={Colors.textOnSignal} aria-hidden />
+        </StationAction>
 
-        <Animated.View entering={Entrances.enterBlock(80)}>
-          <TouchableOpacity
-            style={styles.webCard}
-            activeOpacity={0.85}
-            onPress={() => openLink(WEB_URL)}
-            accessibilityRole="link"
-            accessibilityLabel={`Abrir el sitio web de la estación, ${STATION_DOMAIN}`}
-            accessibilityHint="Abre la página en el navegador y sales de la app"
-          >
-            <View style={styles.webSlugRow}>
-              <Ionicons name="globe-outline" size={13} color={Colors.signal} />
-              <Text style={styles.webSlug}>{STATION_DOMAIN}</Text>
-            </View>
-            <Ionicons name="arrow-forward" size={18} color={Colors.signal} />
-          </TouchableOpacity>
-        </Animated.View>
-
-        {/* Banner live */}
-        {liveUrl && (
-          <Animated.View entering={Entrances.enterBlock(120)}>
-            <TouchableOpacity
-              style={styles.liveBanner}
-              activeOpacity={0.85}
-              onPress={() => openLink(liveUrl)}
+        <View style={styles.legal}>
+          <Text accessibilityRole="header" style={styles.legalHeading}>Documentos legales</Text>
+          {Object.values(LEGAL_DOCUMENTS).map((document) => (
+            <StationAction
+              key={document.id}
+              style={styles.legalRow}
+              onPress={() => openLink(legalUrl(document.id))}
               accessibilityRole="link"
-              accessibilityLabel="Estamos en vivo"
-              accessibilityHint="Abre la transmisión en Facebook y sales de la app"
+              accessibilityLabel={
+                document.requiredInApp
+                  ? `${document.label}. Consentimiento: se acepta al enviar una petición de oración.`
+                  : document.label
+              }
+              accessibilityHint={`${document.note}. Se abre en el navegador`}
             >
-              <View style={[styles.liveDot, { width: scale(36), height: scale(36) }]}>
-                <View style={[styles.liveDotInner, { width: scale(12), height: scale(12) }]} />
+              <View style={styles.legalText}>
+                <Text style={styles.legalTitle}>{document.label}</Text>
+                <Text style={styles.legalNote}>
+                  {document.note}{document.requiredInApp ? ' · Consentimiento' : ''}
+                </Text>
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.liveBannerTitle}>¡Estamos en vivo!</Text>
-                <Text style={styles.liveBannerSub}>Toca para ver en Facebook</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={Colors.textBright} />
-            </TouchableOpacity>
-          </Animated.View>
-        )}
-
-        <Animated.View entering={Entrances.enterBlock(140)}>
-          <TouchableOpacity
-            style={styles.writeCard}
-            activeOpacity={0.85}
-            onPress={() => {
-              tick();
-              router.push('/feedback');
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Escríbenos"
-            accessibilityHint="Abre el formulario para enviar una opinión o una sugerencia"
-          >
-            <View style={[styles.writeIcon, { width: scale(44), height: scale(44) }]}>
-              <Ionicons name="chatbubble-ellipses-outline" size={20} color={Colors.signal} />
-            </View>
-            <View style={styles.linkTextGroup}>
-              <Text style={styles.writeTitle}>Escríbenos</Text>
-              <Text style={styles.writeBody}>
-                Envía una sugerencia, una consulta o un aviso sobre la emisión.
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={Colors.textFaint} />
-          </TouchableOpacity>
-        </Animated.View>
-
-        <View style={styles.linkList}>
-          {socialLinks.map((link) => (
-            <TouchableOpacity
-              key={link.id}
-              style={styles.linkCard}
-              activeOpacity={0.82}
-              onPress={() => openLink(link.url)}
-              accessibilityRole="link"
-              accessibilityLabel={link.isLive ? `${link.label}, en vivo ahora` : link.label}
-            >
-              <View style={[styles.writeIcon, { width: scale(40), height: scale(40) }]}>
-                {link.icon === null
-                  ? <FontAwesome name="spotify" size={22} color={Colors.signalLight} />
-                  : <Ionicons name={link.icon} size={22} color={Colors.signalLight} />}
-              </View>
-              <View style={styles.linkTextGroup}>
-                <Text style={styles.linkLabel}>{link.label}</Text>
-                {link.isLive && <Text style={styles.linkSubtitle}>En vivo ahora</Text>}
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
-            </TouchableOpacity>
+              <Ionicons name="open-outline" size={15} color={Colors.textMuted} aria-hidden />
+            </StationAction>
           ))}
         </View>
-
-        <Animated.View entering={Entrances.enterBlock(320)}>
-          <View style={styles.legalPanel}>
-            <View style={styles.legalHeader}>
-              <Text style={styles.legalSectionLabel}>Documentos legales</Text>
-              <Text style={styles.legalHint}>Se abren en el navegador</Text>
-            </View>
-            {Object.values(LEGAL_DOCUMENTS).map((document) => (
-              <TouchableOpacity
-                key={document.path}
-                style={styles.legalRow}
-                activeOpacity={0.7}
-                onPress={() => openLink(legalUrl(document.id))}
-                accessibilityRole="link"
-                accessibilityLabel={
-                  document.requiredInApp
-                    ? `${document.label}. Consentimiento: se acepta al enviar una petición de oración.`
-                    : document.label
-                }
-                accessibilityHint={`${document.note}. Se abre en el navegador`}
-              >
-                <View style={styles.legalRowText}>
-                  <Text style={styles.legalLabel}>{document.label}</Text>
-                  <Text style={styles.legalNote}>{document.note}</Text>
-                  {document.requiredInApp && <Text style={styles.legalTagText}>Consentimiento</Text>}
-                </View>
-                <Ionicons name="arrow-forward" size={15} color={Colors.textAltFaint} />
-              </TouchableOpacity>
-            ))}
-          </View>
-        </Animated.View>
       </ScrollView>
     </View>
   );
@@ -219,131 +91,39 @@ export default function StationScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
-
-  scroll: { flex: 1 },
-
-  scrollContent: {
+  content: {
+    width: '100%',
+    maxWidth: CONTENT_MAX_WIDTH,
+    alignSelf: 'center',
     paddingHorizontal: Spacing.lg,
-    gap: Spacing.md,
-  },
-
-  webCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 48,
-    backgroundColor: Colors.signalSoft,
-    borderRadius: Radii.lg,
-    borderWidth: 1,
-    borderColor: Colors.signalGlow,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.md,
-    gap: Spacing.sm,
-  },
-
-  webSlugRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
-  webSlug: { ...Typography.bodyStrong, color: Colors.text, flexShrink: 1 },
-
-  linkList: {
-    backgroundColor: Colors.surface,
-    borderRadius: Radii.lg,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    overflow: 'hidden',
-  },
-
-  writeCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    minHeight: 48,
-    backgroundColor: Colors.surface,
-    borderRadius: Radii.lg,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.md,
-    borderWidth: 1,
-    borderColor: Colors.signalGlow,
-  },
-  writeIcon: {
-    borderRadius: Radii.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.signalMuted,
-  },
-  writeTitle: { ...Typography.body, color: Colors.text, fontWeight: '600' },
-  writeBody: { ...Typography.caption, color: Colors.textMuted, lineHeight: 17 },
-
-  linkCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    minHeight: 56,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.borderGlass,
-  },
-
-  linkTextGroup: { flex: 1, gap: 2 },
-  linkLabel: { ...Typography.body, color: Colors.text, fontWeight: '600' },
-  linkSubtitle: { ...Typography.caption, color: Colors.textMuted },
-
-  liveBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    backgroundColor: Colors.tallyMuted,
-    borderWidth: 1,
-    borderColor: Colors.tallyGlow,
-    borderRadius: Radii.lg,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.md,
-  },
-  liveBannerTitle: {
-    ...Typography.bodyStrong,
-    color: Colors.textBright,
-  },
-  liveBannerSub: {
-    ...Typography.caption,
-    color: Colors.textMuted,
-    marginTop: 2,
-  },
-  liveDot: {
-    borderRadius: Radii.full,
-    backgroundColor: Colors.tallyMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  liveDotInner: {
-    borderRadius: Radii.full,
-    backgroundColor: Colors.tally,
-  },
-
-  legalPanel: {
-    backgroundColor: Colors.surface,
-    borderRadius: Radii.lg,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingHorizontal: Spacing.md,
     paddingTop: Spacing.md,
-    overflow: 'hidden',
+    paddingBottom: Spacing.lg,
+    gap: Spacing.lg,
   },
-  legalHeader: {
-    gap: Spacing.xs,
-    paddingBottom: Spacing.sm,
+  contact: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    minHeight: 96,
+    padding: Spacing.md,
+    borderRadius: Radii.lg,
+    backgroundColor: Colors.signalLight,
   },
-  legalSectionLabel: { ...Typography.label, color: Colors.signal },
-  legalHint: { ...Typography.caption, color: Colors.textMuted },
+  contactText: { flex: 1, gap: Spacing.xs },
+  contactTitle: { fontFamily: Fonts.displaySemi, fontSize: 28, lineHeight: 32, color: Colors.textOnSignal },
+  contactBody: { ...Typography.body, color: Colors.textOnSignal },
+  legal: { paddingHorizontal: Spacing.xs },
+  legalHeading: { ...Typography.label, color: Colors.textMuted, marginBottom: Spacing.sm },
   legalRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
-    minHeight: 56,
+    gap: Spacing.md,
+    minHeight: 52,
     paddingVertical: Spacing.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Colors.borderGlass,
+    borderTopColor: Colors.border,
   },
-  legalRowText: { flex: 1, gap: 2 },
-  legalLabel: { ...Typography.body, color: Colors.text, fontWeight: '600' },
+  legalText: { flex: 1 },
+  legalTitle: { ...Typography.captionStrong, color: Colors.textSoft },
   legalNote: { ...Typography.caption, color: Colors.textMuted },
-  legalTagText: { ...Typography.captionStrong, color: Colors.signalLight },
 });

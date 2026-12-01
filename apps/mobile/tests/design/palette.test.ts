@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { Colors } from '../../constants/theme';
+import { Colors, StationBrandColors } from '../../constants/theme';
 
 const appRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (file: string) => readFileSync(join(appRoot, file), 'utf8');
@@ -59,6 +59,17 @@ describe('mobile palette', () => {
     expect(contrast(Colors.text, Colors.artworkHighlight)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(Colors.textMuted, Colors.artworkHighlight)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(Colors.signalLight, Colors.inkSoft)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('keeps station text and social icons legible on their actual surfaces', () => {
+    expect(contrast(Colors.textSoft, Colors.inkSoft)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(Colors.textOnSignal, Colors.signalLight)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(Colors.textMuted, Colors.artworkHighlight)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(Colors.dangerText, Colors.artworkHighlight)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(StationBrandColors.facebook, Colors.artworkHighlight)).toBeGreaterThanOrEqual(3);
+    expect(contrast(StationBrandColors.youtube, Colors.inkElevated)).toBeGreaterThanOrEqual(3);
+    expect(contrast(StationBrandColors.spotify, Colors.inkElevated)).toBeGreaterThanOrEqual(3);
+    expect(contrast(StationBrandColors.instagram, Colors.ink)).toBeGreaterThanOrEqual(3);
   });
 
   it('has no leftover literals from the previous palette', () => {
