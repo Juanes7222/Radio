@@ -1,12 +1,16 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { Colors, Spacing, Typography } from '@/constants/theme';
+import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 
-export function LiveBadge({ isPreaching }: { isPreaching: boolean }) {
+export function LiveBadge({ isLive, isPreaching }: { isLive: boolean; isPreaching: boolean }) {
   return (
     <View style={styles.row}>
-      <View style={styles.dot} importantForAccessibility="no" />
-      <Text style={styles.label}>Al aire</Text>
-      {isPreaching && <Text style={styles.detail}>· Prédica</Text>}
+      {isLive && (
+        <View style={styles.badge}>
+          <View style={styles.dot} importantForAccessibility="no" />
+          <Text style={styles.label} accessibilityLiveRegion="polite">En vivo</Text>
+        </View>
+      )}
+      {isPreaching && <Text style={styles.detail}>Prédica</Text>}
     </View>
   );
 }
@@ -20,7 +24,19 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
     maxWidth: '100%',
   },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: Colors.tally },
-  label: { ...Typography.captionStrong, color: Colors.textBright, flexShrink: 1 },
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs + 2,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 2,
+    borderRadius: Radii.full,
+    backgroundColor: Colors.inkSoft,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.signalGlow,
+    maxWidth: '100%',
+  },
+  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: Colors.signalLight },
+  label: { ...Typography.captionStrong, color: Colors.signalLight, flexShrink: 1 },
   detail: { ...Typography.caption, color: Colors.textMuted, flexShrink: 1 },
 });

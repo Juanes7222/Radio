@@ -26,8 +26,10 @@ describe('reduced motion', () => {
     }
   });
 
-  it('stops spinning the vinyl when reduced motion is enabled', () => {
-    expect(read('components/player/DialVivo.tsx')).toMatch(/if \(!isSpinning \|\| reduceMotion\) return/);
+  it('stops the vinyl and broadcast waves when paused, off screen or using reduced motion', () => {
+    const dial = read('components/player/DialVivo.tsx');
+    expect(dial).toMatch(/useFocusEffect\(useCallback\(\(\) => \{\s*if \(!isSignalActive \|\| reduceMotion\) return/);
+    expect(dial).toMatch(/return \(\) => \{\s*cancelAnimation\(cycle\)/);
   });
 
   it('wakes the live moment up instead of showing a static circle', () => {

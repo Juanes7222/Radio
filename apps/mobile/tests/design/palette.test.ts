@@ -55,6 +55,12 @@ describe('mobile palette', () => {
     }
   });
 
+  it('keeps the player metadata and live badge at AA contrast', () => {
+    expect(contrast(Colors.text, Colors.artworkHighlight)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(Colors.textMuted, Colors.artworkHighlight)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(Colors.signalLight, Colors.inkSoft)).toBeGreaterThanOrEqual(4.5);
+  });
+
   it('has no leftover literals from the previous palette', () => {
     const files = [
       'app/(tabs)/_layout.tsx',

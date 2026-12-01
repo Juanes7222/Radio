@@ -12,9 +12,15 @@ describe('live player layout', () => {
     expect(live).not.toMatch(/nextProgram|listenersCount|scheduleCache|trackElapsed|trackDuration|playing_next/);
   });
 
-  it('communicates that the station is live independently of the device playback', () => {
+  it('reserves the live indicator for confirmed broadcasts independently of device playback', () => {
     const live = read('app/(tabs)/index.tsx');
-    expect(live).toMatch(/stationIsOnAir && <LiveBadge/);
+    expect(live).toMatch(/const isLiveBroadcast = !error && data\?\.live\?\.is_live === true/);
+    expect(live).toMatch(/<LiveBadge isLive=\{isLiveBroadcast\} isPreaching=\{isPreaching\}/);
+    expect(read('components/LiveBadge.tsx')).toMatch(/\{isLive && \([\s\S]*?>En vivo<\/Text>/);
+  });
+
+  it('keeps playback and station availability feedback independent of the broadcast indicator', () => {
+    const live = read('app/(tabs)/index.tsx');
     expect(live).toMatch(/isBuffering \? 'Conectando…'/);
     expect(live).toMatch(/<PlayerControls[\s\S]*?!liveUrl && !hasPlaybackAlert && playbackLabel/);
     expect(live).toMatch(/Cargando la emisión…/);
@@ -30,7 +36,7 @@ describe('live player layout', () => {
     const live = read('app/(tabs)/index.tsx');
     expect(live).toMatch(/height - insets.top - tabBarHeight/);
     expect(live).toMatch(/setViewportHeight\(Math.floor\(event.nativeEvent.layout.height\)\)/);
-    expect(live).toMatch(/availableHeight - reservedHeight/);
+    expect(live).toMatch(/Math.max\(1\d{2}, availableHeight - reservedHeight\)/);
     expect(live).toMatch(/setTrackDetailsHeight\(Math.ceil\(event.nativeEvent.layout.height\)\)/);
     expect(live).toMatch(/setControlsHeight\(Math.ceil\(event.nativeEvent.layout.height\)\)/);
     expect(read('components/player/NowPlayingInfo.tsx')).toMatch(/textAlign: 'center'/);
@@ -41,6 +47,13 @@ describe('live player layout', () => {
     expect(dial).toMatch(/accessibilityRole=\{progress === null \? undefined : 'progressbar'\}/);
     expect(dial).toMatch(/accessibilityValue=\{progress === null \? undefined : \{ min: 0, max: 100, now:/);
     expect(dial).toMatch(/strokeDasharray=\{\[progress \* circumference, circumference\]\}/);
+  });
+
+  it('replaces the progress indicator with visible broadcast waves even when the player is paused', () => {
+    const dial = read('components/player/DialVivo.tsx');
+    expect(dial).toMatch(/\{!isLive && \(\s*<VinylProgress/);
+    expect(dial).toMatch(/\{isLive && \([\s\S]*?\{BROADCAST_WAVES\.map/);
+    expect(dial).toMatch(/opacity: isSignalActive && !reduceMotion \? [^:]+ : 1/);
   });
 
   it('keeps the side actions at 48dp without filled circles', () => {

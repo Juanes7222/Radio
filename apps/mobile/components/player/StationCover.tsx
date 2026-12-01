@@ -1,15 +1,49 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { Colors } from '@/constants/theme';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
-import stationMark from '@assets/img/LOGO_UNICO_SINFONDO.png';
 
 interface StationCoverProps {
   artworkUri?: string | null;
   presenterArtworkUri?: string | null;
   size: number;
+}
+
+const PANE = 'M50 15 C61 25 66 37 50 46 C34 37 39 25 50 15Z';
+const PANE_ANGLES = [0, 90, 180, 270] as const;
+
+function StainedGlassLabel() {
+  return (
+    <Svg width="100%" height="100%" viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
+      <Defs>
+        <LinearGradient id="labelSurface" x1="12%" y1="0%" x2="86%" y2="100%">
+          <Stop offset="0" stopColor={Colors.artworkHighlight} />
+          <Stop offset="1" stopColor={Colors.ink} />
+        </LinearGradient>
+        <LinearGradient id="glassPane" x1="0%" y1="0%" x2="94%" y2="100%">
+          <Stop offset="0" stopColor={Colors.signalLight} stopOpacity={0.8} />
+          <Stop offset="1" stopColor={Colors.artworkHighlight} />
+        </LinearGradient>
+      </Defs>
+      <Rect width={100} height={100} fill="url(#labelSurface)" />
+      <Circle cx={50} cy={50} r={41} fill="none" stroke={Colors.borderStrong} strokeWidth={0.6} />
+      <Circle cx={50} cy={50} r={38} fill="none" stroke={Colors.signalGlow} strokeWidth={0.4} />
+      {PANE_ANGLES.map((angle) => (
+        <Path
+          key={angle}
+          d={PANE}
+          transform={`rotate(${angle} 50 50)`}
+          fill="url(#glassPane)"
+          stroke={Colors.signalLight}
+          strokeOpacity={0.46}
+          strokeWidth={0.6}
+        />
+      ))}
+      <Path d="M50 44 Q51 49 56 50 Q51 51 50 56 Q49 51 44 50 Q49 49 50 44Z" fill={Colors.textSoft} />
+    </Svg>
+  );
 }
 
 export function StationCover({ artworkUri, presenterArtworkUri, size }: StationCoverProps) {
@@ -23,13 +57,7 @@ export function StationCover({ artworkUri, presenterArtworkUri, size }: StationC
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <LinearGradient
-        colors={[Colors.artworkHighlight, Colors.inkSoft, Colors.ink]}
-        start={{ x: 0.14, y: 0 }}
-        end={{ x: 0.86, y: 1 }}
-        style={StyleSheet.absoluteFill}
-      />
-      <Image source={stationMark} style={styles.stationMark} contentFit="contain" />
+      <StainedGlassLabel />
       {source && (
         <Image
           source={{ uri: source }}
@@ -47,15 +75,9 @@ export function StationCover({ artworkUri, presenterArtworkUri, size }: StationC
 
 const styles = StyleSheet.create({
   cover: {
-    alignItems: 'center',
-    justifyContent: 'center',
     backgroundColor: Colors.inkSoft,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: Colors.borderStrong,
     overflow: 'hidden',
-  },
-  stationMark: {
-    width: '52%',
-    height: '52%',
   },
 });

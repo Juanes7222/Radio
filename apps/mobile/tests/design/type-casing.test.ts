@@ -63,7 +63,7 @@ describe('sentence-case labels', () => {
   });
 
   it('keeps station status in sentence case and the feedback mark uppercase', () => {
-    expect(read('components/LiveBadge.tsx')).toMatch(/>Al aire</);
+    expect(read('components/LiveBadge.tsx')).toMatch(/>En vivo</);
     expect(read('app/feedback.tsx')).toMatch(/textTransform: 'uppercase'/);
   });
 });

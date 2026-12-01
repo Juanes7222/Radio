@@ -7,16 +7,16 @@ const appRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (file: string) => readFileSync(join(appRoot, file), 'utf8');
 
 describe('station cover', () => {
-  it('uses presenter artwork for live preaching and track artwork for other material', () => {
-    expect(read('app/(tabs)/index.tsx')).toMatch(/isPreaching && data\?\.live\?\.is_live \? data.live.art : null/);
+  it('prefers presenter artwork for confirmed live audio and falls back to track artwork', () => {
+    expect(read('app/(tabs)/index.tsx')).toMatch(/isLiveBroadcast \? data.live.art : null/);
     const source = read('components/player/StationCover.tsx');
     expect(source).toMatch(/\[presenterArtworkUri, artworkUri\].find/);
     expect(source).toMatch(/source=\{\{ uri: source \}\}/);
   });
 
-  it('keeps the station image visible on missing or failed artwork', () => {
+  it('keeps the stained glass label visible on missing or failed artwork', () => {
     const source = read('components/player/StationCover.tsx');
-    expect(source).toMatch(/<Image source=\{stationMark\}/);
+    expect(source).toMatch(/<StainedGlassLabel \/>[\s\S]*\{source && \(/);
     expect(source).toMatch(/!failedArtwork.includes\(uri\)/);
     expect(source).toMatch(/onError=\{\(\) => setFailedArtwork/);
   });
@@ -26,6 +26,7 @@ describe('station cover', () => {
     expect(source).toMatch(/width: size, height: size/);
     expect(source).toMatch(/borderRadius: size \/ 2/);
     expect(source).toMatch(/transition=\{reduceMotion \? 0 : \d+\}/);
-    expect(source).not.toMatch(/withRepeat|rotate|strokeDasharray/);
+    expect(source).not.toMatch(/useAnimatedStyle|withRepeat|strokeDasharray/);
+    expect(read('components/player/DialVivo.tsx')).toMatch(/<\/Animated.View>\s*<View[^>]*>\s*<StationCover/);
   });
 });

@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Colors, Spacing, Typography } from '@/constants/theme';
+import { Colors, Fonts, Spacing, Typography } from '@/constants/theme';
 
 interface NowPlayingInfoProps {
   title: string;
@@ -39,11 +39,12 @@ const styles = StyleSheet.create({
   },
   songTitle: {
     ...Typography.songTitle,
+    fontFamily: Fonts.displaySemi,
     color: Colors.text,
     textAlign: 'center',
     maxWidth: '100%',
   },
-  largeTitle: { fontSize: 26, lineHeight: 32 },
+  largeTitle: { fontSize: 30, lineHeight: 37 },
   artistName: {
     ...Typography.artistName,
     color: Colors.textMuted,

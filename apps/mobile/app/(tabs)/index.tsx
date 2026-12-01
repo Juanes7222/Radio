@@ -70,18 +70,20 @@ export default function PlayerScreen() {
   const sectionPadding = compact ? Spacing.sm : Spacing.md;
   const reservedHeight = (headerHeight || 60) + (trackDetailsHeight || 96 * fontScale)
     + (controlsHeight || 84) + Spacing.sm + Spacing.md + sectionPadding + 2 * sectionGap;
-  const vinylSize = Math.max(0, Math.min(
+  const vinylSize = Math.min(
     usableWidth * 0.75,
     288,
-    availableHeight - reservedHeight,
-  ));
+    Math.max(112, availableHeight - reservedHeight),
+  );
 
   const {
     data, isLoading, error, refresh, song, title, artist, isPreaching, artworkUri,
     availableQualities, quality, setQuality, streamUrl, audio, liveUrl, sleepTimer, exactAlarmGranted,
   } = useStationPlayer();
   const { isPlaying, isBuffering, error: audioError, reconnectAttempt, toggle, play } = audio;
-  const presenterArtworkUri = isPreaching && data?.live?.is_live ? data.live.art : null;
+  const isLiveBroadcast = !error && data?.live?.is_live === true;
+  const presenterArtworkUri = isLiveBroadcast ? data.live.art : null;
+  const displayArtist = artist || (isLiveBroadcast ? data.live.streamer_name : null) || '';
 
   useEffect(() => {
     incrementPlayerRenders();
@@ -152,14 +154,11 @@ export default function PlayerScreen() {
   // Recordatorios deshabilitados - hook conservado en hooks/useNotificationReminder.ts
   // const { showReminder, dismissReminder, dismissReminderForever } = useNotificationReminder();
   const handleShare = useCallback(async () => {
-    // The stream URL is not useful for sharing: the Play Store link promotes
-    // the app itself and points Android users to a real install.
-    const appLink = PLAY_STORE_SHARE_URL;
-    const message = title
-      ? `Estoy escuchando "${title}" de ${artist} en vivo en La Voz de la Verdad.\n\nDescarga la app gratis y escúchala donde quieras:\n${appLink}`
-      : `Estoy escuchando La Voz de la Verdad en vivo.\n\nDescarga la app gratis y escúchala donde quieras:\n${appLink}`;
+    const media = displayArtist ? `"${title}" de ${displayArtist}` : `"${title}"`;
+    const listening = liveUrl || !song ? 'La Voz de la Verdad' : `${media} en La Voz de la Verdad`;
+    const message = `Estoy escuchando ${listening}.\n\nDescarga la app gratis y escúchala donde quieras:\n${PLAY_STORE_SHARE_URL}`;
     await Share.share({ message });
-  }, [title, artist]);
+  }, [displayArtist, liveUrl, song, title]);
 
   const handleQualitySelect = useCallback(
     (next: StreamQuality) => {
@@ -196,13 +195,13 @@ export default function PlayerScreen() {
   }, [notifyEnabled, enableNotify, disableNotify]);
 
   const hasPlaybackAlert = Boolean(audioError) || reconnectAttempt > 0;
-  const stationIsOnAir = Boolean(liveUrl || isPlaying || (data && !error && streamUrl));
+  const isSignalActive = isPlaying && !isBuffering && !hasPlaybackAlert;
   const playbackLabel = isBuffering ? 'Conectando…' : !streamUrl ? 'Emisión no disponible' : null;
 
   if (isLoading || (error && !data)) {
     return (
       <View style={[styles.container, horizontalInsets, { paddingTop: insets.top }]}>
-        <LinearGradient colors={[Colors.ink, Colors.inkSoft, Colors.ink]} style={StyleSheet.absoluteFill} />
+        <LinearGradient colors={[Colors.ink, Colors.backgroundAlt, Colors.ink]} style={StyleSheet.absoluteFill} />
         <ScrollView contentContainerStyle={styles.center}>
           {isLoading ? (
             <>
@@ -240,8 +239,8 @@ export default function PlayerScreen() {
   return (
     <View style={[styles.container, horizontalInsets, { paddingTop: insets.top }]}>
       <LinearGradient
-        colors={[Colors.ink, Colors.inkSoft, Colors.ink]}
-        locations={[0, 0.5, 1]}
+        colors={[Colors.ink, Colors.backgroundAlt, Colors.ink]}
+        locations={[0.08, 0.45, 1]}
         style={StyleSheet.absoluteFill}
       />
 
@@ -265,18 +264,23 @@ export default function PlayerScreen() {
               artworkUri={artworkUri}
               presenterArtworkUri={presenterArtworkUri}
               size={vinylSize}
-              isSpinning={isPlaying && !isBuffering && !hasPlaybackAlert && !isPreaching}
-              track={stationIsOnAir && !error && !isPreaching ? data?.now_playing : undefined}
+              isLive={isLiveBroadcast}
+              isSignalActive={isSignalActive}
+              track={!error ? data?.now_playing : undefined}
             />
           ) : null}
 
-          <View
-            style={styles.trackDetails}
-            onLayout={(event) => setTrackDetailsHeight(Math.ceil(event.nativeEvent.layout.height))}
-          >
-            {stationIsOnAir && <LiveBadge isPreaching={isPreaching} />}
-            <NowPlayingInfo title={title} artist={artist} isPreaching={isPreaching} compact={compact} />
-          </View>
+          {!liveUrl && (
+            <View
+              style={styles.trackDetails}
+              onLayout={(event) => setTrackDetailsHeight(Math.ceil(event.nativeEvent.layout.height))}
+            >
+              {(isLiveBroadcast || isPreaching) && (
+                <LiveBadge isLive={isLiveBroadcast} isPreaching={isPreaching} />
+              )}
+              <NowPlayingInfo title={title} artist={displayArtist} isPreaching={isPreaching} compact={compact} />
+            </View>
+          )}
 
           <View
             style={styles.controlsSection}
@@ -382,7 +386,6 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.background,
     gap: Spacing.md,
     padding: Spacing.md,
   },
