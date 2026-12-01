@@ -42,4 +42,11 @@ describe('touch targets', () => {
       );
     }
   });
+
+  it('keeps the feedback contact disclosure at least 48dp tall', () => {
+    const feedback = sources.get('app/feedback.tsx');
+    const height = feedback?.match(/contactToggle:\s*\{\s*minHeight:\s*(\d+)/)?.[1];
+
+    expect(Number(height)).toBeGreaterThanOrEqual(48);
+  });
 });

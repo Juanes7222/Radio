@@ -240,14 +240,15 @@ MiniPlayer).
   filters + search + status `Select` + delete). It polls every 60 s instead of
   using SSE: unlike prayer there is no stream service or one-shot ticket, and
   the inbox volume does not justify them.
-- Mobile mirrors it at `apps/mobile/app/feedback.tsx`, reached from a card in
-  the **Redes** tab rather than a sixth tab. Same principles, native tokens:
-  glass sheet (`Colors.surface` + `surfaceBorder`), mono letterhead, hairline
-  rows with `borderGlass`/`danger` signals, motive as native pills (idle
-  `Colors.border`, selected `Colors.signal` + `signalMuted`, 40dp pill plus
-  hitSlop 4 = 48dp target), boxed soft inputs with dark keyboard and
-  `Colors.signal` selection, consent spring with the success-green check, and
-  indigo primary submit. Haptics kept; the stamp is rebuilt from plain views.
+- The mobile form at `apps/mobile/app/feedback.tsx` opens from **Estación**.
+  It uses the station's dark palette and Fraunces heading with a conversation
+  mark. Motives and the message stay on one screen so listeners can start
+  writing immediately, with a prompt that follows the selected motive. Contact
+  details are optional and are sent only when their section is open. The local
+  draft survives leaving the screen and retrying an error, and consent is
+  requested again upon return. The form asks for consent even when no contact
+  details are included, since the message itself may contain personal data.
+  A confirmed send clears the draft and opens a persistent receipt.
 - `apps/web/PRODUCT.md` records the product truth and
   `apps/web/.impeccable/surfaces/` the surface direction contract (now v3).
 
