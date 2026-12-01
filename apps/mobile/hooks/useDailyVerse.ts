@@ -45,7 +45,7 @@ export function useDailyVerse(): DailyVerse | null {
     const passage = PASSAGES[getBogotaDayOfWeek(new Date())];
 
     fetch(
-      `${BACKEND_URL}/api/bible/chapter?translation=RVR1960&book=${encodeURIComponent(passage.book)}&chapter=${passage.chapter}`,
+      `${BACKEND_URL}/api/bible/chapter?book=${encodeURIComponent(passage.book)}&chapter=${passage.chapter}`,
     )
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { verses?: BibleVerse[] } | null) => {

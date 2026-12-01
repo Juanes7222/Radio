@@ -1,17 +1,10 @@
 import fs from 'fs';
 import path from 'path';
 import { PrismaClient } from '@prisma/client';
-import { PUBLISHED_TRANSLATION, parseBibleXml } from '../src/modules/bible/bibleTranslations';
+import { PUBLISHED_TRANSLATION, STATION_TRANSLATION, parseBibleXml } from '../src/modules/bible/bibleTranslations';
 import { countVerses, isAlreadySeeded } from '../src/modules/bible/seedPlan';
 
 const BIBLE_XML_DIR = path.resolve(__dirname, '../../packages/assets/bible/Holy-Bible-XML-Format');
-
-/** The translation the station already had; the published one is opt-in. */
-const DEFAULT_TRANSLATION = {
-  abbreviation: 'RVR1960',
-  name: 'Reina Valera 1960',
-  file: 'SpanishRVR1960Bible.xml'
-} as const;
 
 interface SeedTarget {
   readonly file: string;
@@ -28,7 +21,7 @@ function usage(): string {
     '  --help        print this usage and exit',
     '  file.xml      another XML file of the submodule',
     '',
-    `Without --published it seeds ${DEFAULT_TRANSLATION.file} as ${DEFAULT_TRANSLATION.abbreviation} (${DEFAULT_TRANSLATION.name}).`
+    `Without --published it seeds ${STATION_TRANSLATION.file} as ${STATION_TRANSLATION.abbreviation} (${STATION_TRANSLATION.name}).`
   ].join('\n');
 }
 
@@ -39,7 +32,7 @@ function usage(): string {
  * translation itself is the published one only when it is asked for.
  */
 function resolveTarget(argv: string[]): SeedTarget {
-  const source = argv.includes('--published') ? PUBLISHED_TRANSLATION : DEFAULT_TRANSLATION;
+  const source = argv.includes('--published') ? PUBLISHED_TRANSLATION : STATION_TRANSLATION;
   const file = argv.find((arg) => !arg.startsWith('--'));
   return {
     file: file ?? source.file,

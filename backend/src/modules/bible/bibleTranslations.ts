@@ -12,12 +12,25 @@ export interface BibleTranslationSource {
   readonly file: string;
 }
 
+/** Reina-Valera 1960, the translation the station broadcasts and clients read by default. */
+export const STATION_TRANSLATION: BibleTranslationSource = {
+  abbreviation: "RVR1960",
+  name: "Reina Valera 1960",
+  file: "SpanishRVR1960Bible.xml",
+};
+
 /** Reina-Valera Gómez 2004, the translation the published pages are built from. */
 export const PUBLISHED_TRANSLATION: BibleTranslationSource = {
   abbreviation: "RVG2004",
   name: "Reina-Valera Gómez 2004",
   file: "SpanishRVGBible.xml",
 };
+
+/** Known translations, in the order clients should prefer them. */
+export const BIBLE_TRANSLATIONS: readonly BibleTranslationSource[] = [
+  STATION_TRANSLATION,
+  PUBLISHED_TRANSLATION,
+];
 
 export interface ParsedVerse {
   readonly number: number;

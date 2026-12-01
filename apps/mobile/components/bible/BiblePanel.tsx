@@ -205,7 +205,9 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
             </PressScale>
 
             <View style={styles.translationBadge}>
-              <Text style={styles.translationText}>{currentTranslation}</Text>
+              <Text style={styles.translationText}>
+                {chapterData?.translation?.abbreviation ?? currentTranslation}
+              </Text>
             </View>
 
             <PressScale

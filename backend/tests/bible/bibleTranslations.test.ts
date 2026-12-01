@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   BIBLE_BOOK_NAMES,
+  BIBLE_TRANSLATIONS,
   PUBLISHED_TRANSLATION,
+  STATION_TRANSLATION,
   parseBibleXml,
 } from "../../src/modules/bible/bibleTranslations";
 
@@ -60,6 +62,13 @@ describe("parseBibleXml", () => {
   it("points at a file that exists in the submodule", () => {
     expect(PUBLISHED_TRANSLATION.abbreviation).toBe("RVG2004");
     expect(PUBLISHED_TRANSLATION.file).toBe("SpanishRVGBible.xml");
+  });
+
+  it("puts the station translation first so clients do not pick by abbreviation", () => {
+    expect(STATION_TRANSLATION.abbreviation).toBe("RVR1960");
+    expect(STATION_TRANSLATION.file).toBe("SpanishRVR1960Bible.xml");
+    expect(BIBLE_TRANSLATIONS[0]).toBe(STATION_TRANSLATION);
+    expect(BIBLE_TRANSLATIONS).toContain(PUBLISHED_TRANSLATION);
   });
 
   it("names the 66 books with Genesis at index 1", () => {

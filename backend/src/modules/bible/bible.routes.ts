@@ -5,6 +5,7 @@ import { getTodayReading } from "../rotation/rotation.service";
 import { asyncHandler } from "../../shared/errors/async-handler";
 import { logger } from "../../shared/logger/logger";
 import { isValidBookOrder } from "./bookCatalog";
+import { STATION_TRANSLATION } from "./bibleTranslations";
 import { parseQueryReference } from "./reference-parser";
 
 const router = Router();
@@ -212,7 +213,13 @@ router.get(
     const translations = await prisma.bibleTranslation.findMany({
       orderBy: { abbreviation: "asc" },
     });
-    res.json(translations);
+    const marked = translations.map((translation) => ({
+      ...translation,
+      isDefault: translation.abbreviation === STATION_TRANSLATION.abbreviation,
+    }));
+    // The station translation leads even when its abbreviation sorts last.
+    marked.sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+    res.json(marked);
   }),
 );
 
@@ -223,7 +230,7 @@ router.get(
     if (req.query.translation !== undefined && asString(req.query.translation) === null) {
       return res.status(400).json({ error: "Invalid translation parameter" });
     }
-    const translationAbbr = asString(req.query.translation) ?? "RVR1960";
+    const translationAbbr = asString(req.query.translation) ?? STATION_TRANSLATION.abbreviation;
 
     const books = await prisma.bibleBook.findMany({
       where: { translation: { abbreviation: translationAbbr } },
@@ -241,7 +248,7 @@ router.get(
     if (req.query.translation !== undefined && asString(req.query.translation) === null) {
       return res.status(400).json({ error: "Invalid translation parameter" });
     }
-    const translationAbbr = asString(req.query.translation) ?? "RVR1960";
+    const translationAbbr = asString(req.query.translation) ?? STATION_TRANSLATION.abbreviation;
 
     const selector = parseBookSelector(req.query.order, req.query.book);
     if (!selector) {
@@ -265,7 +272,7 @@ router.get(
     if (req.query.translation !== undefined && asString(req.query.translation) === null) {
       return res.status(400).json({ error: "Invalid translation parameter" });
     }
-    const translationAbbr = asString(req.query.translation) ?? "RVR1960";
+    const translationAbbr = asString(req.query.translation) ?? STATION_TRANSLATION.abbreviation;
 
     const selector = parseBookSelector(req.query.order, req.query.book);
     const chapterRaw = asString(req.query.chapter);
@@ -299,7 +306,7 @@ router.get(
     if (req.query.translation !== undefined && asString(req.query.translation) === null) {
       return res.status(400).json({ error: "Invalid translation parameter" });
     }
-    const translationAbbr = asString(req.query.translation) ?? "RVR1960";
+    const translationAbbr = asString(req.query.translation) ?? STATION_TRANSLATION.abbreviation;
 
     const q = asString(req.query.q);
     if (!q) {
