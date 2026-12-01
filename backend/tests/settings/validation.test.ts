@@ -63,6 +63,17 @@ describe("parseSettingInput", () => {
     }
   });
 
+  it("switches the Bible translation only to one the station knows", () => {
+    expect(parseSettingInput("bible.defaultTranslation", "rvg2004")).toEqual({
+      ok: true,
+      value: "RVG2004",
+    });
+
+    const unknown = parseSettingInput("bible.defaultTranslation", "RV1960");
+    expect(unknown.ok).toBe(false);
+    if (!unknown.ok) expect(unknown.error).toContain("bible.defaultTranslation");
+  });
+
   it("rejects a boolean for a numeric setting instead of coercing it", () => {
     const result = parseSettingInput("health.diskMinFreePercent", true);
 

@@ -2,13 +2,16 @@ import { Router, type Request, type Response } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../infrastructure/database/prisma";
 import { getTodayReading } from "../rotation/rotation.service";
+import { getTextSetting } from "../settings/settings.cache";
 import { asyncHandler } from "../../shared/errors/async-handler";
 import { logger } from "../../shared/logger/logger";
 import { isValidBookOrder } from "./bookCatalog";
-import { STATION_TRANSLATION } from "./bibleTranslations";
 import { parseQueryReference } from "./reference-parser";
 
 const router = Router();
+
+/** The station translation is operator configuration, not a build-time constant. */
+const stationTranslationAbbreviation = (): string => getTextSetting("bible.defaultTranslation");
 
 // Bible content is static between imports, so it can be cached aggressively
 // by CDNs and browsers (the client also mirrors it with a local TTL).
@@ -209,15 +212,17 @@ router.get(
 router.get(
   "/translations",
   asyncHandler(async (_req: Request, res: Response) => {
-    setStaticCache(res);
+    // This list carries the operator's chosen translation, so it cannot sit
+    // behind the day-long cache reserved for the immutable chapter text.
+    setShortCache(res);
     const translations = await prisma.bibleTranslation.findMany({
       orderBy: { abbreviation: "asc" },
     });
     const marked = translations.map((translation) => ({
       ...translation,
-      isDefault: translation.abbreviation === STATION_TRANSLATION.abbreviation,
+      isDefault: translation.abbreviation === stationTranslationAbbreviation(),
     }));
-    // The station translation leads even when its abbreviation sorts last.
+    // The configured default leads even when its abbreviation sorts last.
     marked.sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
     res.json(marked);
   }),
@@ -230,7 +235,7 @@ router.get(
     if (req.query.translation !== undefined && asString(req.query.translation) === null) {
       return res.status(400).json({ error: "Invalid translation parameter" });
     }
-    const translationAbbr = asString(req.query.translation) ?? STATION_TRANSLATION.abbreviation;
+    const translationAbbr = asString(req.query.translation) ?? stationTranslationAbbreviation();
 
     const books = await prisma.bibleBook.findMany({
       where: { translation: { abbreviation: translationAbbr } },
@@ -248,7 +253,7 @@ router.get(
     if (req.query.translation !== undefined && asString(req.query.translation) === null) {
       return res.status(400).json({ error: "Invalid translation parameter" });
     }
-    const translationAbbr = asString(req.query.translation) ?? STATION_TRANSLATION.abbreviation;
+    const translationAbbr = asString(req.query.translation) ?? stationTranslationAbbreviation();
 
     const selector = parseBookSelector(req.query.order, req.query.book);
     if (!selector) {
@@ -272,7 +277,7 @@ router.get(
     if (req.query.translation !== undefined && asString(req.query.translation) === null) {
       return res.status(400).json({ error: "Invalid translation parameter" });
     }
-    const translationAbbr = asString(req.query.translation) ?? STATION_TRANSLATION.abbreviation;
+    const translationAbbr = asString(req.query.translation) ?? stationTranslationAbbreviation();
 
     const selector = parseBookSelector(req.query.order, req.query.book);
     const chapterRaw = asString(req.query.chapter);
@@ -306,7 +311,7 @@ router.get(
     if (req.query.translation !== undefined && asString(req.query.translation) === null) {
       return res.status(400).json({ error: "Invalid translation parameter" });
     }
-    const translationAbbr = asString(req.query.translation) ?? STATION_TRANSLATION.abbreviation;
+    const translationAbbr = asString(req.query.translation) ?? stationTranslationAbbreviation();
 
     const q = asString(req.query.q);
     if (!q) {

@@ -1,4 +1,5 @@
 import { boolEnvOr, envOr, floatEnvOr, intEnvOr, keyValueEnvOr } from "../../config/env";
+import { BIBLE_TRANSLATIONS } from "../bible/bibleTranslations";
 import { formatVoiceMap, parseVoiceMap } from "../locutor/tts/voiceMap";
 import type { SettingDefinition, SettingSectionId, SettingValue } from "./settings.types";
 
@@ -369,6 +370,17 @@ export const SETTINGS_CATALOG = {
     format: String,
     requiresRestart: true,
   },
+  "bible.defaultTranslation": {
+    key: "bible.defaultTranslation",
+    section: "bible",
+    label: "Traducción de la Biblia",
+    description:
+      "Versión que leen la app y la web y que se usa cuando una petición no especifica otra. Escribe la abreviatura de una traducción sembrada: RVR1960 o RVG2004.",
+    type: "text",
+    defaultValue: BIBLE_TRANSLATIONS[0].abbreviation,
+    parse: parseTranslation,
+    format: String,
+  },
   "voice.provider": {
     key: "voice.provider",
     section: "voice",
@@ -498,6 +510,11 @@ export const SETTING_SECTIONS: ReadonlyArray<{
     description: "Datos que cambian cómo se leen las horas del sistema.",
   },
   {
+    id: "bible",
+    label: "Biblia",
+    description: "La traducción que se muestra a los oyentes y se usa por defecto.",
+  },
+  {
     id: "health",
     label: "Salud",
     description: "Cuándo el vigilante considera que algo anda mal y a quién avisa.",
@@ -533,6 +550,13 @@ function parseBoolean(raw: string): boolean {
   if (normalized === "true" || normalized === "1") return true;
   if (normalized === "false" || normalized === "0") return false;
   throw new Error(`Not a boolean: "${raw}"`);
+}
+
+/** Only a translation the station actually knows can become the default. */
+function parseTranslation(raw: string): string {
+  const value = raw.trim().toUpperCase();
+  if (BIBLE_TRANSLATIONS.some((item) => item.abbreviation === value)) return value;
+  throw new Error(`Traducción desconocida: "${raw}"`);
 }
 
 /** El panel solo puede guardar uno de los tres modos que el servicio entiende. */

@@ -12,25 +12,21 @@ export interface BibleTranslationSource {
   readonly file: string;
 }
 
-/** Reina-Valera 1960, the translation the station broadcasts and clients read by default. */
-export const STATION_TRANSLATION: BibleTranslationSource = {
-  abbreviation: "RVR1960",
-  name: "Reina Valera 1960",
-  file: "SpanishRVR1960Bible.xml",
-};
+/**
+ * Known translations. The first entry is the catalog default; the operator can
+ * change which one the station uses from the settings panel. Adding a version
+ * means adding one row here and seeding its XML file.
+ */
+export const BIBLE_TRANSLATIONS = [
+  { abbreviation: "RVR1960", name: "Reina Valera 1960", file: "SpanishRVR1960Bible.xml" },
+  { abbreviation: "RVG2004", name: "Reina-Valera Gómez 2004", file: "SpanishRVGBible.xml" },
+] as const satisfies readonly BibleTranslationSource[];
+
+/** The default translation when the settings table has no row for it. */
+export const STATION_TRANSLATION: BibleTranslationSource = BIBLE_TRANSLATIONS[0];
 
 /** Reina-Valera Gómez 2004, the translation the published pages are built from. */
-export const PUBLISHED_TRANSLATION: BibleTranslationSource = {
-  abbreviation: "RVG2004",
-  name: "Reina-Valera Gómez 2004",
-  file: "SpanishRVGBible.xml",
-};
-
-/** Known translations, in the order clients should prefer them. */
-export const BIBLE_TRANSLATIONS: readonly BibleTranslationSource[] = [
-  STATION_TRANSLATION,
-  PUBLISHED_TRANSLATION,
-];
+export const PUBLISHED_TRANSLATION: BibleTranslationSource = BIBLE_TRANSLATIONS[1];
 
 export interface ParsedVerse {
   readonly number: number;
