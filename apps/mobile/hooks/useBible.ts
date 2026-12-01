@@ -10,16 +10,18 @@ const READING_KEY = 'bible-reading-position';
 // Bible content is static between imports, so caching it locally avoids
 // re-downloading entire books on every visit.
 const BIBLE_CACHE_TTL_MS = 1000 * 60 * 60 * 24 * 7;
+// The translation list carries an operator setting, so it must go stale quickly.
+const TRANSLATIONS_CACHE_TTL_MS = 1000 * 60 * 5;
 const CACHE_PREFIX = 'bible-cache-v2';
 
-async function getCachedData<T>(key: string): Promise<T | null> {
+async function getCachedData<T>(key: string, ttlMs = BIBLE_CACHE_TTL_MS): Promise<T | null> {
   try {
     const raw = await AsyncStorage.getItem(`${CACHE_PREFIX}:${key}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { timestamp: number; data: T };
     if (
       typeof parsed.timestamp !== 'number' ||
-      Date.now() - parsed.timestamp > BIBLE_CACHE_TTL_MS
+      Date.now() - parsed.timestamp > ttlMs
     ) {
       return null;
     }
@@ -162,7 +164,7 @@ export function useBible() {
         setCurrentTranslation(active.abbreviation);
       };
 
-      const cached = await getCachedData<BibleTranslation[]>('translations');
+      const cached = await getCachedData<BibleTranslation[]>('translations', TRANSLATIONS_CACHE_TTL_MS);
       if (cached) {
         useServerList(cached);
         return;

@@ -24,6 +24,7 @@ import { FacebookLiveProvider } from '@/hooks/useFacebookLive';
 import { StationPlayerProvider } from '@/hooks/useStationPlayer';
 import { ProgramSubscriptionsProvider } from '@/hooks/useProgramSubscriptions';
 import { PrayerAnswersProvider } from '@/hooks/usePrayerAnswers';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { useNotificationNavigation } from '@/hooks/useNotificationNavigation';
 import { ensureNotificationChannels, registerDevice, updateFCMToken } from '@/lib/device';
 import { NoticeOverlay } from '@/components/NoticeOverlay';
@@ -65,6 +66,8 @@ if (!globalThis.__trackPlayerRegistered) {
 }
 
 export default function RootLayout() {
+  const reduceMotion = useReducedMotion();
+  const prayerTransition = { animation: reduceMotion ? 'none' : 'fade', animationDuration: 200 } as const;
   const [fontsLoaded, fontError] = useFonts({
     ...Ionicons.font,
     Fraunces_600SemiBold,
@@ -173,6 +176,9 @@ export default function RootLayout() {
                         }}
                       >
                         <Stack.Screen name="(tabs)" />
+                        <Stack.Screen name="prayer/compose" options={prayerTransition} />
+                        <Stack.Screen name="prayer-history" options={prayerTransition} />
+                        <Stack.Screen name="prayer/[id]" options={prayerTransition} />
                       </Stack>
                       <NoticeOverlay />
                     </>

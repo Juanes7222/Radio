@@ -1,331 +1,202 @@
-import { memo, useState, useCallback, useMemo } from 'react';
-import {
-  View,
-  Text,
-  FlatList,
-  StyleSheet,
-  TouchableOpacity,
-} from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { memo, useCallback, useRef, useState } from 'react';
+import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, { Easing, FadeIn } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
+import type { MyPrayerRequestsResponse } from '@radio/types';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PrayerAction, PrayerNotice, PrayerScaffold, prayerLayout } from '@/components/prayer/PrayerScaffold';
+import { PrayerLight } from '@/components/prayer/PrayerLight';
+import { StationAction } from '@/components/station/StationAction';
 import { BACKEND_URL } from '@/constants/api';
-import { getDeviceId } from '@/lib/device';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
-import { ShimmerBox } from '@/components/ui/Shimmer';
-import { Durations, Easings } from '@/constants/motion';
-import { PrayerNode, type PrayerNodeTone } from '@/components/prayer/PrayerNode';
-import {
-  getPrayerStatusConfig,
-  getTimeAgo,
-  hasUnreadAnswer,
-  unreadAnswerSummary,
-  type PrayerItem,
-} from '@/lib/prayer';
+import { getDeviceId } from '@/lib/device';
+import { tick } from '@/lib/haptics';
+import { getPrayerStatusConfig, hasUnreadAnswer, unreadAnswerSummary, type PrayerItem } from '@/lib/prayer';
+import { formatPrayerMoment } from '@/lib/time';
 
 interface PrayerRowProps {
   item: PrayerItem;
-  /** Takes the id rather than a per-item closure so memo() actually holds. */
   onOpen: (id: string) => void;
-  isLast: boolean;
 }
 
-/**
- * One petition, as a line of the thread: the node carries the state and the
- * text carries the words. The petition is the protagonist, so the message
- * comes first and the metadata is the quiet line under it.
- */
-const PrayerRow = memo(function PrayerRow({ item, onOpen, isLast }: PrayerRowProps) {
-  const config = getPrayerStatusConfig(item.estado);
-  const unread = hasUnreadAnswer(item);
-
-  const tone: PrayerNodeTone = unread
-    ? 'unread'
-    : item.respuesta
-      ? 'answered'
-      : item.estado === 'CERRADA'
-        ? 'muted'
-        : 'waiting';
+const PrayerRow = memo(function PrayerRow({ item, onOpen }: PrayerRowProps) {
+  const status = getPrayerStatusConfig(item);
+  const date = formatPrayerMoment(item.createdAt);
+  const compactRequest = item.request.replace(/\s+/g, ' ').trim();
+  const preview = compactRequest.length > 160 ? `${compactRequest.slice(0, 160).trimEnd()}…` : compactRequest;
 
   return (
-    <TouchableOpacity
+    <StationAction
+      style={styles.row}
       onPress={() => onOpen(item.id)}
-      activeOpacity={0.7}
-      style={[styles.row, !isLast && styles.rowDivider]}
       accessibilityRole="button"
-      accessibilityLabel={`Petición de ${item.name}, ${config.label}${unread ? ', respuesta nueva sin leer' : ''}`}
+      accessibilityLabel={[date, preview, status.label].filter(Boolean).join('. ')}
+      accessibilityHint="Abre el detalle de la petición"
     >
-      <View style={styles.rowNode}>
-        <PrayerNode tone={tone} />
+      <View style={styles.rowCopy}>
+        {date !== '' && <Text style={styles.date}>{date}</Text>}
+        <Text style={styles.preview} numberOfLines={3}>{preview}</Text>
+        <View style={styles.status}>
+          <Ionicons name={status.icon} size={16} color={status.color} aria-hidden />
+          <Text style={[styles.statusLabel, { color: status.color }]}>{status.label}</Text>
+        </View>
       </View>
-
-      <View style={styles.rowBody}>
-        <Text style={styles.rowMessage} numberOfLines={2}>
-          {item.request}
-        </Text>
-
-        <Text style={styles.rowMeta}>
-          {item.name} · {config.label} · {getTimeAgo(item.createdAt)}
-        </Text>
-
-        {unread && <Text style={styles.rowUnreadLabel}>Respuesta nueva</Text>}
-
-        {item.respuesta && (
-          <View style={styles.rowReply}>
-            <Ionicons
-              name="return-down-forward-outline"
-              size={13}
-              color={unread ? Colors.signalLight : Colors.textMuted}
-            />
-            <Text
-              style={[styles.rowReplyText, unread && styles.rowReplyTextUnread]}
-              numberOfLines={2}
-            >
-              {item.respuesta}
-            </Text>
-          </View>
-        )}
-      </View>
-    </TouchableOpacity>
+      <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} aria-hidden />
+    </StationAction>
   );
 });
 
-export default function PrayerHistoryScreen() {
-  const insets = useSafeAreaInsets();
-  const router = useRouter();
-  const [requests, setRequests] = useState<PrayerItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
+type LoadError = 'connection' | 'service';
 
-  const load = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
+export default function PrayerHistoryScreen() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const loadRef = useRef<AbortController | null>(null);
+  const [requests, setRequests] = useState<PrayerItem[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<LoadError | null>(null);
+  const unread = requests?.filter(hasUnreadAnswer).length ?? 0;
+
+  const load = useCallback(async (manual = false) => {
+    if (loadRef.current) return;
+    const controller = new AbortController();
+    loadRef.current = controller;
+    setLoading(true);
+    setRefreshing(manual);
     setError(null);
+
     try {
       const deviceId = await getDeviceId();
-      const res = await fetch(`${BACKEND_URL}/api/prayer/my/${deviceId}`);
-      if (res.ok) {
-        const data = await res.json();
-        setRequests(data.rows ?? []);
-      } else {
-        setError('Error al cargar');
+      const response = await fetch(`${BACKEND_URL}/api/prayer/my/${encodeURIComponent(deviceId)}`, {
+        headers: { 'x-device-id': deviceId },
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        if (!controller.signal.aborted) setError('service');
+        return;
       }
+      const data: MyPrayerRequestsResponse = await response.json();
+      if (controller.signal.aborted) return;
+      if (Array.isArray(data?.rows)) setRequests(data.rows);
+      else setError('service');
     } catch {
-      setError('Error de conexion');
+      if (!controller.signal.aborted) setError('connection');
     } finally {
-      if (!silent) setLoading(false);
+      if (loadRef.current === controller) {
+        loadRef.current = null;
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
 
-  const handleRefresh = useCallback(async () => {
-    setRefreshing(true);
-    await load(true);
-    setRefreshing(false);
-  }, [load]);
+  useFocusEffect(useCallback(() => {
+    void load();
+    return () => {
+      loadRef.current?.abort();
+      loadRef.current = null;
+    };
+  }, [load]));
 
-  const handleOpen = useCallback(
-    (id: string) => {
-      router.push(`/prayer/${id}`);
-    },
-    [router]
-  );
+  const openPrayer = useCallback((id: string) => {
+    tick();
+    router.push({ pathname: '/prayer/[id]', params: { id } });
+  }, [router]);
 
-  const renderItem = useCallback(
-    ({ item, index }: { item: PrayerItem; index: number }) => (
-      <PrayerRow item={item} onOpen={handleOpen} isLast={index === requests.length - 1} />
-    ),
-    [handleOpen, requests.length]
-  );
-
-  const handleKeyExtractor = useCallback((item: PrayerItem) => item.id, []);
-
-  // Derived from the rows on screen rather than from the server count, so the
-  // summary and the rows can never disagree with each other.
-  const unreadAnswers = useMemo(
-    () => requests.filter(hasUnreadAnswer).length,
-    [requests]
-  );
-
-  useFocusEffect(
-    useCallback(() => {
-      load();
-    }, [load])
-  );
+  const retry = () => { void load(true); };
+  const errorMessage = error === 'connection'
+    ? 'Revisa tu conexión y vuelve a intentarlo.'
+    : 'Intenta de nuevo en unos momentos.';
 
   return (
-    <View style={styles.container}>
-      <LinearGradient
-        colors={[Colors.backgroundAlt, Colors.gradientDeep, Colors.backgroundAlt]}
-        locations={[0, 0.5, 1]}
-        style={StyleSheet.absoluteFill}
-      />
-      <View style={[styles.header, { paddingTop: insets.top + Spacing.sm }]}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.backBtn}
-          accessibilityRole="button"
-          accessibilityLabel="Volver"
-        >
-          <Ionicons name="arrow-back" size={22} color={Colors.text} />
-        </TouchableOpacity>
-        <View style={styles.headingBlock}>
-          <Text style={styles.heading}>Mis peticiones</Text>
-          {unreadAnswers > 0 && (
-            <Text
-              style={styles.headingSummary}
-              accessibilityLiveRegion="polite"
-            >
-              {unreadAnswerSummary(unreadAnswers)}
-            </Text>
-          )}
-        </View>
-        <TouchableOpacity
-          onPress={() => load()}
-          style={styles.refreshBtn}
+    <PrayerScaffold
+      title="Oración"
+      onBack={() => router.canGoBack() ? router.back() : router.replace('/prayer')}
+      trailing={
+        <StationAction
+          style={prayerLayout.iconAction}
+          onPress={() => { tick(); retry(); }}
           accessibilityRole="button"
           accessibilityLabel="Actualizar mis peticiones"
+          accessibilityState={{ busy: loading, disabled: loading }}
+          disabled={loading}
         >
-          <Ionicons name="refresh" size={20} color={Colors.textMuted} />
-        </TouchableOpacity>
-      </View>
-
-      {loading ? (
-        <View style={styles.skeletonList}>
-          {[0, 1, 2].map((row) => (
-            <View key={row} style={styles.skeletonRow}>
-              <ShimmerBox style={styles.skeletonNode} borderRadius={6} />
-              <View style={styles.skeletonBody}>
-                <ShimmerBox style={styles.skeletonLine} borderRadius={6} />
-                <ShimmerBox style={styles.skeletonLineShort} borderRadius={4} />
+          <Ionicons name="refresh-outline" size={22} color={Colors.textMuted} aria-hidden />
+        </StationAction>
+      }
+    >
+      <FlatList
+        data={requests}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => <PrayerRow item={item} onOpen={openPrayer} />}
+        contentContainerStyle={[prayerLayout.column, styles.list, { paddingBottom: insets.bottom + Spacing.lg }]}
+        refreshControl={
+          <RefreshControl refreshing={refreshing && requests !== null} onRefresh={retry} tintColor={Colors.signalLight} colors={[Colors.signal]} />
+        }
+        ListHeaderComponent={
+          <View style={styles.heading}>
+            <Text style={prayerLayout.title} accessibilityRole="header">Mis peticiones</Text>
+            <Text style={prayerLayout.body}>Las peticiones que has compartido y las respuestas del equipo.</Text>
+            {unread > 0 && (
+              <Text style={styles.unread} accessibilityLiveRegion="polite">{unreadAnswerSummary(unread)}</Text>
+            )}
+            {error && requests && (
+              <View style={styles.refreshError}>
+                <Text style={prayerLayout.body} accessibilityLiveRegion="polite">No pudimos actualizar tus peticiones. {errorMessage}</Text>
+                <PrayerAction label="Volver a intentar" onPress={retry} />
               </View>
+            )}
+          </View>
+        }
+        ListEmptyComponent={
+          requests === null ? (
+            loading ? (
+              <View accessibilityState={{ busy: true }}>
+                <PrayerNotice title="Cargando tus peticiones…" icon="journal-outline" />
+              </View>
+            ) : (
+              <PrayerNotice
+                title="No pudimos cargar tus peticiones"
+                icon={error === 'connection' ? 'cloud-offline-outline' : 'journal-outline'}
+                message={errorMessage}
+                action={<PrayerAction label="Volver a intentar" onPress={retry} />}
+              />
+            )
+          ) : (
+            <View style={styles.empty}>
+              <PrayerLight width={112} />
+              <Text style={styles.emptyTitle} accessibilityRole="header">Aún no has enviado peticiones</Text>
+              <Text style={prayerLayout.body}>Cuando compartas una petición, podrás volver aquí para consultarla.</Text>
+              <PrayerAction primary icon="create-outline" label="Escribir mi primera petición" onPress={() => router.navigate('/prayer/compose')} />
             </View>
-          ))}
-        </View>
-      ) : error ? (
-        <View style={styles.center}>
-          <Text style={styles.emptyText}>{error}</Text>
-        </View>
-      ) : requests.length === 0 ? (
-        <View style={styles.center}>
-          <Ionicons name="heart-outline" size={48} color={Colors.textAltFaint} />
-          <Text style={styles.emptyText}>Aún no has enviado peticiones</Text>
-          <Text style={styles.emptyHint}>
-            Cuando envíes una, aquí verás su estado y la respuesta del equipo.
-          </Text>
-          <TouchableOpacity
-            onPress={() => router.back()}
-            style={styles.emptyAction}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel="Escribir mi primera petición"
-          >
-            <Ionicons name="heart" size={15} color={Colors.textOnSignal} />
-            <Text style={styles.emptyActionText}>Escribir mi primera petición</Text>
-          </TouchableOpacity>
-        </View>
-      ) : (
-        <Animated.View
-          entering={FadeIn.duration(Durations.normal).easing(Easing.bezier(...Easings.enter))}
-          style={{ flex: 1 }}
-        >
-          <FlatList
-            data={requests}
-            keyExtractor={handleKeyExtractor}
-            renderItem={renderItem}
-            contentContainerStyle={[
-              styles.list,
-              { paddingBottom: insets.bottom + Spacing.lg },
-            ]}
-            showsVerticalScrollIndicator={false}
-            refreshing={refreshing}
-            onRefresh={handleRefresh}
-          />
-        </Animated.View>
-      )}
-    </View>
+          )
+        }
+      />
+    </PrayerScaffold>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.backgroundAlt },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    paddingHorizontal: Spacing.md,
-    paddingBottom: Spacing.md,
-  },
-  backBtn: {
-    width: 48,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: -12,
-  },
-  refreshBtn: {
-    width: 48,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: -12,
-  },
-  headingBlock: { flex: 1, gap: 2 },
-  heading: {
-    ...Typography.screenTitle,
-    color: Colors.text,
-  },
-  headingSummary: { ...Typography.caption, color: Colors.signalLight },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12 },
-  emptyText: { ...Typography.body, color: Colors.textMuted, textAlign: 'center' },
-  emptyHint: {
-    ...Typography.caption,
-    color: Colors.textMuted,
-    lineHeight: 17,
-    textAlign: 'center',
-    maxWidth: 280,
-  },
-  emptyAction: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: Colors.signalFill,
-    borderRadius: Radii.full,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    minHeight: 48,
-    marginTop: 8,
-  },
-  emptyActionText: { ...Typography.captionStrong, color: Colors.textOnSignal },
-  list: { paddingHorizontal: Spacing.md },
-  skeletonList: { paddingHorizontal: Spacing.md, paddingTop: Spacing.sm, gap: Spacing.md },
-  skeletonRow: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-    minHeight: 72,
-    alignItems: 'flex-start',
-  },
-  skeletonNode: { width: 12, height: 12 },
-  skeletonBody: { flex: 1, gap: 6 },
-  skeletonLine: { height: 14, width: '68%' },
-  skeletonLineShort: { height: 10, width: '38%' },
+  list: { paddingTop: Spacing.lg },
+  heading: { gap: Spacing.sm, paddingBottom: Spacing.lg },
+  unread: { ...Typography.bodyStrong, color: Colors.signalLight },
+  refreshError: { gap: Spacing.sm, marginTop: Spacing.sm },
   row: {
+    minHeight: 48,
     flexDirection: 'row',
+    alignItems: 'center',
     gap: Spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.borderStrong,
+    borderRadius: Radii.xs,
     paddingVertical: Spacing.md,
-    minHeight: 72,
   },
-  rowDivider: {
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.borderGlass,
-  },
-  rowNode: { width: 18, alignItems: 'center', paddingTop: 4 },
-  rowBody: { flex: 1, gap: 4 },
-  rowMessage: { ...Typography.body, color: Colors.text },
-  rowMeta: { ...Typography.caption, color: Colors.textMuted },
-  rowUnreadLabel: { ...Typography.label, color: Colors.signal, marginTop: 2 },
-  rowReply: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
-  rowReplyText: { ...Typography.body, color: Colors.textSoft, flex: 1 },
-  rowReplyTextUnread: { ...Typography.bodyStrong, color: Colors.textBright },
+  rowCopy: { flex: 1, gap: Spacing.sm },
+  date: { ...Typography.caption, color: Colors.textMuted },
+  preview: { ...Typography.body, color: Colors.text },
+  status: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
+  statusLabel: { ...Typography.captionStrong, flexShrink: 1 },
+  empty: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: Colors.borderStrong, paddingTop: Spacing.md, gap: Spacing.md },
+  emptyTitle: { ...Typography.screenTitle, color: Colors.text },
 });

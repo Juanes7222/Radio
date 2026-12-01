@@ -13,6 +13,7 @@ describe('bible translation source', () => {
     expect(hook).not.toMatch(/RVR1960|RVG2004/);
     expect(hook).toMatch(/\/translations/);
     expect(hook).toMatch(/isDefault/);
+    expect(hook).toMatch(/TRANSLATIONS_CACHE_TTL_MS/);
   });
 
   it('shows the translation the server actually served for the chapter', () => {

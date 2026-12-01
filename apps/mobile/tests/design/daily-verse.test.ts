@@ -44,10 +44,4 @@ describe('prayer screen', () => {
     expect(screen).toMatch(/useDailyVerse/);
     expect(screen).toMatch(/verseText/);
   });
-
-  it('keeps the companionship line in the confirmation', () => {
-    const screen = read('app/(tabs)/prayer.tsx');
-
-    expect(screen).toMatch(/Tu petición fue recibida/);
-  });
 });

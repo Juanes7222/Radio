@@ -252,38 +252,32 @@ MiniPlayer).
 - `apps/web/PRODUCT.md` records the product truth and
   `apps/web/.impeccable/surfaces/` the surface direction contract (now v3).
 
-## Unread prayer answers (Oct 2026)
+## Oración en la aplicación móvil (noviembre de 2026)
 
-The mobile app tells a listener they have an answer waiting. Two surfaces, both
-driven by the same count, because one of them is the only thing visible all day.
-
-- **The tab bar badge is the load-bearing one.** `hooks/usePrayerAnswers.tsx` is
-  a provider mounted in `app/_layout.tsx` that owns a single
-  `unreadAnswerCount` (poll every 60 s, foreground only, refetch on resume). It
-  lives in a provider rather than in a hook because the tab bar and the prayer
-  screens are separate trees and must not disagree. The number is rendered as a
-  pill inside `tabBarIcon` (`UnreadAnswersBadge` in `app/(tabs)/_layout.tsx`),
-  following the `LiveDot` precedent, not via `tabBarBadge` — that option only
-  accepts a `TextStyle` and cannot be rounded into a pill. It is **signal
-  indigo, not `--tally`**: tally is reserved for on-air state, and the Redes tab
-  already pulses it.
-- `app/prayer/[id].tsx` calls `acknowledgeAnswer()` optimistically right after
-  posting the read receipt, so the badge drops the moment the answer is opened
-  instead of waiting out the poll. A failed receipt self-heals on the next poll.
-- **`app/prayer-history.tsx` derives its own count from the rows it rendered**
-  (`requests.filter(hasUnreadAnswer)`), not from `unreadAnswerCount`, so the
-  header summary and the cards cannot drift apart. The unread card stacks four
-  cues on purpose — left edge bar, lifted card tint, a `Respuesta nueva` label
-  and a breathing dot — because the green `RESPONDIDA` chip alone reads as
-  "done". The dot is a slow opacity breathe gated on `useReducedMotion`, and the
-  answer gets `numberOfLines={2}` only while unread so the label does not eat the
-  only visible line of the response.
-- `hasUnreadAnswer` tests `answerReadAt === null`, never falsy. A missing field
-  means an older backend, and treating that as unread would light every badge
-  after an app-only deploy.
-- The prayer module still does not go through `@radio/types` / `@radio/api`:
-  `apps/mobile/lib/prayer.ts` keeps its own `PrayerItem`. Widen both contracts in
-  the same change when this area is next touched.
+- La portada conserva las pestañas y el minirreproductor. La escritura, la
+  confirmación, el historial y el detalle usan el stack raíz. El proveedor de
+  reproducción envuelve ese stack, así que abrir una pantalla secundaria
+  mantiene la sesión de audio.
+- El formulario conserva el borrador en memoria para recuperarse de errores de
+  envío. Salir con texto pendiente pide confirmación. Tras cerrar el proceso
+  se pierde el borrador. Al abrir el formulario por primera vez, se intenta
+  trasladar el valor heredado de `prayer_draft_v1` a la pantalla y retirarlo
+  de AsyncStorage. El consentimiento empieza desmarcado en cada sesión de
+  escritura. Cuando el campo del nombre queda vacío, se envía «Sin nombre»
+  porque la API exige un valor en ese campo.
+- La lectura del versículo del día conserva el capítulo y la traducción
+  devueltos en la misma consulta. La vista del capítulo y el texto compartido
+  usan esos datos para mantener la referencia y la versión correctas.
+- La pestaña y el acceso a Mis peticiones comparten el contador de
+  `PrayerAnswersProvider`, que consulta cada 60 s en primer plano y al
+  reanudar la app. El historial calcula su resumen a partir de las filas
+  visibles y las conserva durante la actualización. Solo se marca una respuesta
+  como sin leer si hay texto de respuesta y `answerReadAt` vale `null`. Las
+  respuestas antiguas pueden carecer de ese campo.
+- Al abrir una respuesta sin leer, el detalle usa `POST /:id/answer-read` y
+  ajusta el contador después de que la API confirme la lectura. Este recibo
+  corresponde al oyente. El indicador de lectura del equipo utiliza otro
+  endpoint.
 
 ## Admin design system (as of Aug 2026)
 

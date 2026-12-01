@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { BibleVerse } from '@radio/types';
+import type { BibleQueryResponse } from '@radio/types';
 import { BACKEND_URL } from '@/constants/api';
 import { pickVerseText, verseReference } from '@/lib/dailyVerse';
 import { getBogotaDayOfWeek } from '@/lib/time';
@@ -27,9 +27,11 @@ const PASSAGES: Passage[] = [
   { book: 'Josué', chapter: 1, verse: 9 },
 ];
 
-interface DailyVerse {
+export interface DailyVerse {
   reference: string;
   text: string;
+  number: number;
+  passage: BibleQueryResponse;
 }
 
 /**
@@ -48,13 +50,15 @@ export function useDailyVerse(): DailyVerse | null {
       `${BACKEND_URL}/api/bible/chapter?book=${encodeURIComponent(passage.book)}&chapter=${passage.chapter}`,
     )
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { verses?: BibleVerse[] } | null) => {
-        if (!active || !data?.verses) return;
+      .then((data: BibleQueryResponse | null) => {
+        if (!active || !data?.verses || !data.translation?.abbreviation) return;
         const text = pickVerseText(data.verses, passage.verse);
         if (!text) return;
         setVerse({
           reference: verseReference(passage.book, passage.chapter, passage.verse),
           text,
+          number: passage.verse,
+          passage: data,
         });
       })
       .catch(() => {});

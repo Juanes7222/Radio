@@ -6,23 +6,23 @@ import { describe, expect, it } from 'vitest';
 const appRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (file: string) => readFileSync(join(appRoot, file), 'utf8');
 
-describe('prayer verse hero', () => {
-  it('presenta el versículo del día como héroe con tarjeta amplia', () => {
-    const src = read('app/(tabs)/prayer.tsx');
-    expect(src).toMatch(/verseHero/);
-    expect(src).toMatch(/verseHalo/);
-    expect(src).toMatch(/verseTextHero/);
-    expect(src).toMatch(/verseReferenceHero/);
+describe('daily verse presentation', () => {
+  const source = read('app/(tabs)/prayer.tsx');
+
+  it('keeps the writing and history actions above the verse', () => {
+    expect(source).toMatch(/\/prayer\/compose[\s\S]*\/prayer-history[\s\S]*\{verse\.text\}/);
   });
 
-  it('usa la tipografía serif para el versículo', () => {
-    expect(read('app/(tabs)/prayer.tsx')).toMatch(/Typography\.message/);
+  it('uses serif without clamping the verse and distinguishes its reference', () => {
+    expect(source).toMatch(/verseText: \{ \.\.\.Typography\.message/);
+    expect(source).toMatch(/<Text style=\{styles\.verseText\}>\{verse\.text\}<\/Text>/);
+    expect(source).toMatch(/\{verse\.reference\} · \$\{version\}/);
   });
 
-  it('ofrece acciones de compartir y abrir en Biblia', () => {
-    const src = read('app/(tabs)/prayer.tsx');
-    expect(src).toMatch(/Compartir versículo del día/);
-    expect(src).toMatch(/Abrir Biblia en En vivo/);
-    expect(src).toMatch(/Share\.share/);
+  it('shares the verse with its translation and opens the chapter already served', () => {
+    expect(source).toMatch(/Share\.share\(\{ message \}\)/);
+    expect(source).toMatch(/verse\?\.passage\.translation\.abbreviation/);
+    expect(source).toMatch(/verse\.passage\.verses\.map/);
+    expect(source).toMatch(/number === verse\.number && styles\.highlighted/);
   });
 });

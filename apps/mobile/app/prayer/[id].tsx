@@ -1,235 +1,157 @@
-import { useState, useEffect } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  ActivityIndicator,
-  TouchableOpacity,
-} from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, { Easing, FadeIn } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, { FadeIn } from 'react-native-reanimated';
+import { PrayerAction, PrayerNotice, PrayerScaffold, prayerLayout } from '@/components/prayer/PrayerScaffold';
 import { BACKEND_URL } from '@/constants/api';
-import { Colors, Spacing, Typography } from '@/constants/theme';
-import { Durations, Easings } from '@/constants/motion';
-import { getDeviceId } from '@/lib/device';
+import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { usePrayerAnswers } from '@/hooks/usePrayerAnswers';
-import { PrayerNode } from '@/components/prayer/PrayerNode';
-import { formatPrayerMoment, getPrayerStatusConfig, type PrayerItem } from '@/lib/prayer';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { getDeviceId } from '@/lib/device';
+import { getPrayerStatusConfig, hasUnreadAnswer, PRAYER_NAME_FALLBACK, type PrayerItem } from '@/lib/prayer';
+import { formatPrayerMoment } from '@/lib/time';
+
+type DetailState =
+  | { kind: 'loading' | 'unavailable' | 'service' | 'connection' }
+  | { kind: 'loaded'; item: PrayerItem };
 
 export default function PrayerDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const reduceMotion = useReducedMotion();
   const { acknowledgeAnswer } = usePrayerAnswers();
-  const [detail, setDetail] = useState<PrayerItem | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [state, setState] = useState<DetailState>({ kind: 'loading' });
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (!id) return;
     const controller = new AbortController();
+    const url = `${BACKEND_URL}/api/prayer/${encodeURIComponent(id)}`;
+
     async function load() {
-      setDetail(null);
-      setError(null);
-      setLoading(true);
       try {
         const deviceId = await getDeviceId();
-        const url = `${BACKEND_URL}/api/prayer/${encodeURIComponent(id)}`;
-        const res = await fetch(url, {
-          headers: { 'x-device-id': deviceId },
-          signal: controller.signal,
-        });
-        if (res.ok) {
-          const data = (await res.json()) as PrayerItem;
-          if (controller.signal.aborted) return;
-          setDetail(data);
-
-          // Opening the answer IS the read receipt, so it goes to its own
-          // endpoint: POST /:id/read stamps the station team's unread marker, and
-          // writing that column from a phone would clear the admin inbox badge
-          // without anyone in the panel having opened the petition.
-          if (data.respuesta && data.answerReadAt === null) {
-            acknowledgeAnswer();
-            fetch(`${BACKEND_URL}/api/prayer/${id}/answer-read`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'x-device-id': deviceId },
-              body: JSON.stringify({ deviceId }),
-            }).catch(() => {});
+        const headers = { 'x-device-id': deviceId };
+        const response = await fetch(url, { headers, signal: controller.signal });
+        if (!response.ok) {
+          if (!controller.signal.aborted) {
+            setState({ kind: [403, 404].includes(response.status) ? 'unavailable' : 'service' });
           }
-        } else if (res.status === 403) {
-          setError('No autorizado para esta petición');
-        } else {
-          setError('Petición no encontrada');
+          return;
+        }
+        const item: PrayerItem = await response.json();
+        if (controller.signal.aborted) return;
+        setState({ kind: 'loaded', item });
+
+        if (hasUnreadAnswer(item)) {
+          void fetch(`${url}/answer-read`, { method: 'POST', headers })
+            .then((receipt) => { if (receipt.ok) acknowledgeAnswer(); })
+            .catch(() => {});
         }
       } catch {
-        if (!controller.signal.aborted) setError('Error de conexión');
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) setState({ kind: 'connection' });
       }
     }
+
     void load();
     return () => controller.abort();
-  }, [id, acknowledgeAnswer]);
+  }, [id, attempt, acknowledgeAnswer]);
 
-  if (loading) {
-    return (
-      <View style={styles.container}>
-        <LinearGradient
-          colors={[Colors.backgroundAlt, Colors.gradientDeep, Colors.backgroundAlt]}
-          locations={[0, 0.5, 1]}
-          style={StyleSheet.absoluteFill}
-        />
-        <ActivityIndicator size="large" color={Colors.accent} style={{ flex: 1 }} />
-      </View>
-    );
-  }
-
-  if (error || !detail) {
-    return (
-      <View style={styles.container}>
-        <LinearGradient
-          colors={[Colors.backgroundAlt, Colors.gradientDeep, Colors.backgroundAlt]}
-          locations={[0, 0.5, 1]}
-          style={StyleSheet.absoluteFill}
-        />
-        <View style={styles.center}>
-          <Animated.View entering={FadeIn.duration(Durations.fast).easing(Easing.bezier(...Easings.enter))}>
-            <Text style={styles.errorText}>{error ?? 'Error desconocido'}</Text>
-          </Animated.View>
-          <TouchableOpacity
-            onPress={() => router.back()}
-            style={styles.backLinkWrap}
-            accessibilityRole="button"
-            accessibilityLabel="Volver"
-          >
-            <Text style={styles.backLink}>Volver</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    );
-  }
-
-  const config = getPrayerStatusConfig(detail.estado);
-  const hasAnswer = Boolean(detail.respuesta);
+  const goBack = () => router.canGoBack() ? router.back() : router.replace('/prayer-history');
+  const retry = () => {
+    setState({ kind: 'loading' });
+    setAttempt((previous) => previous + 1);
+  };
 
   return (
-    <View style={styles.container}>
-      <LinearGradient
-        colors={[Colors.backgroundAlt, Colors.gradientDeep, Colors.backgroundAlt]}
-        locations={[0, 0.5, 1]}
-        style={StyleSheet.absoluteFill}
-      />
-      <View style={[styles.header, { paddingTop: insets.top + Spacing.sm }]}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.backBtn}
-          accessibilityRole="button"
-          accessibilityLabel="Volver"
-        >
-          <Ionicons name="arrow-back" size={22} color={Colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.heading}>Mi petición</Text>
-      </View>
-
-      <ScrollView
-        contentContainerStyle={[
-          styles.content,
-          { paddingBottom: insets.bottom + Spacing.xl },
-        ]}
-        showsVerticalScrollIndicator={false}
-      >
-        <Animated.View
-          entering={FadeIn.duration(Durations.normal).easing(Easing.bezier(...Easings.enter))}
-          style={styles.threadRow}
-        >
-          <View style={styles.nodeColumn}>
-            <PrayerNode tone={detail.estado === 'CERRADA' ? 'muted' : 'waiting'} />
-            {hasAnswer && <View style={styles.threadLine} />}
-          </View>
-
-          <View style={styles.threadBody}>
-            <Text style={styles.momentLabel}>
-              Tu petición ·{' '}
-              <Text style={{ color: config.color }}>{config.label}</Text>
-              {` · ${formatPrayerMoment(detail.createdAt)}`}
-            </Text>
-            <Text style={styles.message}>{detail.request}</Text>
-
-            {!hasAnswer && (
-              <Text style={styles.waitingNote}>
-                Esta petición está esperando la respuesta del equipo. Te avisaremos
-                aquí en cuanto la tengas.
-              </Text>
-            )}
-          </View>
-        </Animated.View>
-
-        {hasAnswer && (
-          <Animated.View
-            entering={FadeIn.delay(80).duration(Durations.normal).easing(Easing.bezier(...Easings.enter))}
-            style={styles.threadRow}
-          >
-            <View style={styles.nodeColumn}>
-              <PrayerNode tone="answered" />
-            </View>
-
-            <View style={styles.threadBody}>
-              <Text style={styles.momentLabel}>
-                {`Respuesta del equipo · ${formatPrayerMoment(detail.answeredAt ?? detail.createdAt)}`}
-              </Text>
-              <Text style={[styles.message, styles.answerMessage]}>{detail.respuesta}</Text>
-            </View>
+    <PrayerScaffold title="Mis peticiones" onBack={goBack}>
+      <ScrollView contentContainerStyle={[prayerLayout.column, styles.content, { paddingBottom: insets.bottom + Spacing.xl }]}>
+        {!id || state.kind === 'unavailable' ? (
+          <PrayerNotice
+            title="Petición no disponible"
+            message="Vuelve a Mis peticiones para consultar las que enviaste desde esta instalación."
+            icon="document-text-outline"
+            action={<PrayerAction label="Volver a Mis peticiones" onPress={goBack} />}
+          />
+        ) : state.kind === 'loaded' ? (
+          <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(180)}>
+            <PrayerLetter item={state.item} />
           </Animated.View>
+        ) : state.kind === 'loading' ? (
+          <View accessibilityState={{ busy: true }}>
+            <PrayerNotice title="Abriendo tu petición…" icon="document-text-outline" />
+          </View>
+        ) : (
+          <PrayerNotice
+            title="No pudimos abrir tu petición"
+            message={state.kind === 'connection' ? 'Revisa tu conexión y vuelve a intentarlo.' : 'Intenta de nuevo en unos momentos.'}
+            icon={state.kind === 'connection' ? 'cloud-offline-outline' : 'document-text-outline'}
+            action={<PrayerAction label="Volver a intentar" onPress={retry} />}
+          />
         )}
       </ScrollView>
+    </PrayerScaffold>
+  );
+}
+
+function PrayerLetter({ item }: { item: PrayerItem }) {
+  const status = getPrayerStatusConfig(item, false);
+  const sentAt = formatPrayerMoment(item.createdAt);
+  const answeredAt = item.answeredAt ? formatPrayerMoment(item.answeredAt) : '';
+  const signature = item.name.trim();
+
+  return (
+    <View style={styles.letter}>
+      <View style={styles.request}>
+        <Text style={prayerLayout.title} accessibilityRole="header">Tu petición</Text>
+        {sentAt !== '' && <Text style={styles.metadata}>Enviada · {sentAt}</Text>}
+        <Text style={styles.message}>{item.request}</Text>
+        {signature !== '' && signature !== PRAYER_NAME_FALLBACK && <Text style={styles.signature}>{item.name}</Text>}
+        {item.respuesta && item.estado === 'CERRADA' && <Text style={styles.metadata}>Petición cerrada</Text>}
+      </View>
+
+      {item.respuesta ? (
+        <View style={styles.reply}>
+          <View style={styles.replyHeading}>
+            <View style={styles.replyIcon}>
+              <Ionicons name="chatbubble-ellipses-outline" size={22} color={Colors.signalLight} aria-hidden />
+            </View>
+            <View style={styles.replyTitle}>
+              <Text style={styles.sectionTitle} accessibilityRole="header">Respuesta del equipo</Text>
+              <Text style={styles.metadata}>La Voz de la Verdad{answeredAt && ` · ${answeredAt}`}</Text>
+            </View>
+          </View>
+          <Text style={styles.message}>{item.respuesta}</Text>
+        </View>
+      ) : (
+        <View style={styles.state}>
+          <Ionicons name={status.icon} size={20} color={status.color} aria-hidden />
+          <View style={styles.replyTitle}>
+            <Text style={styles.sectionTitle}>{status.label}</Text>
+            <Text style={styles.metadata}>
+              {item.estado === 'CERRADA' ? 'Esta petición se cerró sin una respuesta escrita.' : 'Aún no hay una respuesta del equipo.'}
+            </Text>
+          </View>
+        </View>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.backgroundAlt },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12 },
-  errorText: { ...Typography.body, color: Colors.danger, textAlign: 'center' },
-  backLink: { ...Typography.bodyStrong, color: Colors.accent },
-  backLinkWrap: {
-    minHeight: 48,
-    minWidth: 88,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    paddingHorizontal: Spacing.md,
-    paddingBottom: Spacing.md,
-  },
-  backBtn: {
-    width: 48,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: -12,
-  },
-  heading: {
-    ...Typography.screenTitle,
-    color: Colors.text,
-  },
-  content: { paddingHorizontal: Spacing.md, paddingTop: Spacing.sm, gap: Spacing.lg },
-  threadRow: { flexDirection: 'row', gap: Spacing.md },
-  nodeColumn: { width: 18, alignItems: 'center' },
-  threadLine: {
-    width: 1,
-    flex: 1,
-    backgroundColor: Colors.borderGlass,
-    marginTop: Spacing.xs,
-  },
-  threadBody: { flex: 1, gap: Spacing.sm },
-  momentLabel: { ...Typography.caption, color: Colors.textMuted },
-  message: { ...Typography.message, color: Colors.text },
-  answerMessage: { color: Colors.textSoft },
-  waitingNote: { ...Typography.body, color: Colors.textMuted },
+  content: { paddingTop: Spacing.lg },
+  letter: { gap: Spacing.xl },
+  request: { gap: Spacing.sm, paddingVertical: Spacing.xs },
+  metadata: { ...Typography.caption, color: Colors.textMuted },
+  signature: { ...Typography.bodyStrong, color: Colors.textMuted, marginTop: Spacing.xs },
+  message: { ...Typography.body, color: Colors.text, lineHeight: 26, marginTop: Spacing.sm },
+  reply: { backgroundColor: Colors.inkElevated, borderRadius: Radii.md, padding: Spacing.md, gap: Spacing.sm, borderLeftWidth: 2, borderLeftColor: Colors.signal },
+  replyHeading: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm },
+  replyIcon: { padding: Spacing.sm, backgroundColor: Colors.signalMuted, borderRadius: Radii.sm },
+  replyTitle: { flex: 1, gap: Spacing.xs },
+  sectionTitle: { ...Typography.bodyStrong, color: Colors.textSoft },
+  state: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, borderColor: Colors.borderStrong, paddingTop: Spacing.md },
 });

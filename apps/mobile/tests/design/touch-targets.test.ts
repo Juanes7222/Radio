@@ -35,12 +35,20 @@ describe('touch targets', () => {
       'components/bible/BibleSearch.tsx',
       'components/AlarmModal.tsx',
       'components/FacebookLivePlayer.tsx',
-      'app/prayer/[id].tsx',
     ]) {
       expect(readFileSync(join(appRoot, file), 'utf8')).toMatch(
         /minHeight: 48|minWidth: 48|hitSlop/,
       );
     }
+  });
+
+  it('keeps prayer navigation and primary actions at least 48dp', () => {
+    expect(sources.get('app/prayer/[id].tsx')).toMatch(/<PrayerScaffold .*onBack=/);
+    const scaffold = sources.get('components/prayer/PrayerScaffold.tsx');
+    expect(scaffold).toMatch(/style=\{prayerLayout\.iconAction\}/);
+    expect(scaffold).toMatch(/iconAction: \{ width: 48, height: 48,/);
+    const actionHeight = scaffold?.match(/action: \{[^}]+minHeight: (\d+)/)?.[1];
+    expect(Number(actionHeight)).toBeGreaterThanOrEqual(48);
   });
 
   it('keeps the feedback contact disclosure at least 48dp tall', () => {
