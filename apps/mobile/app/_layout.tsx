@@ -154,12 +154,14 @@ export default function RootLayout() {
       {/* Applies the system "remove animations" setting to every Reanimated
           animation in the app, not only to the ones that ask for it. */}
       <ReducedMotionConfig mode={ReduceMotion.System} />
-      <BottomSheetModalProvider>
-        <SafeAreaProvider>
-          <FacebookLiveProvider>
-            <ProgramSubscriptionsProvider>
-              <StationPlayerProvider>
-                <PrayerAnswersProvider>
+      <SafeAreaProvider>
+        <FacebookLiveProvider>
+          <ProgramSubscriptionsProvider>
+            <StationPlayerProvider>
+              <PrayerAnswersProvider>
+                {/* Modal children render in the portal host, so every provider
+                    a sheet reads must sit above this one. */}
+                <BottomSheetModalProvider>
                   {maintenance ? (
                     <MaintenanceScreen status={maintenance} />
                   ) : (
@@ -175,14 +177,14 @@ export default function RootLayout() {
                       <NoticeOverlay />
                     </>
                   )}
-                </PrayerAnswersProvider>
-              </StationPlayerProvider>
-            </ProgramSubscriptionsProvider>
-          </FacebookLiveProvider>
-          {__DEV__ && process.env.EXPO_PUBLIC_SHOW_PERF_OVERLAY === '1' && <PerfOverlay />}
-          <StatusBar style="light" />
-        </SafeAreaProvider>
-      </BottomSheetModalProvider>
+                </BottomSheetModalProvider>
+              </PrayerAnswersProvider>
+            </StationPlayerProvider>
+          </ProgramSubscriptionsProvider>
+        </FacebookLiveProvider>
+        {__DEV__ && process.env.EXPO_PUBLIC_SHOW_PERF_OVERLAY === '1' && <PerfOverlay />}
+        <StatusBar style="light" />
+      </SafeAreaProvider>
     </GestureHandlerRootView>
   );
 }

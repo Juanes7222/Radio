@@ -26,6 +26,14 @@ describe('live player layout', () => {
     expect(live).toMatch(/Cargando la emisión…/);
   });
 
+  it('shows the same connecting waveform for initial load, buffering and reconnection', () => {
+    const live = read('app/(tabs)/index.tsx');
+    expect(live).toMatch(/isConnecting = isBuffering \|\| reconnectAttempt > 0/);
+    expect(live).toMatch(/visualizerState = isConnecting \? 'connecting'/);
+    expect(live).toMatch(/<DialVivo [^\n]*visualizerState="connecting"/);
+    expect(live).toMatch(/hasPlaybackAlert \? 'inactive'\s*: isPlaying \? 'playing'\s*: streamUrl \? 'paused' : 'inactive'/);
+  });
+
   it('lets the track details and playback controls scroll together', () => {
     const live = read('app/(tabs)/index.tsx');
 

@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { AppState, StyleSheet, View, type AppStateStatus } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useIsFocused } from 'expo-router';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -15,6 +15,7 @@ import { Motion } from '@/constants/motion';
 import { Colors } from '@/constants/theme';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { getTrackProgress } from '@/lib/trackProgress';
+import type { AudioVisualizerState } from './AudioVisualizer';
 import { StationCover } from './StationCover';
 
 interface DialVivoProps {
@@ -22,7 +23,7 @@ interface DialVivoProps {
   artworkUri?: string | null;
   presenterArtworkUri?: string | null;
   isLive?: boolean;
-  isSignalActive?: boolean;
+  visualizerState: AudioVisualizerState;
   track?: Pick<NowPlaying, 'played_at' | 'duration'>;
 }
 
@@ -133,8 +134,10 @@ function VinylProgress({ size, playedAt, duration }: VinylProgressProps) {
 }
 
 export function DialVivo({
-  size, artworkUri, presenterArtworkUri, isLive = false, isSignalActive = false, track,
+  size, artworkUri, presenterArtworkUri, isLive = false, visualizerState, track,
 }: DialVivoProps) {
+  const isFocused = useIsFocused();
+  const isSignalActive = visualizerState === 'playing';
   const reduceMotion = useReducedMotion();
   const cycle = useSharedValue(0);
   const rotationStyle = useAnimatedStyle(() => ({
@@ -245,6 +248,7 @@ export function DialVivo({
           artworkUri={artworkUri}
           presenterArtworkUri={presenterArtworkUri}
           size={discSize * 0.69}
+          visualizerState={isFocused ? visualizerState : 'inactive'}
         />
       </View>
     </View>

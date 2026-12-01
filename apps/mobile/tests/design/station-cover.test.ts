@@ -14,9 +14,9 @@ describe('station cover', () => {
     expect(source).toMatch(/source=\{\{ uri: source \}\}/);
   });
 
-  it('keeps the stained glass label visible on missing or failed artwork', () => {
+  it('keeps the audio waveform visible on missing or failed artwork', () => {
     const source = read('components/player/StationCover.tsx');
-    expect(source).toMatch(/<StainedGlassLabel \/>[\s\S]*\{source && \(/);
+    expect(source).toMatch(/<AudioVisualizer size=\{size\} state=\{source \? 'inactive' : visualizerState\} \/>[\s\S]*\{source && \(/);
     expect(source).toMatch(/!failedArtwork.includes\(uri\)/);
     expect(source).toMatch(/onError=\{\(\) => setFailedArtwork/);
   });
@@ -28,5 +28,9 @@ describe('station cover', () => {
     expect(source).toMatch(/transition=\{reduceMotion \? 0 : \d+\}/);
     expect(source).not.toMatch(/useAnimatedStyle|withRepeat|strokeDasharray/);
     expect(read('components/player/DialVivo.tsx')).toMatch(/<\/Animated.View>\s*<View[^>]*>\s*<StationCover/);
+  });
+
+  it('parks the waveform when the player screen loses focus', () => {
+    expect(read('components/player/DialVivo.tsx')).toMatch(/<StationCover[\s\S]*?visualizerState=\{isFocused \? visualizerState : 'inactive'\}/);
   });
 });

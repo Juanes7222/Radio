@@ -18,6 +18,7 @@ describe('reduced motion', () => {
     for (const file of [
       'components/player/DialVivo.tsx',
       'components/player/StationCover.tsx',
+      'components/player/AudioVisualizer.tsx',
       'components/PlayerControls.tsx',
       'app/(tabs)/_layout.tsx',
     ]) {
@@ -34,5 +35,13 @@ describe('reduced motion', () => {
 
   it('wakes the live moment up instead of showing a static circle', () => {
     expect(read('components/FacebookLivePlayer.tsx')).toMatch(/withRepeat/);
+  });
+
+  it('only drifts during foreground playback and gives each reduced-motion state a fixed waveform', () => {
+    const visualizer = read('components/player/AudioVisualizer.tsx');
+    expect(visualizer).toMatch(/canAnimate = appState === 'active' && !reduceMotion/);
+    expect(visualizer).toMatch(/if \(canAnimate && isPlaying\) \{[\s\S]*?withRepeat[\s\S]*?else \{\s*cancelAnimation\(phase\)/);
+    expect(visualizer).toMatch(/waveAmplitude = reduceMotion \? targetAmplitude : amplitude\.value/);
+    expect(visualizer).toMatch(/waveformPath\(waveAmplitude, reduceMotion \? 0 : phase\.value\)/);
   });
 });

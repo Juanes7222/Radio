@@ -195,7 +195,11 @@ export default function PlayerScreen() {
   }, [notifyEnabled, enableNotify, disableNotify]);
 
   const hasPlaybackAlert = Boolean(audioError) || reconnectAttempt > 0;
-  const isSignalActive = isPlaying && !isBuffering && !hasPlaybackAlert;
+  const isConnecting = isBuffering || reconnectAttempt > 0;
+  const visualizerState = isConnecting ? 'connecting'
+    : hasPlaybackAlert ? 'inactive'
+      : isPlaying ? 'playing'
+        : streamUrl ? 'paused' : 'inactive';
   const playbackLabel = isBuffering ? 'Conectando…' : !streamUrl ? 'Emisión no disponible' : null;
 
   if (isLoading || (error && !data)) {
@@ -205,7 +209,7 @@ export default function PlayerScreen() {
         <ScrollView contentContainerStyle={styles.center}>
           {isLoading ? (
             <>
-              <DialVivo size={Math.min(usableWidth * 0.75, 224)} />
+              <DialVivo size={Math.min(usableWidth * 0.75, 224)} visualizerState="connecting" />
               <Text accessibilityLiveRegion="polite" style={styles.loadingText}>Cargando la emisión…</Text>
               <Animated.View entering={FadeIn.delay(120).duration(260)} style={styles.skeletonRow}>
                 <ShimmerBox style={styles.skeletonLine} borderRadius={6} />
@@ -265,7 +269,7 @@ export default function PlayerScreen() {
               presenterArtworkUri={presenterArtworkUri}
               size={vinylSize}
               isLive={isLiveBroadcast}
-              isSignalActive={isSignalActive}
+              visualizerState={visualizerState}
               track={!error ? data?.now_playing : undefined}
             />
           ) : null}
@@ -288,7 +292,7 @@ export default function PlayerScreen() {
           >
             <PlayerControls
               isPlaying={isPlaying}
-              isBuffering={isBuffering || reconnectAttempt > 0}
+              isBuffering={isConnecting}
               canPlay={Boolean(streamUrl)}
               isFavorite={isFavorite}
               onTogglePlay={toggle}

@@ -72,6 +72,11 @@ describe('mobile palette', () => {
     expect(contrast(StationBrandColors.instagram, Colors.ink)).toBeGreaterThanOrEqual(3);
   });
 
+  it('keeps the waveform accents legible on the brightest vinyl label surface', () => {
+    expect(contrast(Colors.signal, Colors.artworkHighlight)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(Colors.signalLight, Colors.artworkHighlight)).toBeGreaterThanOrEqual(6);
+  });
+
   it('has no leftover literals from the previous palette', () => {
     const files = [
       'app/(tabs)/_layout.tsx',
