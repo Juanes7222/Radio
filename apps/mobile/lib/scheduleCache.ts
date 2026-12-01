@@ -1,10 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { DeviceEventEmitter } from 'react-native';
 import { fetchSchedule, fetchScheduleCategories } from '@radio/api';
 import type { ScheduleItem, ScheduleCategorySummary } from '@radio/types';
 import { BACKEND_URL } from '@/constants/api';
 
 export const SCHEDULE_CACHE_KEY = 'schedule_cache_v1';
 export const SCHEDULE_CACHE_TTL_MS = 1000 * 60 * 30;
+export const SCHEDULE_REFRESHED_EVENT = 'scheduleRefreshed';
 
 export interface ScheduleCache {
   schedule: ScheduleItem[];
@@ -19,7 +21,7 @@ export async function readScheduleCache(): Promise<ScheduleCache | null> {
     const raw = await AsyncStorage.getItem(SCHEDULE_CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as ScheduleCache;
-    if (!Array.isArray(parsed.schedule) || !Array.isArray(parsed.categories)) return null;
+    if (!Array.isArray(parsed.schedule) || !Array.isArray(parsed.categories) || !Number.isFinite(parsed.timestamp)) return null;
     return parsed;
   } catch {
     return null;
@@ -64,6 +66,7 @@ export function refreshScheduleCache(): Promise<ScheduleCache | null> {
 
 async function fetchScheduleSnapshot(): Promise<ScheduleCache | null> {
   try {
+    const timestamp = Date.now();
     const [schedule, categories] = await Promise.all([
       fetchSchedule(BACKEND_URL),
       fetchScheduleCategories(BACKEND_URL),
@@ -72,9 +75,10 @@ async function fetchScheduleSnapshot(): Promise<ScheduleCache | null> {
     const snapshot = {
       schedule,
       categories: categories ?? (await readScheduleCache())?.categories ?? [],
-      timestamp: Date.now(),
+      timestamp,
     };
     await writeScheduleCache(snapshot);
+    DeviceEventEmitter.emit(SCHEDULE_REFRESHED_EVENT, snapshot);
     return snapshot;
   } catch {
     return null;

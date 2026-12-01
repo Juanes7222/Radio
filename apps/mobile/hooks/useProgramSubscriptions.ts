@@ -1,5 +1,5 @@
 // hooks/useProgramSubscriptions.ts
-import { createContext, createElement, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
+import { createContext, createElement, useContext, useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import { DeviceEventEmitter } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { normalizeTitle } from '@/lib/formatMedia';
@@ -111,11 +111,19 @@ export async function setLocalRemindersEnabled(enabled: boolean): Promise<void> 
   if ((await AsyncStorage.getItem(LOCAL_REMINDERS_KEY)) === next) return;
 
   await AsyncStorage.setItem(LOCAL_REMINDERS_KEY, next);
-  await syncSubscriptionsToServer(await readStoredSubscriptions());
+  await syncSubscriptionsToServer();
 }
 
-async function syncSubscriptionsToServer(subscriptions: string[]): Promise<void> {
+let pendingServerSync = Promise.resolve();
+
+function syncSubscriptionsToServer(): Promise<void> {
+  pendingServerSync = pendingServerSync.then(writeSubscriptionsToServer);
+  return pendingServerSync;
+}
+
+async function writeSubscriptionsToServer(): Promise<void> {
   try {
+    const subscriptions = await readStoredSubscriptions();
     const deviceId = await getDeviceId();
     const localRemindersEnabled = await readLocalRemindersEnabled();
     const response = await fetch(
@@ -141,6 +149,7 @@ function useStoredProgramSubscriptions() {
   const [subscribedPrograms, setSubscribedPrograms] = useState<string[]>([]);
   const [notifiablePrograms, setNotifiablePrograms] = useState<string[]>([]);
   const [hydrated, setHydrated] = useState(false);
+  const pendingSave = useRef(Promise.resolve());
 
   // Load persisted subscriptions and the server catalog on mount. The catalog
   // decides which programs are selectable; the stored subscriptions seed the
@@ -166,9 +175,12 @@ function useStoredProgramSubscriptions() {
         await AsyncStorage.setItem(SUBSCRIPTIONS_KEY, JSON.stringify(restored));
       }
 
+      if (!mounted) return;
       setNotifiablePrograms([...catalog.notifiable]);
       setSubscribedPrograms(restored);
       setHydrated(true);
+      DeviceEventEmitter.emit(SUBSCRIPTIONS_EVENT);
+      void syncSubscriptionsToServer();
     })().catch(() => {
       // Storage unavailable: keep an empty list and let the next load retry.
       if (mounted) setHydrated(true);
@@ -179,36 +191,35 @@ function useStoredProgramSubscriptions() {
     };
   }, []);
 
-  // Persist every change, notify other parts of the app and mirror the list on
-  // the server, which is what the push job matches against. Done in an effect
-  // (not inside a state updater) to avoid side effects during render and
-  // double-invocation in StrictMode. The first run after hydration registers
-  // the defaults, so a fresh install is subscribed without a manual toggle.
-  useEffect(() => {
-    if (!hydrated) return;
-    AsyncStorage.setItem(SUBSCRIPTIONS_KEY, JSON.stringify(subscribedPrograms))
-      .then(() => DeviceEventEmitter.emit(SUBSCRIPTIONS_EVENT))
-      .catch(() => {});
-    syncSubscriptionsToServer(subscribedPrograms);
-  }, [hydrated, subscribedPrograms]);
+  const saveSubscriptions = useCallback((update: (current: string[]) => string[]): Promise<void> => {
+    const save = pendingSave.current.then(async () => {
+      const next = update(await readStoredSubscriptions());
+      await AsyncStorage.setItem(SUBSCRIPTIONS_KEY, JSON.stringify(next));
+      setSubscribedPrograms(next);
+      DeviceEventEmitter.emit(SUBSCRIPTIONS_EVENT);
+      void syncSubscriptionsToServer();
+    });
+    pendingSave.current = save.catch(() => {});
+    return save;
+  }, []);
 
   const toggleSubscription = useCallback((programTitle: string) => {
     const normalized = normalizeTitle(programTitle);
-    setSubscribedPrograms(prev => {
+    return saveSubscriptions(prev => {
       const isSubscribed = prev.some(title => normalizeTitle(title) === normalized);
       return isSubscribed
         ? prev.filter(title => normalizeTitle(title) !== normalized)
         : [...prev, programTitle];
     });
-  }, []);
+  }, [saveSubscriptions]);
 
   const subscribeAll = useCallback((allPrograms: string[]) => {
-    setSubscribedPrograms(allPrograms);
-  }, []);
+    return saveSubscriptions(() => allPrograms);
+  }, [saveSubscriptions]);
 
   const unsubscribeAll = useCallback(() => {
-    setSubscribedPrograms([]);
-  }, []);
+    return saveSubscriptions(() => []);
+  }, [saveSubscriptions]);
 
   return {
     isLoading: !hydrated,

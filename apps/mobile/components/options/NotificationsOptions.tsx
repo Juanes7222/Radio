@@ -1,4 +1,5 @@
 import {
+  Alert,
   Platform,
   View,
   Text,
@@ -14,6 +15,10 @@ import { useProgramSubscriptions } from '@/hooks/useProgramSubscriptions';
 import { requestProgramNotificationAccess } from '@/lib/device';
 import { openExactAlarmSettings } from '@/modules/exact-alarms';
 import { formatMediaTitle, normalizeTitle } from '@/lib/formatMedia';
+
+function reportSubscriptionError(): void {
+  Alert.alert('No pudimos guardar tus recordatorios', 'Vuelve a intentarlo.');
+}
 
 interface NotificationsOptionsProps {
   notifyEnabled: boolean;
@@ -96,7 +101,7 @@ export function NotificationsOptions({
               <PressScale
                 onPress={async () => {
                   tick();
-                  if (await requestProgramNotificationAccess()) subscribeAll(programs);
+                  if (await requestProgramNotificationAccess()) void subscribeAll(programs).catch(reportSubscriptionError);
                 }}
                 style={styles.bulkAction}
                 accessibilityLabel="Suscribirse a todos los programas"
@@ -105,7 +110,7 @@ export function NotificationsOptions({
               </PressScale>
               <Text style={styles.bulkSeparator}>·</Text>
               <PressScale
-                onPress={() => { tick(); unsubscribeAll(); }}
+                onPress={() => { tick(); void unsubscribeAll().catch(reportSubscriptionError); }}
                 style={styles.bulkAction}
                 accessibilityLabel="Desuscribirse de todos los programas"
               >
@@ -136,7 +141,9 @@ export function NotificationsOptions({
                   value={isSubscribed}
                   onValueChange={async () => {
                     tick();
-                    if (isSubscribed || await requestProgramNotificationAccess()) toggleSubscription(program);
+                    if (isSubscribed || await requestProgramNotificationAccess()) {
+                      void toggleSubscription(program).catch(reportSubscriptionError);
+                    }
                   }}
                   trackColor={{ false: Colors.borderGlass, true: Colors.signal }}
                   thumbColor="#fff"

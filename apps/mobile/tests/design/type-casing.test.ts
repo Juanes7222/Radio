@@ -40,12 +40,14 @@ describe('sentence-case labels', () => {
   });
 
   it('uses the display title in the schedule row, its accessible label and the detail', () => {
-    const schedule = read('app/(tabs)/schedule.tsx');
-    expect(schedule).toMatch(/const displayTitle = formatScheduleTitle\(program\.title\)/);
-    expect(schedule).toMatch(/accessibilityLabel=\{\[displayTitle,/);
-    expect(schedule).toMatch(/styles\.rowTitle\}>\{displayTitle\}/);
-    expect(schedule).toMatch(/selectedProgram && formatScheduleTitle\(selectedProgram\.title\)/);
-    expect(schedule).toMatch(/toggleSubscription\(selectedProgram\.title\)/);
+    const agenda = read('components/schedule/ScheduleAgenda.tsx');
+    const guide = read('lib/scheduleGuide.ts');
+    const detail = read('components/schedule/ScheduleDetails.tsx');
+    expect(agenda).toMatch(/const displayTitle = formatScheduleTitle\(item\.title\)/);
+    expect(agenda).toMatch(/label=\{\[displayTitle,/);
+    expect(agenda).toMatch(/\{displayTitle\}<\/Text>/);
+    expect(guide).toMatch(/const title = formatScheduleTitle\(item\.title\)/);
+    expect(detail).toMatch(/styles\.detailTitle\}>\{program\.title\}/);
   });
 
   it('has no kicker above a heading', () => {

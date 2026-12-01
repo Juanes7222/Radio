@@ -184,11 +184,13 @@ async function notifySubscribedDevices(program: UpcomingProgram): Promise<Delive
 
   const startTime = formatStartTime(program.startTimestamp);
   const result = await sendPushToTokens(tokens, {
-    title: "Transmisión en vivo pronto",
+    title: "Próxima emisión",
     body: `El programa "${program.title}" empieza a las ${startTime}.`,
     data: {
       type: "program_start",
       programTitle: program.title,
+      programStart: String(program.startTimestamp),
+      programSlot: String(program.id),
       startTime,
     },
   });

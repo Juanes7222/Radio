@@ -9,11 +9,12 @@ function resolveTargetRoute(data: NotificationData): Href {
     return '/';
   }
 
-  // Program reminders, local or server sent, open the program in the schedule.
+  // Older reminders provide only the title.
   if (data?.type === 'program_start') {
     const programTitle = data?.programTitle;
     if (programTitle) {
-      return { pathname: '/schedule', params: { programTitle } };
+      const { programStart, programSlot } = data;
+      return { pathname: '/schedule', params: { programTitle, programStart, programSlot } };
     }
     return '/schedule';
   }

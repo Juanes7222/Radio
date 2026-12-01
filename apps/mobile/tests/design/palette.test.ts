@@ -61,6 +61,14 @@ describe('mobile palette', () => {
     expect(contrast(Colors.signalLight, Colors.inkSoft)).toBeGreaterThanOrEqual(4.5);
   });
 
+  it('keeps schedule text, timecodes and focus legible on both elevated surfaces', () => {
+    for (const surface of [Colors.inkElevated, Colors.inkSoft]) {
+      for (const color of [Colors.text, Colors.textSoft, Colors.textMuted, Colors.signalLight]) {
+        expect(contrast(color, surface)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   it('keeps station text and social icons legible on their actual surfaces', () => {
     expect(contrast(Colors.textSoft, Colors.inkSoft)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(Colors.textOnSignal, Colors.signalLight)).toBeGreaterThanOrEqual(4.5);

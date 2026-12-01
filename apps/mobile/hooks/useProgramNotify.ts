@@ -5,7 +5,7 @@ import * as Notifications from 'expo-notifications';
 import type { ScheduleItem } from '@radio/types';
 import { canScheduleExactAlarms } from '@/modules/exact-alarms';
 import { ensureNotificationChannels, NOTIFICATION_CHANNEL_ID } from '@/lib/device';
-import { loadScheduleWithCache } from '@/lib/scheduleCache';
+import { loadScheduleWithCache, SCHEDULE_REFRESHED_EVENT, type ScheduleCache } from '@/lib/scheduleCache';
 import { formatMediaTitle, normalizeTitle } from '@/lib/formatMedia';
 import { formatScheduleTime } from '@/lib/time';
 import {
@@ -64,13 +64,15 @@ function planReminders(schedule: ScheduleItem[], subscriptions: string[]): Plann
       const startTime = formatScheduleTime(item.start_timestamp);
       return {
         identifier: reminderIdentifier(item.title, item.start_timestamp),
-        title: 'Transmisión en vivo pronto',
+        title: 'Próxima emisión',
         body: buildBody(item.title, item.start_timestamp),
         notifyAt: new Date((item.start_timestamp - MINUTES_BEFORE * 60) * 1000),
         data: {
           source: REMINDER_SOURCE,
           type: 'program_start',
           programTitle: item.title,
+          programStart: String(item.start_timestamp),
+          programSlot: String(item.id),
           startTime,
         },
       };
@@ -91,7 +93,7 @@ function isProgramReminder(request: Notifications.NotificationRequest): boolean 
  * not report "push covers this device" while pending reminders exist, or the
  * same reminder would arrive twice.
  */
-async function syncProgramReminders(): Promise<boolean> {
+async function syncProgramReminders(refreshedSchedule?: ScheduleItem[]): Promise<boolean> {
   await ensureNotificationChannels();
 
   const pending = await Notifications.getAllScheduledNotificationsAsync();
@@ -100,10 +102,10 @@ async function syncProgramReminders(): Promise<boolean> {
   const permission = await Notifications.getPermissionsAsync();
   if (permission.status !== 'granted') return false;
 
-  const schedule = await loadScheduleWithCache();
+  const schedule = refreshedSchedule ?? await loadScheduleWithCache();
   // Without a schedule the existing plan stays valid, so it is not a reason to
   // hand the reminder over to the server push.
-  if (!schedule || schedule.length === 0) return hasPendingReminders;
+  if (schedule === null) return hasPendingReminders;
 
   const planned = planReminders(schedule, await readStoredSubscriptions());
   const plannedIdentifiers = new Set(planned.map((reminder) => reminder.identifier));
@@ -133,6 +135,7 @@ async function syncProgramReminders(): Promise<boolean> {
         channelId: NOTIFICATION_CHANNEL_ID,
       },
     });
+    alreadyScheduled.add(reminder.identifier);
   }
 
   return planned.length > 0;
@@ -162,18 +165,36 @@ export function useProgramNotify() {
       }
     };
 
+    let syncing = false;
+    let queued = false;
+    let refreshed: ScheduleItem[] | undefined;
     const reschedule = async () => {
-      try {
-        await setLocalRemindersEnabled(await syncProgramReminders());
-      } catch {
-        // A reminder plan that cannot be rebuilt must never break the app.
+      if (syncing) {
+        queued = true;
+        return;
       }
+      syncing = true;
+      do {
+        queued = false;
+        const schedule = refreshed;
+        refreshed = undefined;
+        try {
+          await setLocalRemindersEnabled(await syncProgramReminders(schedule));
+        } catch {
+          // A reminder plan that cannot be rebuilt must never break the app.
+        }
+      } while (mounted && queued);
+      syncing = false;
     };
 
     refreshExactAlarmPermission();
     reschedule();
 
     const subscription = DeviceEventEmitter.addListener(SUBSCRIPTIONS_EVENT, reschedule);
+    const scheduleSubscription = DeviceEventEmitter.addListener(SCHEDULE_REFRESHED_EVENT, (snapshot: ScheduleCache) => {
+      refreshed = snapshot.schedule;
+      void reschedule();
+    });
     const appStateSubscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         refreshExactAlarmPermission();
@@ -186,6 +207,7 @@ export function useProgramNotify() {
       mounted = false;
       clearInterval(interval);
       subscription.remove();
+      scheduleSubscription.remove();
       appStateSubscription.remove();
     };
   }, []);
