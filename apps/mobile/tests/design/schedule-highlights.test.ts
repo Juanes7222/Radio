@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ScheduleItem } from '@radio/types';
-import { getBogotaDayStart, getScheduleForDay, getScheduleHighlights, isScheduledNow } from '../../lib/time';
+import { getLocalDayStart, getScheduleForDay, getScheduleHighlights, isScheduledNow } from '../../lib/time';
 
 function program(id: number, title: string, start: number, end: number): ScheduleItem {
   return {
@@ -37,14 +37,14 @@ describe('schedule highlights', () => {
     expect(getScheduleHighlights([expired, upcoming], 200).current).toBeUndefined();
   });
 
-  it('keeps a program crossing midnight for Bogotá and excludes touching boundaries', () => {
+  it('keeps a program crossing midnight in the device timezone and excludes touching boundaries', () => {
     const midnight = Date.parse('2026-11-28T05:00:00Z') / 1000;
     const previous = program(1, 'Anterior', midnight - 3600, midnight);
     const overnight = program(2, 'De madrugada', midnight - 1200, midnight + 1800);
     const tomorrow = program(3, 'Mañana', midnight + 86400, midnight + 90000);
 
-    expect(getBogotaDayStart(midnight + 1200)).toBe(midnight);
-    expect(getBogotaDayStart(midnight - 1)).toBe(midnight - 86400);
+    expect(getLocalDayStart(midnight + 1200)).toBe(midnight);
+    expect(getLocalDayStart(midnight - 1)).toBe(midnight - 86400);
     expect(getScheduleForDay([previous, overnight, tomorrow], midnight)).toEqual([overnight]);
   });
 });

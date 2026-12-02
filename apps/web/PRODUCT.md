@@ -76,7 +76,9 @@ catálogo: entra a una emisión que ya está pasando y puede intervenirla.
 
 - Nombre: **La Voz de la Verdad**. Iglesia Cristiana Pentecostal, Movimiento Misionero
   Mundial.
-- Idioma: español (es-CO). Fecha y hora en zona `America/Bogota` (UTC-5).
+- Idioma: español (es-CO). Fecha y hora en la zona del dispositivo; el servidor envía
+  instantes (epoch o ISO/Z) y el cliente los convierte. Las franjas semanales de
+  configuración siguen en hora de la emisora.
 - Identidad: índigo profundo, azul de logo. El rojo de tally (353 75% 58%) está
   **reservado** para en-vivo/al-aire y no se usa como acento decorativo en ninguna
   superficie.

@@ -50,7 +50,6 @@ const ORDER_OPTIONS: { value: PlaybackAudioOrder; label: string }[] = [
 
 function formatMoment(iso: string): string {
   return new Intl.DateTimeFormat('es-CO', {
-    timeZone: 'America/Bogota',
     day: '2-digit',
     month: '2-digit',
     hour: '2-digit',

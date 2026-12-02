@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { BibleQueryResponse } from '@radio/types';
 import { BACKEND_URL } from '@/constants/api';
 import { pickVerseText, verseReference } from '@/lib/dailyVerse';
-import { getBogotaDayOfWeek } from '@/lib/time';
+import { getLocalDayOfWeek } from '@/lib/time';
 
 interface Passage {
   book: string;
@@ -44,7 +44,7 @@ export function useDailyVerse(): DailyVerse | null {
 
   useEffect(() => {
     let active = true;
-    const passage = PASSAGES[getBogotaDayOfWeek(new Date())];
+    const passage = PASSAGES[getLocalDayOfWeek(new Date())];
 
     fetch(
       `${BACKEND_URL}/api/bible/chapter?book=${encodeURIComponent(passage.book)}&chapter=${passage.chapter}`,

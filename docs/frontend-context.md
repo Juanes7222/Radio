@@ -347,13 +347,17 @@ MiniPlayer).
   the 55 day preset over the retention cap.
 - Both keys are built with `stationDayKey` from `lib/format.ts` instead of
   `toISOString().slice(0, 10)`, because the day has to be the station day and
-  not the UTC one. `formatMoment` in the same file hardcodes the same zone.
-- **Known debt: the frontend time zone is hardcoded to `America/Bogota` in
-  `stationDayKey` and `formatMoment`, while the backend uses
-  `config.locutor.timezone`.** They coincide today. If `TIMEZONE` stopped being
-  Bogotá the panel would request one window and display another. Left as-is on
-  purpose; fix it in one change that also exposes the station zone to the web
-  app, not piecemeal.
+  not the UTC one. That is an API parameter, not a display value, so it keeps
+  using `America/Bogota` while every displayed instant uses the device zone.
+- Instants shown to the user (`formatDateTime`, `formatMoment` in
+  `AdminPlaybackHistory`, schedule times) are formatted with the device's zone.
+  Recurring weekly slots (`AdminSchedule`, DJ assignments, programs) stay in
+  station wall-clock because they are written back to AzuraCast as such.
+- **Known debt: `stationDayKey` still hardcodes `America/Bogota` while the
+  backend uses `config.locutor.timezone`.** They coincide today. If `TIMEZONE`
+  stopped being Bogotá the panel would request a window that no longer matches
+  the station day. Fix it in one change that also exposes the station zone to
+  the web app, not piecemeal.
 - The page does **not** poll. It fetches on mount and whenever the admin
   changes something, plus the explicit `refreshToken` bump behind the
   "Actualizar" button. `loading` is derived from comparing `loadedKey` with the
@@ -447,4 +451,31 @@ title and one description. Search metadata is now generated per route.
   with `expires 30d`), so a redrawn card keeps showing the old one everywhere
   until the query string changes. Bump it with the file, and update the three
   static tags in `index.html` to match.
+
+## Device timezone for every displayed hour (Dec 2026)
+
+The server sends instants, not wall-clock times for listeners: `start_timestamp`
+and `end_timestamp` are epoch seconds, and prayer, feedback, playback and log
+dates are ISO/Z. `Intl.DateTimeFormat` without a `timeZone` option formats them
+in the device's zone, which is what both apps now do. No public endpoint
+exposes the station's IANA zone, and none is needed: the conversion is a
+formatting concern.
+
+- Web: `formatDateTime`, `formatDateTimeFull`, schedule times and
+  `AdminPlaybackHistory.formatMoment` already used the device zone; the
+  remaining Bogotá assumption was the weekday grouping in `ProgramacionPage`.
+  `stationDayKey` in `lib/format.ts` stays in station time because it is a
+  backend request parameter, not a display.
+- Mobile: `lib/time.ts` and `lib/scheduleGuide.ts` dropped the IANA zone and the
+  fixed `-5` arithmetic. `getLocalDayStart` returns the real epoch seconds of
+  local midnight, and the seven-day guide advances by calendar date so a DST
+  change cannot shift a day by an hour. The "Hora de Colombia" captions became
+  "Hora de tu dispositivo".
+- `apps/mobile/vitest.config.ts` pins the test process to `America/Bogota`
+  because the date fixtures use that day boundary; `tests/timezone.test.ts`
+  changes `TZ` and re-imports the helpers to prove the device zone wins.
+- Recurring weekly configuration (`AdminSchedule`, `DjAssignments`, programs,
+  AzuraCast `HH:MM` fields) and `lib/telemetry.ts`'s `stationDay` remain in
+  station wall-clock: they are written back to the backend, not shown as an
+  exact moment to a listener.
 

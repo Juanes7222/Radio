@@ -18,7 +18,7 @@ import { useScheduleSnapshot } from '@/hooks/useScheduleSnapshot';
 import { requestProgramNotificationAccess } from '@/lib/device';
 import { normalizeTitle } from '@/lib/formatMedia';
 import { airingKey, buildScheduleGuide, guideDate, guideTime, nextAiring, programKey } from '@/lib/scheduleGuide';
-import { getBogotaDayStart, isScheduledNow } from '@/lib/time';
+import { getLocalDayStart, isScheduledNow } from '@/lib/time';
 
 const VIEWS = [
   { id: 'agenda', label: 'Agenda' },
@@ -51,7 +51,7 @@ export default function ScheduleScreen() {
     programSlot?: string;
   }>();
   const now = useScheduleClock();
-  const today = getBogotaDayStart(now);
+  const today = getLocalDayStart(now);
   const { snapshot, loading, refreshing, failed, stale, refresh } = useScheduleSnapshot(now, today);
   const { subscribedPrograms, notifiablePrograms, isLoading: loadingReminders, toggleSubscription } = useProgramSubscriptions();
   const [mode, setMode] = useState<ViewMode>('agenda');
@@ -86,7 +86,7 @@ export default function ScheduleScreen() {
   }, [observesNotificationPermission]);
 
   const guide = useMemo(() => snapshot
-    ? buildScheduleGuide(snapshot.schedule, getBogotaDayStart(snapshot.timestamp / 1000))
+    ? buildScheduleGuide(snapshot.schedule, getLocalDayStart(snapshot.timestamp / 1000))
     : null, [snapshot]);
   const categories = useMemo(() => {
     const represented = new Map(guide?.programs.flatMap((program) => program.category
@@ -139,7 +139,7 @@ export default function ScheduleScreen() {
       : airings.find((item) => isScheduledNow(item, now)) ?? nextAiring(airings, now) ?? airings[0];
     if (found) {
       setMode('agenda');
-      setSelectedDate(getBogotaDayStart(found.start_timestamp));
+      setSelectedDate(getLocalDayStart(found.start_timestamp));
       setShowEarlier(false);
       setDetails([{ kind: 'airing', key: airingKey(found), program: programKey(found) }]);
     } else if (matches.length === 1) {
@@ -250,7 +250,7 @@ export default function ScheduleScreen() {
   }
 
   const status = failed || stale;
-  const saved = snapshot && 'Guía guardada el ' + guideDate(snapshot.timestamp / 1000) + ' a las ' + guideTime(snapshot.timestamp / 1000) + ' (hora de Colombia).';
+  const saved = snapshot && 'Guía guardada el ' + guideDate(snapshot.timestamp / 1000) + ' a las ' + guideTime(snapshot.timestamp / 1000) + ' (hora de tu dispositivo).';
   return (
     <View style={[styles.screen, { paddingTop: top }]}>
       <View style={styles.frame}>

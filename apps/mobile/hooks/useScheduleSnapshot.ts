@@ -3,7 +3,7 @@ import { useFocusEffect } from 'expo-router';
 import {
   readScheduleCache, refreshScheduleCache, SCHEDULE_CACHE_TTL_MS, type ScheduleCache,
 } from '@/lib/scheduleCache';
-import { getBogotaDayStart } from '@/lib/time';
+import { getLocalDayStart } from '@/lib/time';
 
 export function useScheduleSnapshot(now: number, today: number) {
   const [snapshot, setSnapshot] = useState<ScheduleCache | null>(null);
@@ -13,7 +13,7 @@ export function useScheduleSnapshot(now: number, today: number) {
   const refreshingRef = useRef(false);
   const stale = snapshot !== null && (
     now * 1000 - snapshot.timestamp >= SCHEDULE_CACHE_TTL_MS
-    || getBogotaDayStart(snapshot.timestamp / 1000) !== today
+    || getLocalDayStart(snapshot.timestamp / 1000) !== today
   );
 
   const refresh = useCallback(async () => {

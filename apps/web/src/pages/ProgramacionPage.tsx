@@ -54,19 +54,10 @@ const NEUTRAL_ACCENT = {
   glow: 'hsl(var(--accent-neutral) / 0.18)',
 };
 
-function getBogotaDayOfWeek(dateInput: Date | number): number {
+function getLocalDayOfWeek(dateInput: Date | number): number {
   const timestampInSeconds =
     typeof dateInput === 'number' ? dateInput : Math.floor(dateInput.getTime() / 1000);
-  const date = new Date(timestampInSeconds * 1000);
-  const utcDay = date.getUTCDay();
-  const utcHours = date.getUTCHours();
-
-  // Bogota is UTC-5. If UTC hour < 5, subtracting 5 moves to previous day.
-  if (utcHours < 5) {
-    return (utcDay - 1 + 7) % 7;
-  }
-
-  return utcDay;
+  return new Date(timestampInSeconds * 1000).getDay();
 }
 
 function formatScheduleTime(timestamp: number): string {
@@ -446,7 +437,7 @@ export function ProgramacionPage() {
   const [viewMode, setViewMode] = useState<ViewMode>('categories');
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set());
 
-  const currentDay = getBogotaDayOfWeek(new Date());
+  const currentDay = getLocalDayOfWeek(new Date());
   const [selectedDay, setSelectedDay] = useState(currentDay);
 
   useEffect(() => {
@@ -473,7 +464,7 @@ export function ProgramacionPage() {
 
   const dayPrograms = useMemo<ScheduleItem[]>(() => {
     const programsForDay = schedule
-      .filter(item => getBogotaDayOfWeek(item.start_timestamp) === selectedDay)
+      .filter(item => getLocalDayOfWeek(item.start_timestamp) === selectedDay)
       .sort((a, b) => a.start_timestamp - b.start_timestamp)
       .filter((item, index, self) =>
         index === self.findIndex(i => i.id === item.id && i.start_timestamp === item.start_timestamp)

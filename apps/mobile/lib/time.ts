@@ -2,37 +2,33 @@ import type { ScheduleItem } from '@radio/types';
 import { mergeConsecutiveScheduleItems } from '@radio/api';
 
 /**
- * Time helpers for the mobile app. All schedule times are displayed in the
- * station's timezone (America/Bogota) regardless of the device timezone.
+ * Time helpers for the mobile app. Instants are shown in the device timezone;
+ * station day keys sent to the backend keep the station's timezone.
  */
 
-const BOGOTA_TIME_ZONE = 'America/Bogota';
-const BOGOTA_UTC_OFFSET_SECONDS = 5 * 60 * 60;
 export const SECONDS_PER_DAY = 24 * 60 * 60;
 
 export function formatScheduleTime(timestampInSeconds: number): string {
-  const date = new Date(timestampInSeconds * 1000);
-
   return new Intl.DateTimeFormat('es-CO', {
-    timeZone: BOGOTA_TIME_ZONE,
     hour: '2-digit',
     minute: '2-digit',
     hour12: true,
-  }).format(date);
+  }).format(timestampInSeconds * 1000);
 }
 
-export function getBogotaDayStart(timestamp: number): number {
-  return Math.floor((timestamp - BOGOTA_UTC_OFFSET_SECONDS) / SECONDS_PER_DAY) * SECONDS_PER_DAY
-    + BOGOTA_UTC_OFFSET_SECONDS;
+/** Start of the device's calendar day, in epoch seconds. */
+export function getLocalDayStart(timestamp: number): number {
+  const date = new Date(timestamp * 1000);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() / 1000;
 }
 
 export function formatScheduleWeekday(timestamp: number): string {
-  return new Intl.DateTimeFormat('es-CO', { weekday: 'long', timeZone: BOGOTA_TIME_ZONE })
+  return new Intl.DateTimeFormat('es-CO', { weekday: 'long' })
     .format(timestamp * 1000);
 }
 
 export function formatScheduleDate(timestamp: number): string {
-  return new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'long', timeZone: BOGOTA_TIME_ZONE })
+  return new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'long' })
     .format(timestamp * 1000);
 }
 
@@ -52,30 +48,22 @@ export function getScheduleHighlights(schedule: ScheduleItem[], now: number) {
   return { current, next };
 }
 
-/**
- * Returns the day of the week (0 = Sunday ... 6 = Saturday) for a given date
- * in the Bogota timezone (UTC-5).
- */
-export function getBogotaDayOfWeek(dateInput: Date | number): number {
+/** Day of the week (0 = Sunday ... 6 = Saturday) in the device timezone. */
+export function getLocalDayOfWeek(dateInput: Date | number): number {
   const timestampInSeconds =
     typeof dateInput === 'number'
       ? dateInput
       : Math.floor(dateInput.getTime() / 1000);
-  const date = new Date(timestampInSeconds * 1000);
-  const utcDay = date.getUTCDay();
-  const utcHours = date.getUTCHours();
-
-  // Bogota is UTC-5. If UTC hour < 5, subtracting 5 moves to the previous day.
-  if (utcHours < 5) {
-    return (utcDay - 1 + 7) % 7;
-  }
-
-  return utcDay;
+  return new Date(timestampInSeconds * 1000).getDay();
 }
 
-/** The calendar day of a moment in the station's timezone, as YYYY-MM-DD. */
-function stationDayKey(date: Date): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: BOGOTA_TIME_ZONE }).format(date);
+/** The calendar day of a moment in the device timezone, as YYYY-MM-DD. */
+function localDayKey(date: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
 }
 
 /**
@@ -89,19 +77,17 @@ export function formatPrayerMoment(dateStr: string, now: Date = new Date()): str
   if (Number.isNaN(date.getTime())) return '';
 
   const time = new Intl.DateTimeFormat('es-CO', {
-    timeZone: BOGOTA_TIME_ZONE,
     hour: '2-digit',
     minute: '2-digit',
-    hour12: false,
+    hourCycle: 'h23',
   }).format(date);
 
-  const day = stationDayKey(date);
-  if (day === stationDayKey(now)) return `Hoy, ${time}`;
-  if (day === stationDayKey(new Date(now.getTime() - 86400000))) return `Ayer, ${time}`;
+  const day = localDayKey(date);
+  if (day === localDayKey(now)) return `Hoy, ${time}`;
+  if (day === localDayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return `Ayer, ${time}`;
 
   const sameYear = date.getFullYear() === now.getFullYear();
   const label = new Intl.DateTimeFormat('es-CO', {
-    timeZone: BOGOTA_TIME_ZONE,
     day: 'numeric',
     month: 'short',
     ...(sameYear ? {} : { year: 'numeric' }),

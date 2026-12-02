@@ -9,7 +9,7 @@ import {
   groupSchedulePatterns, guideDate, guideDayLabel, guideDayNumber,
   guideTime, guideTimeRange, guideWeekday, nextAiring, type GuideProgram,
 } from '@/lib/scheduleGuide';
-import { getBogotaDayStart } from '@/lib/time';
+import { getLocalDayStart } from '@/lib/time';
 import { GuideButton, GuideEmpty, GuideIcon, guideStyles, ProgramMark } from './GuideUI';
 
 export function ScheduleSheet({ visible, header, nested, onBack, onClose, children }: {
@@ -119,7 +119,7 @@ export function AiringDetail({ item, program, reminder, onProgram }: {
       <View style={styles.timeBlock}>
         <Text style={styles.dateLabel}>{guideDate(item.start_timestamp)}</Text>
         <Text style={styles.detailTime}>{guideTimeRange(item)}</Text>
-        <Text style={guideStyles.caption}>Hora de Colombia</Text>
+        <Text style={guideStyles.caption}>Hora de tu dispositivo</Text>
         {item.type === 'streamer' && <Text style={guideStyles.copy}>Directo programado</Text>}
       </View>
       {reminder && <ReminderAction {...reminder} />}
@@ -153,7 +153,7 @@ export function ProgramDetail({ program, now, today, stale, changed, reminder, o
           <Text style={[guideStyles.time, styles.nextTime]}>{guideTime(next.start_timestamp)}</Text>
           <View style={guideStyles.grow}>
             <Text style={guideStyles.caption}>Próxima emisión</Text>
-            <Text style={guideStyles.title}>{guideDayLabel(getBogotaDayStart(next.start_timestamp), today)}</Text>
+            <Text style={guideStyles.title}>{guideDayLabel(getLocalDayStart(next.start_timestamp), today)}</Text>
           </View>
           <GuideIcon name="chevron-forward" size={16} />
         </GuideButton>
@@ -165,7 +165,7 @@ export function ProgramDetail({ program, now, today, stale, changed, reminder, o
       {reminder && <ReminderAction {...reminder} />}
       <View style={styles.patterns}>
         <Text accessibilityRole="header" style={guideStyles.heading}>Horarios de la guía</Text>
-        <Text style={guideStyles.caption}>Hora de Colombia</Text>
+        <Text style={guideStyles.caption}>Hora de tu dispositivo</Text>
         {patterns.map((pattern) => (
           <View key={pattern.key} style={[guideStyles.divider, styles.pattern]}>
             <Text style={styles.dateLabel} accessibilityLabel={pattern.dates.map((day) => guideDayLabel(day, today)).join(', ')}>

@@ -1,18 +1,15 @@
 import type { ScheduleCategorySummary, ScheduleItem } from '@radio/types';
 import { formatScheduleTitle, normalizeTitle } from './formatMedia';
-import { getBogotaDayStart, getScheduleForDay, isScheduledNow, SECONDS_PER_DAY } from './time';
+import { getLocalDayStart, getScheduleForDay, isScheduledNow, SECONDS_PER_DAY } from './time';
 
 export const GUIDE_DAYS = 7;
-const STATION_FORMAT = { timeZone: 'America/Bogota' } as const;
-const weekday = new Intl.DateTimeFormat('es-CO', { ...STATION_FORMAT, weekday: 'short' });
-const dayNumber = new Intl.DateTimeFormat('es-CO', { ...STATION_FORMAT, day: 'numeric' });
-const fullDate = new Intl.DateTimeFormat('es-CO', { ...STATION_FORMAT, weekday: 'long', day: 'numeric', month: 'long' });
+const weekday = new Intl.DateTimeFormat('es-CO', { weekday: 'short' });
+const dayNumber = new Intl.DateTimeFormat('es-CO', { day: 'numeric' });
+const fullDate = new Intl.DateTimeFormat('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
+const clock = new Intl.DateTimeFormat('es-CO', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 export function guideTime(timestamp: number): string {
-  const minutes = Math.floor((timestamp - getBogotaDayStart(timestamp)) / 60);
-  const hour = String(Math.floor(minutes / 60)).padStart(2, '0');
-  const minute = String(minutes % 60).padStart(2, '0');
-  return hour + ':' + minute;
+  return clock.format(timestamp * 1000);
 }
 export const guideDate = (timestamp: number) => fullDate.format(timestamp * 1000);
 export const guideWeekday = (timestamp: number) => weekday.format(timestamp * 1000).replace('.', '');
@@ -25,7 +22,7 @@ export function guideDayLabel(timestamp: number, today: number): string {
 
 export function guideTimeRange(item: ScheduleItem, dateStyle: 'dated' | 'relative' = 'dated'): string {
   const { start_timestamp: start, end_timestamp: end } = item;
-  const days = (getBogotaDayStart(end) - getBogotaDayStart(start)) / SECONDS_PER_DAY;
+  const days = Math.round((getLocalDayStart(end) - getLocalDayStart(start)) / SECONDS_PER_DAY);
   const range = `${guideTime(start)} – ${guideTime(end)}`;
   if (days === 0) return range;
   if (dateStyle === 'relative') return range + (days === 1 ? ' del día siguiente' : ' · ' + days + ' días después');
@@ -87,7 +84,8 @@ export function buildScheduleGuide(items: ScheduleItem[], firstDay: number) {
     byAiring: new Map(airings.map((item) => [airingKey(item), item])),
     programs: [...byProgram.values()].sort((a, b) => a.title.localeCompare(b.title, 'es')),
     days: Array.from({ length: GUIDE_DAYS }, (_, index) => {
-      const date = firstDay + index * SECONDS_PER_DAY;
+      const base = new Date(firstDay * 1000);
+      const date = new Date(base.getFullYear(), base.getMonth(), base.getDate() + index).getTime() / 1000;
       return { date, airings: getScheduleForDay(airings, date) };
     }),
   };
@@ -107,7 +105,7 @@ export function airingPeriod(item: ScheduleItem, day: number): string {
 export function agendaHighlights(airings: ScheduleItem[], now: number, today: number) {
   const current = airings.filter((item) => isScheduledNow(item, now));
   const next = nextAiring(airings, now);
-  return { current, next, nextIsToday: !!next && getBogotaDayStart(next.start_timestamp) === today };
+  return { current, next, nextIsToday: !!next && getLocalDayStart(next.start_timestamp) === today };
 }
 
 interface SchedulePattern {
@@ -119,7 +117,7 @@ interface SchedulePattern {
 export function groupSchedulePatterns(airings: ScheduleItem[]): SchedulePattern[] {
   const byDay = new Map<number, ScheduleItem[]>();
   for (const item of airings) {
-    const date = getBogotaDayStart(item.start_timestamp);
+    const date = getLocalDayStart(item.start_timestamp);
     const day = byDay.get(date);
     if (day) day.push(item);
     else byDay.set(date, [item]);

@@ -153,7 +153,7 @@ export function ScheduleAgenda({
               </GuideButton>
             )}
           </View>
-          <Text style={guideStyles.caption}>Hora de Colombia</Text>
+          <Text style={guideStyles.caption}>Hora de tu dispositivo</Text>
           {canShowHighlights && (current || next || highlights.current.length > 1) && (
             <View style={styles.highlights}>
               {highlights.current.length > 1 ? (
