@@ -37,6 +37,8 @@ import { initPerf, markStartupStage } from '@/lib/perf';
 import { installErrorReporting, reportAppOpen } from '@/lib/telemetryClient';
 import { StationEventSource } from '@/lib/ssePolyfill';
 
+const MAINTENANCE_POLL_INTERVAL_MS = 60_000;
+
 // Polyfill global EventSource para useAzuraCast (packages/api usa EventSource global)
 // En RN no existe por defecto. Ver apps/mobile/lib/ssePolyfill.ts para por qué
 // esta implementación necesita fijar el fin de línea del stream.
@@ -123,20 +125,52 @@ export default function RootLayout() {
     }
   }, [fontsLoaded, fontError]);
 
-  // Coming back to the app is the moment to notice that a maintenance window
-  // started or ended while it was in the background. There is no polling.
+  // Check immediately on foreground and poll only while the app is active.
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') return;
+    if (!appIsReady) return;
 
-      void fetchMaintenanceStatus(BACKEND_URL, 2500).then((check) => {
+    let interval: ReturnType<typeof setInterval> | null = null;
+    let requestInFlight = false;
+
+    const refreshMaintenance = async () => {
+      if (requestInFlight) return;
+
+      requestInFlight = true;
+      try {
+        const check = await fetchMaintenanceStatus(BACKEND_URL, 2500);
         if (check.state === 'enabled') setMaintenance(check.status);
         if (check.state === 'disabled') setMaintenance(null);
-      });
+      } finally {
+        requestInFlight = false;
+      }
+    };
+
+    const startPolling = () => {
+      if (interval !== null) return;
+
+      void refreshMaintenance();
+      interval = setInterval(() => void refreshMaintenance(), MAINTENANCE_POLL_INTERVAL_MS);
+    };
+
+    const stopPolling = () => {
+      if (interval === null) return;
+
+      clearInterval(interval);
+      interval = null;
+    };
+
+    if (AppState.currentState === 'active') startPolling();
+
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') startPolling();
+      else stopPolling();
     });
 
-    return () => subscription.remove();
-  }, []);
+    return () => {
+      stopPolling();
+      subscription.remove();
+    };
+  }, [appIsReady]);
 
   useEffect(() => {
     const sub = Notifications.addPushTokenListener((tokenData) => {

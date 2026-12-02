@@ -172,14 +172,16 @@ export function useBible(isOpen: boolean) {
     if (!isOpen) return;
     const controller = new AbortController();
     async function loadTranslations() {
-      const useServerList = (data: BibleTranslation[]) => {
+      const applyTranslations = (data: BibleTranslation[]) => {
         setTranslations(data);
-        const active = data.find((item) => item.isDefault) ?? data[0];
+        const active = data.find((item) => item.isDefault === true);
         if (!active) {
           setCurrentTranslation('');
           setBooks([]);
           setChapterData(null);
-          setError('No hay traducciones disponibles.');
+          setError(data.length > 0
+            ? 'No se pudo confirmar la versión de la Biblia.'
+            : 'No hay traducciones disponibles.');
           setIsLoading(false);
           return;
         }
@@ -189,19 +191,20 @@ export function useBible(isOpen: boolean) {
 
       try {
         const res = await fetch(`${API_BASE}/translations`, {
-          cache: 'no-cache',
+          // React Native's Android fetch uses OkHttp and ignores the Fetch cache mode.
+          headers: { 'Cache-Control': 'no-cache' },
           signal: controller.signal,
         });
         if (!res.ok) throw new Error('No se pudo cargar la traducción.');
         const data = (await res.json()) as BibleTranslation[];
         if (controller.signal.aborted) return;
-        useServerList(data);
+        applyTranslations(data);
         await setCachedData('translations', data);
       } catch {
         if (controller.signal.aborted) return;
         const cached = await getCachedData<BibleTranslation[]>('translations', TRANSLATIONS_CACHE_TTL_MS);
         if (controller.signal.aborted) return;
-        if (cached) useServerList(cached);
+        if (cached) applyTranslations(cached);
         else {
           setError('No se pudo cargar la traducción.');
           setIsLoading(false);
