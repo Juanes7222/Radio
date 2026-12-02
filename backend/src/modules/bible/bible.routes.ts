@@ -2,21 +2,16 @@ import { Router, type Request, type Response } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../infrastructure/database/prisma";
 import { getTodayReading } from "../rotation/rotation.service";
-import { getTextSetting } from "../settings/settings.cache";
 import { asyncHandler } from "../../shared/errors/async-handler";
 import { logger } from "../../shared/logger/logger";
 import { isValidBookOrder } from "./bookCatalog";
 import { parseQueryReference } from "./reference-parser";
+import { getReadingTranslation, listBibleTranslations } from "./bibleTranslation.service";
 
 const router = Router();
 
-/** The station translation is operator configuration, not a build-time constant. */
-const stationTranslationAbbreviation = (): string => getTextSetting("bible.defaultTranslation");
-
-// Bible content is static between imports, so it can be cached aggressively
-// by CDNs and browsers (the client also mirrors it with a local TTL).
-function setStaticCache(res: Response): void {
-  res.setHeader("Cache-Control", "public, max-age=86400");
+function setContentCache(res: Response, explicitTranslation: boolean): void {
+  res.setHeader("Cache-Control", explicitTranslation ? "public, max-age=86400" : "public, no-cache");
 }
 
 function setShortCache(res: Response): void {
@@ -212,30 +207,20 @@ router.get(
 router.get(
   "/translations",
   asyncHandler(async (_req: Request, res: Response) => {
-    // This list carries the operator's chosen translation, so it cannot sit
-    // behind the day-long cache reserved for the immutable chapter text.
-    setShortCache(res);
-    const translations = await prisma.bibleTranslation.findMany({
-      orderBy: { abbreviation: "asc" },
-    });
-    const marked = translations.map((translation) => ({
-      ...translation,
-      isDefault: translation.abbreviation === stationTranslationAbbreviation(),
-    }));
-    // The configured default leads even when its abbreviation sorts last.
-    marked.sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
-    res.json(marked);
+    setContentCache(res, false);
+    res.json(await listBibleTranslations());
   }),
 );
 
 router.get(
   "/books",
   asyncHandler(async (req: Request, res: Response) => {
-    setStaticCache(res);
-    if (req.query.translation !== undefined && asString(req.query.translation) === null) {
+    const translation = asString(req.query.translation);
+    if (req.query.translation !== undefined && translation === null) {
       return res.status(400).json({ error: "Invalid translation parameter" });
     }
-    const translationAbbr = asString(req.query.translation) ?? stationTranslationAbbreviation();
+    const translationAbbr = translation ?? await getReadingTranslation();
+    setContentCache(res, translation !== null);
 
     const books = await prisma.bibleBook.findMany({
       where: { translation: { abbreviation: translationAbbr } },
@@ -249,16 +234,17 @@ router.get(
 router.get(
   "/chapters",
   asyncHandler(async (req: Request, res: Response) => {
-    setStaticCache(res);
-    if (req.query.translation !== undefined && asString(req.query.translation) === null) {
+    const translation = asString(req.query.translation);
+    if (req.query.translation !== undefined && translation === null) {
       return res.status(400).json({ error: "Invalid translation parameter" });
     }
-    const translationAbbr = asString(req.query.translation) ?? stationTranslationAbbreviation();
 
     const selector = parseBookSelector(req.query.order, req.query.book);
     if (!selector) {
       return res.status(400).json({ error: "A valid book order or book parameter is required" });
     }
+    const translationAbbr = translation ?? await getReadingTranslation();
+    setContentCache(res, translation !== null);
 
     const chapters = await prisma.bibleChapter.findMany({
       where: {
@@ -273,11 +259,10 @@ router.get(
 router.get(
   "/chapter",
   asyncHandler(async (req: Request, res: Response) => {
-    setStaticCache(res);
-    if (req.query.translation !== undefined && asString(req.query.translation) === null) {
+    const translation = asString(req.query.translation);
+    if (req.query.translation !== undefined && translation === null) {
       return res.status(400).json({ error: "Invalid translation parameter" });
     }
-    const translationAbbr = asString(req.query.translation) ?? stationTranslationAbbreviation();
 
     const selector = parseBookSelector(req.query.order, req.query.book);
     const chapterRaw = asString(req.query.chapter);
@@ -290,12 +275,14 @@ router.get(
       return res.status(400).json({ error: "Invalid chapter parameter" });
     }
 
+    const translationAbbr = translation ?? await getReadingTranslation();
     const chapterData = await getChapterWithVerses(selector, chapterNumber, translationAbbr);
 
     if (!chapterData) {
       return res.status(404).json({ error: "Chapter not found" });
     }
 
+    setContentCache(res, translation !== null);
     res.json({
       translation: chapterData.book.translation,
       book: chapterData.book,
@@ -308,15 +295,16 @@ router.get(
 router.get(
   "/search",
   asyncHandler(async (req: Request, res: Response) => {
-    if (req.query.translation !== undefined && asString(req.query.translation) === null) {
+    const translation = asString(req.query.translation);
+    if (req.query.translation !== undefined && translation === null) {
       return res.status(400).json({ error: "Invalid translation parameter" });
     }
-    const translationAbbr = asString(req.query.translation) ?? stationTranslationAbbreviation();
 
     const q = asString(req.query.q);
     if (!q) {
       return res.status(400).json({ error: "Search query is required" });
     }
+    const translationAbbr = translation ?? await getReadingTranslation();
 
     const terms = q.split(/\s+/).filter(Boolean);
     const reference = parseQueryReference(q);

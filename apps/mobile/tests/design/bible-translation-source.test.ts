@@ -23,6 +23,16 @@ describe('bible translation source', () => {
     expect(panel).not.toMatch(/\{currentTranslation\}/);
   });
 
+  it('refreshes the station version when the reader opens and falls back to the saved list after a request failure', () => {
+    const hook = read('hooks/useBible.ts');
+    const panel = read('components/bible/BiblePanel.tsx');
+
+    expect(panel).toContain('useBible(isOpen)');
+    expect(hook).toMatch(/fetch\([^\n]*\/translations[^\n]*\n\s*cache: 'no-cache'/);
+    expect(hook).toMatch(/catch \{\s*if \(controller.signal.aborted\) return;\s*const cached = await getCachedData<BibleTranslation\[\]>\('translations'/);
+    expect(hook).toMatch(/loadTranslations\(\);[\s\S]*?\}, \[isOpen\]\);/);
+  });
+
   it('does not hardcode a translation in the daily verse', () => {
     expect(read('hooks/useDailyVerse.ts')).not.toMatch(/translation=/);
   });

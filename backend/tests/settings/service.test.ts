@@ -7,14 +7,27 @@ import { currentRows, getSetting, resetCache, settingSource } from "../../src/mo
  * rejects before the first query or needs a query to fail on purpose, so the
  * suite needs no database, no fixture and no migrations.
  */
-const { findMany } = vi.hoisted(() => ({ findMany: vi.fn() }));
+const { findMany, listTranslations, findTranslation, upsert, logChange, transaction } = vi.hoisted(() => ({
+  findMany: vi.fn(),
+  listTranslations: vi.fn(),
+  findTranslation: vi.fn(),
+  upsert: vi.fn(),
+  logChange: vi.fn(),
+  transaction: vi.fn(),
+}));
 
 vi.mock("../../src/infrastructure/database/prisma", () => ({
-  prisma: { stationSetting: { findMany } },
+  prisma: {
+    stationSetting: { findMany, upsert },
+    stationSettingChange: { create: logChange },
+    bibleTranslation: { findMany: listTranslations, findFirst: findTranslation },
+    $transaction: transaction,
+  },
 }));
 
 // Imported after the mock above, which vitest hoists ahead of every import.
-import { applyPatch, hydrateSettings, resetKeys } from "../../src/modules/settings/settings.service";
+import { getReadingTranslation, listBibleTranslations } from "../../src/modules/bible/bibleTranslation.service";
+import { applyPatch, hydrateSettings, readSettings, resetKeys } from "../../src/modules/settings/settings.service";
 
 const row = {
   key: "health.emailEnabled",
@@ -27,7 +40,7 @@ const row = {
 let logged: string[] = [];
 
 beforeEach(() => {
-  findMany.mockReset();
+  vi.resetAllMocks();
   resetCache();
   logged = [];
 
@@ -97,6 +110,62 @@ describe("applyPatch", () => {
   it("reports nothing applied for an empty patch", async () => {
     await expect(applyPatch({}, "admin@radio")).resolves.toEqual({ applied: [] });
     expect(findMany).not.toHaveBeenCalled();
+  });
+
+  it("rejects a translation without text before saving any setting", async () => {
+    findTranslation.mockResolvedValue(null);
+
+    const error = await rejection(
+      applyPatch({ "bible.defaultTranslation": "rvr1960", "health.emailEnabled": false }, "admin@radio")
+    );
+
+    expect(error.statusCode).toBe(400);
+    expect(findTranslation).toHaveBeenCalledWith(expect.objectContaining({
+      where: { abbreviation: "RVR1960", books: { some: { chapters: { some: { verses: { some: {} } } } } } },
+    }));
+    expect(transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("Bible translation in settings", () => {
+  const reinaValera = { id: "1960", abbreviation: "RVR1960", name: "Reina Valera 1960" };
+  const gomez = { id: "2004", abbreviation: "RVG2004", name: "Reina-Valera Gómez 2004" };
+  const bibleSetting = async () => (await readSettings())
+    .find((section) => section.id === "bible")?.items
+    .find((item) => item.key === "bible.defaultTranslation");
+
+  it("shows the fallback the public reader uses when the configured translation has no text", async () => {
+    findMany.mockResolvedValue([]);
+    listTranslations.mockResolvedValue([gomez]);
+
+    await expect(getReadingTranslation()).resolves.toBe("RVG2004");
+    const setting = await bibleSetting();
+    expect(setting?.value).toBe("RVR1960");
+    expect(setting?.choices?.active?.value).toBe("RVG2004");
+    expect(setting?.choices?.options.map((option) => option.value)).toEqual(["RVG2004"]);
+  });
+
+  it("makes a saved translation the active version for both the API and panel", async () => {
+    const key = "bible.defaultTranslation";
+    const stored = { ...row, key, value: "RVG2004" };
+    findMany.mockResolvedValueOnce([]).mockResolvedValue([stored]);
+    listTranslations.mockResolvedValue([reinaValera, gomez]);
+    findTranslation.mockResolvedValue({ id: gomez.id });
+
+    await expect(applyPatch({ [key]: "rvg2004" }, "admin@radio")).resolves.toEqual({ applied: [key] });
+    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { key },
+      update: { value: "RVG2004", updatedBy: "admin@radio" },
+    }));
+    expect(logChange).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ key, newValue: "RVG2004" }),
+    }));
+    await expect(getReadingTranslation()).resolves.toBe("RVG2004");
+    await expect(listBibleTranslations()).resolves.toEqual([
+      { ...gomez, isDefault: true },
+      { ...reinaValera, isDefault: false },
+    ]);
+    expect((await bibleSetting())?.choices?.active?.value).toBe("RVG2004");
   });
 });
 

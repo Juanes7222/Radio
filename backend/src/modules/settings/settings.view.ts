@@ -1,31 +1,16 @@
+import type { StationSettingValue } from "@radio/types";
 import { resolveFromRows } from "./settings.cache";
 import { SETTING_SECTIONS, SETTINGS_CATALOG, getDefinition } from "./settings.catalog";
 import type {
   SettingDefinition,
-  SettingFieldType,
   SettingRow,
   SettingSectionId,
-  SettingSource,
-  SettingValue,
 } from "./settings.types";
+
+export type { StationSettingValue } from "@radio/types";
 
 /** What the change log stores instead of a sensitive value. */
 export const REDACTED_PLACEHOLDER = "(oculto)";
-
-export interface StationSettingValue {
-  key: string;
-  label: string;
-  description: string;
-  type: SettingFieldType;
-  value: SettingValue | null;
-  source: SettingSource;
-  unit: string | null;
-  min: number | null;
-  max: number | null;
-  requiresRestart: boolean;
-  updatedAt: string | null;
-  updatedBy: string | null;
-}
 
 export interface StationSettingsSection {
   id: SettingSectionId;

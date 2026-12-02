@@ -48,6 +48,7 @@ export function useDailyVerse(): DailyVerse | null {
 
     fetch(
       `${BACKEND_URL}/api/bible/chapter?book=${encodeURIComponent(passage.book)}&chapter=${passage.chapter}`,
+      { cache: 'no-cache' },
     )
       .then((res) => (res.ok ? res.json() : null))
       .then((data: BibleQueryResponse | null) => {

@@ -5,16 +5,16 @@ import { apiUrl } from '@/config';
 
 const API_BASE = apiUrl('/api/bible');
 
-export function useBible() {
+export function useBible(isOpen: boolean) {
   const [translations, setTranslations] = useState<BibleTranslation[]>([]);
   const [books, setBooks] = useState<BibleBook[]>([]);
   
-  const [currentTranslation, setCurrentTranslation] = useState<string>('RVR1960');
+  const [currentTranslation, setCurrentTranslation] = useState('');
   const [currentBook, setCurrentBook] = useState<string>('Génesis');
   const [currentChapter, setCurrentChapter] = useState<number>(1);
   
   const [chapterData, setChapterData] = useState<BibleQueryResponse | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isEmpty, setIsEmpty] = useState(false);
 
@@ -23,66 +23,94 @@ export function useBible() {
 
   // Fetch books
   useEffect(() => {
+    if (!isOpen || !currentTranslation) return;
+    const controller = new AbortController();
+    setBooks([]);
     async function loadBooks() {
       try {
-        const res = await fetch(`${API_BASE}/books?translation=${currentTranslation}`);
+        const res = await fetch(`${API_BASE}/books?translation=${currentTranslation}`, {
+          signal: controller.signal,
+        });
         if (res.ok) {
           const data = await res.json();
-          setBooks(data);
+          if (!controller.signal.aborted) setBooks(data);
         }
       } catch (err) {
-        console.error('Error fetching books:', err);
+        if (!controller.signal.aborted) console.error('Error fetching books:', err);
       }
     }
     loadBooks();
-  }, [currentTranslation]);
+    return () => controller.abort();
+  }, [isOpen, currentTranslation]);
 
   useEffect(() => {
+    if (!isOpen || !currentTranslation) return;
+    const controller = new AbortController();
+    setIsLoading(true);
+    setError(null);
+    setChapterData(null);
+    setIsEmpty(false);
     async function loadData() {
-      setIsLoading(true);
-      setIsEmpty(false);
       try {
-        const res = await fetch(`${API_BASE}/chapter?translation=${currentTranslation}&book=${currentBook}&chapter=${currentChapter}`);
+        const res = await fetch(
+          `${API_BASE}/chapter?translation=${currentTranslation}&book=${encodeURIComponent(currentBook)}&chapter=${currentChapter}`,
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted) return;
         if (res.ok) {
           const data = await res.json();
-          setChapterData(data);
+          if (!controller.signal.aborted) setChapterData(data);
         } else if (res.status === 404) {
           setIsEmpty(true);
-          setChapterData(null);
         } else {
-          setError(`Error ${res.status}: ${res.statusText}`);
+          setError('No se pudo cargar el capítulo.');
         }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Error fetching bible');
+      } catch {
+        if (!controller.signal.aborted) setError('No se pudo cargar el capítulo.');
       } finally {
-        setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       }
     }
 
     loadData();
-  }, [currentTranslation, currentBook, currentChapter]);
+    return () => controller.abort();
+  }, [isOpen, currentTranslation, currentBook, currentChapter]);
 
   useEffect(() => {
+    if (!isOpen) return;
+    const controller = new AbortController();
     async function loadTranslations() {
       try {
-        const res = await fetch(`${API_BASE}/translations`);
-
-        if (res.ok) {
-          const data = await res.json();
-
-          setTranslations(data);
-
-          if (data.length > 0) {
-            setCurrentTranslation(data[0].abbreviation);
-          }
+        const res = await fetch(`${API_BASE}/translations`, {
+          cache: 'no-cache',
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error('No se pudo cargar la traducción.');
+        const data = (await res.json()) as BibleTranslation[];
+        if (controller.signal.aborted) return;
+        setTranslations(data);
+        const active = data.find((item) => item.isDefault) ?? data[0];
+        if (active) {
+          setError(null);
+          setCurrentTranslation(active.abbreviation);
+        } else {
+          setCurrentTranslation('');
+          setBooks([]);
+          setChapterData(null);
+          setError('No hay traducciones disponibles.');
+          setIsLoading(false);
         }
-      } catch (err) {
-        console.error('Error fetching translations:', err);
+      } catch {
+        if (!controller.signal.aborted) {
+          setError('No se pudo cargar la traducción.');
+          setIsLoading(false);
+        }
       }
     }
 
     loadTranslations();
-  }, []);
+    return () => controller.abort();
+  }, [isOpen]);
 
   return {
     translations,

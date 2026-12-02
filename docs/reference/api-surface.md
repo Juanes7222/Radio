@@ -28,8 +28,8 @@ listener: no station credentials, no internal ids beyond what the client needs.
 | Method | Path | Auth | Notes |
 | --- | --- | --- | --- |
 | GET | `/api/bible/reading/today` | public | `null` when no rotation ran today |
-| GET | `/api/bible/translations` | public | Published translations only |
-| GET | `/api/bible/books` | public | Defaults `translation` to `RVR1960` |
+| GET | `/api/bible/translations` | public | Lists versions with readable text and puts the active version first with `isDefault: true` |
+| GET | `/api/bible/books` | public | Uses the active version when `translation` is omitted |
 | GET | `/api/bible/chapters` | public | Requires book |
 | GET | `/api/bible/chapter` | public | Verses of one chapter |
 | GET | `/api/bible/search` | public | Full-text search |

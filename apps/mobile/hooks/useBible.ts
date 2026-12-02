@@ -47,7 +47,7 @@ interface SavedReadingPosition {
   chapter?: number;
 }
 
-export function useBible() {
+export function useBible(isOpen: boolean) {
   const [translations, setTranslations] = useState<BibleTranslation[]>([]);
   const [books, setBooks] = useState<BibleBook[]>([]);
 
@@ -98,96 +98,120 @@ export function useBible() {
 
   // Fetch books
   useEffect(() => {
-    if (!currentTranslation) return;
+    if (!isOpen || !currentTranslation) return;
+    const controller = new AbortController();
+    setBooks([]);
     async function loadBooks() {
       const cacheKey = `books:${currentTranslation}`;
       const cached = await getCachedData<BibleBook[]>(cacheKey);
+      if (controller.signal.aborted) return;
       if (cached) {
         setBooks(cached);
         return;
       }
       try {
-        const res = await fetch(`${API_BASE}/books?translation=${currentTranslation}`);
+        const res = await fetch(`${API_BASE}/books?translation=${currentTranslation}`, {
+          signal: controller.signal,
+        });
         if (res.ok) {
           const data = await res.json();
+          if (controller.signal.aborted) return;
           setBooks(data);
           await setCachedData(cacheKey, data);
         }
       } catch (err) {
-        console.error('Error fetching books:', err);
+        if (!controller.signal.aborted) console.error('Error fetching books:', err);
       }
     }
     loadBooks();
-  }, [currentTranslation]);
+    return () => controller.abort();
+  }, [isOpen, currentTranslation]);
 
   useEffect(() => {
-    if (!currentTranslation) return;
+    if (!isOpen || !currentTranslation) return;
+    const controller = new AbortController();
+    setIsLoading(true);
+    setError(null);
+    setChapterData(null);
     async function loadData() {
       const cacheKey = `chapter:${currentTranslation}:${currentBook}:${currentChapter}`;
       const cached = await getCachedData<BibleQueryResponse>(cacheKey);
-      if (cached) {
+      if (controller.signal.aborted) return;
+      if (cached?.translation?.abbreviation === currentTranslation) {
         setChapterData(cached);
         setIsLoading(false);
         return;
       }
-      setIsLoading(true);
       try {
-        const res = await fetch(`${API_BASE}/chapter?translation=${currentTranslation}&book=${currentBook}&chapter=${currentChapter}`);
+        const res = await fetch(
+          `${API_BASE}/chapter?translation=${currentTranslation}&book=${encodeURIComponent(currentBook)}&chapter=${currentChapter}`,
+          { signal: controller.signal },
+        );
         if (res.ok) {
-           const data = await res.json();
-           setChapterData(data);
-           await setCachedData(cacheKey, data);
-        } else {
-           // Si no encuentra los datos, será porque no hemos sembrado la Base de Datos
-           console.warn('DB might not be seeded yet.');
+          const data = (await res.json()) as BibleQueryResponse;
+          if (controller.signal.aborted) return;
+          setChapterData(data);
+          if (data.translation.abbreviation === currentTranslation) {
+            await setCachedData(cacheKey, data);
+          }
         }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Error fetching bible');
+      } catch {
+        if (!controller.signal.aborted) {
+          setError('No se pudo cargar el capítulo.');
+        }
       } finally {
-        setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       }
     }
     
     loadData();
-  }, [currentTranslation, currentBook, currentChapter]);
+    return () => controller.abort();
+  }, [isOpen, currentTranslation, currentBook, currentChapter]);
 
   useEffect(() => {
+    if (!isOpen) return;
+    const controller = new AbortController();
     async function loadTranslations() {
       const useServerList = (data: BibleTranslation[]) => {
         setTranslations(data);
         const active = data.find((item) => item.isDefault) ?? data[0];
         if (!active) {
-          setError('No hay traducciones disponibles');
+          setCurrentTranslation('');
+          setBooks([]);
+          setChapterData(null);
+          setError('No hay traducciones disponibles.');
           setIsLoading(false);
           return;
         }
+        setError(null);
         setCurrentTranslation(active.abbreviation);
       };
 
-      const cached = await getCachedData<BibleTranslation[]>('translations', TRANSLATIONS_CACHE_TTL_MS);
-      if (cached) {
-        useServerList(cached);
-        return;
-      }
       try {
-        const res = await fetch(`${API_BASE}/translations`);
-
-        if (res.ok) {
-          const data = (await res.json()) as BibleTranslation[];
-          await setCachedData('translations', data);
-          useServerList(data);
-        } else {
-          setError('No se pudo cargar la traducción');
+        const res = await fetch(`${API_BASE}/translations`, {
+          cache: 'no-cache',
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error('No se pudo cargar la traducción.');
+        const data = (await res.json()) as BibleTranslation[];
+        if (controller.signal.aborted) return;
+        useServerList(data);
+        await setCachedData('translations', data);
+      } catch {
+        if (controller.signal.aborted) return;
+        const cached = await getCachedData<BibleTranslation[]>('translations', TRANSLATIONS_CACHE_TTL_MS);
+        if (controller.signal.aborted) return;
+        if (cached) useServerList(cached);
+        else {
+          setError('No se pudo cargar la traducción.');
           setIsLoading(false);
         }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Error fetching bible');
-        setIsLoading(false);
       }
     }
 
     loadTranslations();
-  }, []);
+    return () => controller.abort();
+  }, [isOpen]);
 
   return {
     translations,

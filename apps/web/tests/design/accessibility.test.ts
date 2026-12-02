@@ -67,4 +67,16 @@ describe("web accessibility", () => {
       expect(css, `${selector} is missing a focus style`).toContain(selector);
     }
   });
+
+  it("gives translation choices a named group and keyboard-visible focus", () => {
+    const card = read("src/pages/admin/settings/SettingsSectionCard.tsx");
+    const choices = card.slice(card.indexOf("function SettingChoices"), card.indexOf("function SettingField"));
+
+    expect(choices).toMatch(/<fieldset[^>]*aria-describedby=/);
+    expect(choices).toContain("<legend");
+    expect(choices).toMatch(/<label[\s\S]*?htmlFor=/);
+    expect(choices).toMatch(/<input[\s\S]*?type='radio'[\s\S]*?name=\{item.key\}/);
+    expect(choices).toContain("focus-visible:outline-ring");
+    expect(choices).toContain("min-h-12");
+  });
 });

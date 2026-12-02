@@ -1,7 +1,9 @@
-import type { StationSettingChange } from "@radio/types";
+import type { BibleTranslation, StationSettingChange, StationSettingChoice } from "@radio/types";
 import { prisma } from "../../infrastructure/database/prisma";
 import { AppError } from "../../shared/errors/app-error";
 import { logger } from "../../shared/logger/logger";
+import { hasReadableBibleTranslation, listBibleTranslations } from "../bible/bibleTranslation.service";
+import { isSelectableBibleTranslation } from "../bible/bibleTranslations";
 import { getDefinition } from "./settings.catalog";
 import { hydrateFromRows } from "./settings.cache";
 import { normalizeSettingValue, parseSettingInput } from "./settings.validation";
@@ -20,6 +22,7 @@ import type { SettingRow } from "./settings.types";
 const CHANGE_RETENTION_DAYS = 180;
 
 const MS_PER_DAY = 86_400_000;
+const BIBLE_TRANSLATION_KEY = "bible.defaultTranslation";
 
 /**
  * Loads the stored settings into the module cache.
@@ -49,7 +52,29 @@ export async function readSettings(): Promise<StationSettingsSection[]> {
   const rows = await prisma.stationSetting.findMany();
   const entries: Array<[string, SettingRow]> = rows.map((row) => [row.key, row]);
 
-  return buildSettingsView(new Map(entries));
+  const sections = buildSettingsView(new Map(entries));
+  const bible = sections.find((section) => section.id === "bible");
+  const setting = bible?.items.find((item) => item.key === BIBLE_TRANSLATION_KEY);
+  if (typeof setting?.value === "string") {
+    const translations = await listBibleTranslations(setting.value);
+    const active = translations.find((translation) => translation.isDefault);
+    setting.choices = {
+      active: active ? bibleTranslationChoice(active) : null,
+      options: translations
+        .filter((translation) => isSelectableBibleTranslation(translation.abbreviation))
+        .sort((a, b) => a.abbreviation.localeCompare(b.abbreviation))
+        .map(bibleTranslationChoice),
+    };
+  }
+
+  return sections;
+}
+
+function bibleTranslationChoice(translation: BibleTranslation): StationSettingChoice {
+  return {
+    value: translation.abbreviation,
+    label: `${translation.name} (${translation.abbreviation})`,
+  };
 }
 
 /**
@@ -72,6 +97,11 @@ export async function applyPatch(
   });
 
   if (entries.length === 0) return { applied: [] };
+
+  const bibleTranslation = entries.find((entry) => entry.key === BIBLE_TRANSLATION_KEY);
+  if (bibleTranslation && !(await hasReadableBibleTranslation(bibleTranslation.text))) {
+    throw new AppError(400, `La traducción ${bibleTranslation.text} aún no tiene texto cargado.`);
+  }
 
   const previous = await currentRowValues();
 

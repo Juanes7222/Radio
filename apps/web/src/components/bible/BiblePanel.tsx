@@ -22,7 +22,7 @@ function portalHost(): HTMLElement | null {
 }
 
 export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
-  const { chapterData, isLoading, currentBook, currentChapter, currentTranslation, actions, books } = useBible();
+  const { chapterData, isLoading, error, currentBook, currentChapter, currentTranslation, actions, books } = useBible(isOpen);
   const [isNavOpen, setIsNavOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
@@ -73,7 +73,7 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
                   <BookOpen className="w-4 h-4 text-primary" />
                 </span>
                 <div>
-                  <p className="text-sm font-semibold leading-none">{currentTranslation}</p>
+                  <p className="text-sm font-semibold leading-none">{chapterData?.translation.abbreviation ?? currentTranslation}</p>
                   <p className="text-[11px] font-mono tracking-widest uppercase text-muted-foreground">Biblia · Atajos ← → /</p>
                 </div>
               </div>
@@ -130,7 +130,7 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
                   </motion.div>
                 ) : (
                   <div className="h-[50vh] flex items-center justify-center text-muted-foreground">
-                    No se encontró el contenido.
+                    {error ?? 'No se encontró el contenido.'}
                   </div>
                 )}
               </div>

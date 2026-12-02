@@ -1316,6 +1316,11 @@ export type SettingFieldType = "number" | "boolean" | "text" | "emailList";
 /** De dónde viene el valor efectivo ahora mismo. */
 export type SettingSource = "panel" | "env" | "default";
 
+export interface StationSettingChoice {
+  value: string;
+  label: string;
+}
+
 export interface StationSettingValue {
   key: string;
   label: string;
@@ -1326,6 +1331,10 @@ export interface StationSettingValue {
    * el backend rechaza el número antes de invocar el parseo del catálogo.
    */
   value: string | number | boolean | string[] | null;
+  choices?: {
+    options: StationSettingChoice[];
+    active: StationSettingChoice | null;
+  };
   source: SettingSource;
   unit: string | null;
   min: number | null;

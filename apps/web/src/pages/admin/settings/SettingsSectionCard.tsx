@@ -19,6 +19,59 @@ const SOURCE_LABELS: Record<SettingSource, string> = {
 const RESTART_NOTICE =
   'Este valor se lee al arrancar el servicio: el cambio surte efecto cuando se reinicie.';
 
+function SettingChoices({
+  item,
+  choices,
+  draft,
+  saving,
+  onDraftChange,
+}: {
+  item: StationSettingValue;
+  choices: NonNullable<StationSettingValue['choices']>;
+  draft: SettingDraft;
+  saving: boolean;
+  onDraftChange: (key: string, draft: SettingDraft) => void;
+}) {
+  const fieldId = `setting-${item.key}`;
+
+  return (
+    <fieldset disabled={saving} aria-describedby={`${fieldId}-description ${fieldId}-active`}>
+      <legend className='text-sm font-medium text-foreground'>{item.label}</legend>
+      <p id={`${fieldId}-description`} className='mt-1 text-xs leading-relaxed text-muted-foreground'>
+        {item.description}
+      </p>
+      <p id={`${fieldId}-active`} role='status' className='mt-2 text-sm font-medium text-foreground'>
+        {choices.active ? `En uso · ${choices.active.label}` : 'No hay traducciones con texto cargado.'}
+      </p>
+      {choices.active && choices.active.value !== item.value && (
+        <p className='mt-1 text-xs text-warning'>
+          La versión configurada ({item.value}) aún no tiene texto cargado.
+        </p>
+      )}
+      <div className='mt-2'>
+        {choices.options.map((option) => (
+          <label
+            key={option.value}
+            htmlFor={`${fieldId}-${option.value}`}
+            className='flex min-h-12 items-center gap-3 text-sm text-foreground'
+          >
+            <input
+              id={`${fieldId}-${option.value}`}
+              type='radio'
+              name={item.key}
+              value={option.value}
+              checked={draft === option.value}
+              onChange={() => onDraftChange(item.key, option.value)}
+              className='size-4 shrink-0 accent-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+            />
+            {option.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 /**
  * One catalog entry rendered as the input its declared type calls for. There is
  * no field list here: the response is what decides how many inputs exist and
@@ -27,10 +80,12 @@ const RESTART_NOTICE =
 function SettingField({
   item,
   draft,
+  saving,
   onDraftChange,
 }: {
   item: StationSettingValue;
   draft: SettingDraft;
+  saving: boolean;
   onDraftChange: (key: string, draft: SettingDraft) => void;
 }) {
   const inputId = `setting-${item.key}`;
@@ -42,7 +97,9 @@ function SettingField({
 
   return (
     <div>
-      {item.type === 'boolean' ? (
+      {item.choices ? (
+        <SettingChoices item={item} choices={item.choices} draft={draft} saving={saving} onDraftChange={onDraftChange} />
+      ) : item.type === 'boolean' ? (
         <div className='flex items-start gap-3'>
           <Checkbox
             id={inputId}
@@ -158,6 +215,7 @@ export default function SettingsSectionCard({
             <SettingField
               item={item}
               draft={drafts[item.key] ?? draftFromValue(item)}
+              saving={saving}
               onDraftChange={onDraftChange}
             />
           </div>

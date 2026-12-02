@@ -28,7 +28,7 @@ interface BiblePanelProps {
 }
 
 export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
-  const { chapterData, isLoading, currentBook, currentChapter, currentTranslation, actions, books } = useBible();
+  const { chapterData, isLoading, error, currentBook, currentChapter, currentTranslation, actions, books } = useBible(isOpen);
   const [isNavOpen, setIsNavOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -187,7 +187,7 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
             </BottomSheetScrollView>
           ) : (
             <View style={styles.centerBox}>
-              <Text style={styles.centerText}>No se encontró el capítulo.</Text>
+              <Text style={styles.centerText}>{error ?? 'No se encontró el capítulo.'}</Text>
             </View>
           )}
         </View>

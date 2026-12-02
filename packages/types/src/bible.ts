@@ -2,7 +2,7 @@ export interface BibleTranslation {
   id: string;
   abbreviation: string;
   name: string;
-  /** The translation the station broadcasts, set by GET /api/bible/translations. */
+  /** The translation used for reading when no explicit version is requested. */
   isDefault?: boolean;
 }
 

@@ -1,5 +1,5 @@
 import { boolEnvOr, envOr, floatEnvOr, intEnvOr, keyValueEnvOr } from "../../config/env";
-import { BIBLE_TRANSLATIONS } from "../bible/bibleTranslations";
+import { STATION_TRANSLATION, isSelectableBibleTranslation } from "../bible/bibleTranslations";
 import { formatVoiceMap, parseVoiceMap } from "../locutor/tts/voiceMap";
 import type { SettingDefinition, SettingSectionId, SettingValue } from "./settings.types";
 
@@ -375,9 +375,9 @@ export const SETTINGS_CATALOG = {
     section: "bible",
     label: "Traducción de la Biblia",
     description:
-      "Versión que leen la app y la web y que se usa cuando una petición no especifica otra. Escribe la abreviatura de una traducción sembrada: RVR1960 o RVG2004.",
+      "Elige qué traducción se abre en el lector de la app y de la web.",
     type: "text",
-    defaultValue: BIBLE_TRANSLATIONS[0].abbreviation,
+    defaultValue: STATION_TRANSLATION.abbreviation,
     parse: parseTranslation,
     format: String,
   },
@@ -555,7 +555,7 @@ function parseBoolean(raw: string): boolean {
 /** Only a translation the station actually knows can become the default. */
 function parseTranslation(raw: string): string {
   const value = raw.trim().toUpperCase();
-  if (BIBLE_TRANSLATIONS.some((item) => item.abbreviation === value)) return value;
+  if (isSelectableBibleTranslation(value)) return value;
   throw new Error(`Traducción desconocida: "${raw}"`);
 }
 

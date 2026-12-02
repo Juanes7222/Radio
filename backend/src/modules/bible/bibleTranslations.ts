@@ -28,6 +28,10 @@ export const STATION_TRANSLATION: BibleTranslationSource = BIBLE_TRANSLATIONS[0]
 /** Reina-Valera Gómez 2004, the translation the published pages are built from. */
 export const PUBLISHED_TRANSLATION: BibleTranslationSource = BIBLE_TRANSLATIONS[1];
 
+export function isSelectableBibleTranslation(abbreviation: string): boolean {
+  return BIBLE_TRANSLATIONS.some((translation) => translation.abbreviation === abbreviation);
+}
+
 export interface ParsedVerse {
   readonly number: number;
   readonly text: string;
