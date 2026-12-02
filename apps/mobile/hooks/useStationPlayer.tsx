@@ -11,7 +11,7 @@ import { useProgramNotify } from './useProgramNotify';
 import { useSleepTimer } from './useSleepTimer';
 import { useStreamQuality } from './useStreamQuality';
 
-function useStationPlayback() {
+function useStationPlayback(suspended: boolean, offline: boolean) {
   const [appActive, setAppActive] = useState(AppState.currentState !== 'background');
   const { state } = usePlaybackState();
   const { liveUrl } = useFacebookLive();
@@ -26,7 +26,7 @@ function useStationPlayback() {
   const { data, isLoading, error, getStreamUrl, refresh } = useAzuraCast({
     apiBaseUrl: BACKEND_URL,
     pollInterval: 5000,
-    enabled: appActive || state === State.Playing || state === State.Buffering || state === State.Loading,
+    enabled: !suspended && !offline && (appActive || state === State.Playing || state === State.Buffering || state === State.Loading),
   });
   useEffect(() => {
     if (data) markNowPlayingEvent();
@@ -41,13 +41,13 @@ function useStationPlayback() {
     return (['64', '128', '320'] as const).filter((quality) => bitrates.has(Number(quality)));
   }, [mounts]);
   const { quality, setQuality } = useStreamQuality(availableQualities);
-  const streamUrl = liveUrl ? '' : getStreamUrl(quality);
+  const streamUrl = liveUrl || suspended ? '' : getStreamUrl(quality);
   const audio = useAudioPlayer({ streamUrl, state, title, artist, artwork: artworkUri });
   const { pause } = audio;
 
   useEffect(() => {
-    if (liveUrl) void pause();
-  }, [liveUrl, pause]);
+    if (liveUrl || suspended) void pause(suspended);
+  }, [liveUrl, pause, suspended]);
 
   const sleepTimer = useSleepTimer(pause);
   const { exactAlarmGranted } = useProgramNotify();
@@ -55,14 +55,14 @@ function useStationPlayback() {
   return {
     data, isLoading, error, refresh, song, title, artist, isPreaching, artworkUri,
     availableQualities, quality, setQuality,
-    streamUrl, audio, liveUrl, sleepTimer, exactAlarmGranted,
+    streamUrl, audio, liveUrl, sleepTimer, exactAlarmGranted, offline,
   };
 }
 
 const StationPlayerContext = createContext<ReturnType<typeof useStationPlayback> | null>(null);
 
-export function StationPlayerProvider({ children }: { children: ReactNode }) {
-  const player = useStationPlayback();
+export function StationPlayerProvider({ children, suspended, offline }: { children: ReactNode; suspended: boolean; offline: boolean }) {
+  const player = useStationPlayback(suspended, offline);
   return <StationPlayerContext.Provider value={player}>{children}</StationPlayerContext.Provider>;
 }
 

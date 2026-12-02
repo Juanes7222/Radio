@@ -66,15 +66,11 @@ createRoot(document.getElementById('root')!).render(
     <LazyMotion features={domAnimation} strict>
       <MotionConfig reducedMotion="user" transition={{ type: 'spring', stiffness: 320, damping: 28, mass: 0.8 }}>
         <AdminAuthProvider>
-          <AudioPlayerProvider>
             <BrowserRouter>
               <Toaster richColors position="bottom-center" />
               <Suspense fallback={<RouteFallback />}>
                 <Routes>
-                {/* Rutas Publicas con Layout (incluye MiniPlayer). El gate
-                    antecede al layout: durante un mantenimiento no se monta ni
-                    el reproductor ni la navegación. */}
-                <Route element={<MaintenanceGate><PublicLayout /></MaintenanceGate>}>
+                <Route element={<MaintenanceGate><AudioPlayerProvider><PublicLayout /></AudioPlayerProvider></MaintenanceGate>}>
                   <Route path="/" element={<App />} />
                   <Route path="/programacion" element={<ProgramacionPage />} />
                   <Route path="/opiniones" element={<OpinionesPage />} />
@@ -132,7 +128,6 @@ createRoot(document.getElementById('root')!).render(
               </Routes>
             </Suspense>
             </BrowserRouter>
-          </AudioPlayerProvider>
         </AdminAuthProvider>
         </MotionConfig>
       </LazyMotion>

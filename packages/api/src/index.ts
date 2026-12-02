@@ -5,6 +5,7 @@ export { fetchBibleSearch, isBibleSearchResponse, splitBibleText } from './bible
 export type { BibleTextSegment } from './bible';
 export { fetchMaintenanceStatus, isMaintenanceStatus } from './maintenance';
 export type { MaintenanceCheck } from './maintenance';
+export { useServiceAvailability } from './useServiceAvailability';
 export {
   fetchRequestableSongs,
   fetchSchedule,

@@ -4,9 +4,7 @@ import type { MaintenanceStatus } from '@radio/types';
 const MAINTENANCE_TIMEOUT_MS = 4000;
 
 /**
- * The answer a client can act on. `unknown` is not an error to show: a station
- * whose status cannot be read keeps serving the app, because a failed check
- * must not become a second outage.
+ * A failed read cannot confirm the start or end of maintenance.
  */
 export type MaintenanceCheck =
   | { state: 'disabled' }
@@ -27,16 +25,17 @@ export function isMaintenanceStatus(data: unknown): data is MaintenanceStatus {
 }
 
 /**
- * Reads `/api/maintenance` once. Never throws: callers render `unknown` as the
- * normal app, and only an explicit `enabled` takes the screen.
+ * Reads the current maintenance status once without throwing.
  */
 export async function fetchMaintenanceStatus(
   apiBaseUrl: string,
   timeoutMs = MAINTENANCE_TIMEOUT_MS,
+  signal?: AbortSignal,
 ): Promise<MaintenanceCheck> {
   try {
     const response = await axios.get<unknown>(`${apiBaseUrl}/api/maintenance`, {
       timeout: timeoutMs,
+      signal,
       headers: { Accept: 'application/json' },
     });
 

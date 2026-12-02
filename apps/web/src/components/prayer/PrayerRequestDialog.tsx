@@ -66,13 +66,12 @@ export const PrayerRequestDialog = memo(function PrayerRequestDialog({
         setRequest('');
         setAcceptsCommunications(false);
       } else {
-        const data = await res.json().catch(() => ({}));
         setStatus('error');
-        setMessage(data.error || 'Error al enviar la petición. Intenta de nuevo.');
+        setMessage('No pudimos confirmar el envío. Tu petición sigue aquí.');
       }
     } catch {
       setStatus('error');
-      setMessage('Error de conexión. Intenta más tarde.');
+      setMessage('No pudimos confirmar el envío. Tu petición sigue aquí.');
     } finally {
       setLoading(false);
     }

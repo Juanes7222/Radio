@@ -20,7 +20,9 @@ export interface AudioPlayerContextType {
   togglePlay: () => void;
   setVolume: (v: number) => void;
   toggleMute: () => void;
-  clearError: () => void;
+  play: () => void;
+  pause: () => void;
+  restored: boolean;
   reconnectAttempt: number;
   analyserRef: React.MutableRefObject<AnalyserNode | null>;
   hasAnalyser: boolean;
@@ -56,9 +58,10 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
     toggleMute,
     pause,
     setQuality: setPlayerQuality,
-    clearError,
+    play,
+    restored,
     reconnectAttempt,
-  } = useAudioPlayer({ streamUrl, autoplay: true });
+  } = useAudioPlayer({ streamUrl });
 
   const sleepTimer = useSleepTimer(pause);
 
@@ -67,8 +70,9 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
     artist: data?.now_playing?.song?.artist || 'Desconocido',
     album: data?.now_playing?.song?.album || '',
     artwork: data?.now_playing?.song?.art || '',
-    onPlay: togglePlay,
-    onPause: togglePlay,
+    onPlay: play,
+    onPause: pause,
+    onStop: pause,
   });
 
   const handleSetQuality = useCallback((newQuality: StreamQuality) => {
@@ -87,7 +91,9 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
     togglePlay,
     setVolume,
     toggleMute,
-    clearError,
+    play,
+    pause,
+    restored,
     reconnectAttempt,
     analyserRef,
     hasAnalyser,

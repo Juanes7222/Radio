@@ -3,7 +3,6 @@ import {
   View,
   Text,
   StyleSheet,
-  TouchableOpacity,
   Alert,
   Linking,
   ScrollView,
@@ -11,7 +10,6 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { ShimmerBox } from '@/components/ui/Shimmer';
@@ -39,7 +37,7 @@ import {
   loadFavoriteSongKeys,
   saveFavoriteSongKeys,
 } from '@/hooks/useFavoriteNotify';
-import { Colors, Fonts, Radii, Spacing } from '@/constants/theme';
+import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { CONTENT_MAX_WIDTH } from '@/lib/responsive';
 import { incrementPlayerRenders } from '@/lib/perf';
 import { useStationPlayer } from '@/hooks/useStationPlayer';
@@ -78,9 +76,16 @@ export default function PlayerScreen() {
 
   const {
     data, isLoading, error, refresh, song, title, artist, isPreaching, artworkUri,
-    availableQualities, quality, setQuality, streamUrl, audio, liveUrl, sleepTimer, exactAlarmGranted,
+    availableQualities, quality, setQuality, streamUrl, audio, liveUrl, sleepTimer, exactAlarmGranted, offline,
   } = useStationPlayer();
-  const { isPlaying, isBuffering, error: audioError, reconnectAttempt, toggle, play } = audio;
+  const { isPlaying, isBuffering, error: audioError, reconnectAttempt, restored, toggle, play, pause } = audio;
+  const [checkingMetadata, setCheckingMetadata] = useState(false);
+  const checkMetadata = async () => {
+    if (checkingMetadata) return;
+    setCheckingMetadata(true);
+    try { await refresh(); }
+    finally { setCheckingMetadata(false); }
+  };
   const isLiveBroadcast = !error && data?.live?.is_live === true;
   const presenterArtworkUri = isLiveBroadcast ? data.live.art : null;
   const displayArtist = artist || (isLiveBroadcast ? data.live.streamer_name : null) || '';
@@ -200,41 +205,19 @@ export default function PlayerScreen() {
     : hasPlaybackAlert ? 'inactive'
       : isPlaying ? 'playing'
         : streamUrl ? 'paused' : 'inactive';
-  const playbackLabel = isBuffering ? 'Conectando…' : !streamUrl ? 'Emisión no disponible' : null;
+  const playbackLabel = !offline && isBuffering ? 'Conectando…' : null;
 
-  if (isLoading || (error && !data)) {
+  if (isLoading && !data && !offline) {
     return (
       <View style={[styles.container, horizontalInsets, { paddingTop: insets.top }]}>
         <LinearGradient colors={[Colors.ink, Colors.backgroundAlt, Colors.ink]} style={StyleSheet.absoluteFill} />
         <ScrollView contentContainerStyle={styles.center}>
-          {isLoading ? (
-            <>
-              <DialVivo size={Math.min(usableWidth * 0.75, 224)} visualizerState="connecting" />
-              <Text accessibilityLiveRegion="polite" style={styles.loadingText}>Cargando la emisión…</Text>
-              <Animated.View entering={FadeIn.delay(120).duration(260)} style={styles.skeletonRow}>
-                <ShimmerBox style={styles.skeletonLine} borderRadius={6} />
-                <ShimmerBox style={[styles.skeletonLine, styles.skeletonLineShort]} borderRadius={6} />
-              </Animated.View>
-            </>
-          ) : (
-            <>
-              <View style={styles.errorIconWrap}>
-                <Ionicons name="wifi-outline" size={40} color={Colors.tally} />
-              </View>
-              <Text style={styles.errorText}>{error}</Text>
-              <Text style={styles.errorHint}>Reintentamos automáticamente cuando vuelva la señal</Text>
-              <TouchableOpacity
-                onPress={() => void refresh()}
-                style={styles.retryButton}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityLabel="Reintentar conexión"
-              >
-                <Ionicons name="refresh" size={16} color={Colors.textOnSignal} />
-                <Text style={styles.retryButtonText}>Reintentar ahora</Text>
-              </TouchableOpacity>
-            </>
-          )}
+          <DialVivo size={Math.min(usableWidth * 0.75, 224)} visualizerState="connecting" />
+          <Text accessibilityLiveRegion="polite" style={styles.loadingText}>Cargando la emisión…</Text>
+          <Animated.View entering={FadeIn.delay(120).duration(260)} style={styles.skeletonRow}>
+            <ShimmerBox style={styles.skeletonLine} borderRadius={6} />
+            <ShimmerBox style={[styles.skeletonLine, styles.skeletonLineShort]} borderRadius={6} />
+          </Animated.View>
         </ScrollView>
       </View>
     );
@@ -302,11 +285,16 @@ export default function PlayerScreen() {
             {!liveUrl && !hasPlaybackAlert && playbackLabel && (
               <Text accessibilityLiveRegion="polite" style={styles.playbackStatus}>{playbackLabel}</Text>
             )}
-            <ConnectionBanner
+            {!offline && <ConnectionBanner
               reconnectAttempt={reconnectAttempt}
               error={audioError}
-              metadataError={error && data ? 'No pudimos actualizar la información de la emisora.' : null}
-            />
+              restored={restored}
+              metadataUnavailable={Boolean(error || (!isLoading && !streamUrl && !liveUrl))}
+              checkingMetadata={checkingMetadata}
+              onCheckMetadata={() => void checkMetadata()}
+              onRetry={() => void play()}
+              onCancel={() => void pause()}
+            />}
             {sleepTimer.endTime !== null && (
               <SleepTimerBubble
                 endTime={sleepTimer.endTime}
@@ -397,35 +385,6 @@ const styles = StyleSheet.create({
   skeletonLine: { width: 160, height: 10, borderRadius: 6, backgroundColor: Colors.surfaceGlass, opacity: 0.9 },
   skeletonLineShort: { width: 110, opacity: 0.6 },
   loadingText: { fontFamily: Fonts.bodyMedium, fontSize: 16, lineHeight: 22, color: Colors.textMuted, textAlign: 'center' },
-  errorText: { fontFamily: Fonts.bodySemi, fontSize: 16, lineHeight: 22, color: Colors.text, textAlign: 'center', maxWidth: 280 },
-  errorHint: { fontFamily: Fonts.bodyRegular, fontSize: 13, lineHeight: 18, color: Colors.textMuted, textAlign: 'center', maxWidth: 260 },
-  errorIconWrap: {
-    width: 64,
-    height: 64,
-    borderRadius: 16,
-    backgroundColor: Colors.tallyMuted,
-    borderWidth: 1,
-    borderColor: Colors.tallyGlow,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  retryButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    backgroundColor: Colors.signalFill,
-    borderRadius: Radii.full,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.sm + 2,
-    minHeight: 48,
-    marginTop: Spacing.xs,
-  },
-  retryButtonText: {
-    color: Colors.textOnSignal,
-    fontFamily: Fonts.bodyBold,
-    fontSize: 14,
-    flexShrink: 1,
-  },
 
   centerSection: {
     flexGrow: 1,

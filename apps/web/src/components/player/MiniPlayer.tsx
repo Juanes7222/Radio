@@ -74,7 +74,7 @@ function MiniDisc({ art, isSpinning, onArtError }: MiniDiscProps) {
  * that faces the content the bar floats over.
  */
 export function MiniPlayer({ variant = 'bottom' }: MiniPlayerProps) {
-  const { data, playerState, togglePlay, toggleMute, setVolume } = useGlobalAudio();
+  const { data, playerState, reconnectAttempt, togglePlay, toggleMute, setVolume } = useGlobalAudio();
   const reduceMotion = usePrefersReducedMotion();
   const isTopDocked = variant === 'top';
   const shouldSlide = isTopDocked && !reduceMotion;
@@ -88,6 +88,9 @@ export function MiniPlayer({ variant = 'bottom' }: MiniPlayerProps) {
 
   const { song, elapsed, duration } = data.now_playing;
   const isPlaying = playerState.isPlaying;
+  const connectionLabel = reconnectAttempt > 0 ? 'Reconectando'
+    : playerState.isLoading ? 'Conectando'
+      : playerState.error ? 'Señal no disponible' : 'En espera';
   const hasProgress = duration > 0;
   const progressPct = hasProgress ? Math.min(100, Math.max(0, (elapsed / duration) * 100)) : 0;
   const isMuted = playerState.isMuted || playerState.volume === 0;
@@ -145,7 +148,7 @@ export function MiniPlayer({ variant = 'bottom' }: MiniPlayerProps) {
               }`}
               aria-hidden
             />
-            {isPlaying ? 'Al aire' : 'En espera'}
+            {isPlaying ? 'Al aire' : connectionLabel}
           </p>
           <p key={song.id} className="player-content-reveal mt-1 flex min-w-0 items-baseline gap-1.5 text-[15px] leading-tight md:text-base">
             <span className="truncate font-display" title={title}>
@@ -207,7 +210,7 @@ export function MiniPlayer({ variant = 'bottom' }: MiniPlayerProps) {
           <button
             onClick={togglePlay}
             disabled={playerState.isLoading}
-            aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
+            aria-label={isPlaying ? 'Pausar' : playerState.isLoading ? 'Cancelar conexión' : 'Reproducir'}
             className="play-button-shadow flex size-11 items-center justify-center rounded-full bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-70"
           >
             {playerState.isLoading ? (

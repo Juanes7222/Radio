@@ -13,22 +13,25 @@ interface MiniPlayerProps {
 }
 
 export function MiniPlayer({ onOpen }: MiniPlayerProps) {
-  const { song, title, artist, artworkUri, streamUrl, isLoading, audio, liveUrl } = useStationPlayer();
+  const { song, title, artist, artworkUri, streamUrl, isLoading, audio, liveUrl, offline } = useStationPlayer();
   const { isBuffering, isPlaying, reconnectAttempt, error, toggle } = audio;
   const busy = isLoading || isBuffering || reconnectAttempt > 0;
   const actionColor = streamUrl ? Colors.textOnSignal : Colors.textMuted;
   const label = busy ? 'Cancelar conexión' : isPlaying ? 'Pausar emisión' : error ? 'Reintentar emisión' : 'Reproducir emisión';
-  const status = liveUrl
+  const status = offline ? 'Sin conexión'
+    : liveUrl
     ? 'Video en vivo'
     : reconnectAttempt > 0
       ? 'Reconectando…'
       : busy
         ? 'Conectando…'
-        : error || !streamUrl
-          ? 'Emisión no disponible'
-          : isPlaying
-            ? artist || 'Escuchando en vivo'
-            : 'En pausa';
+        : error
+          ? 'Señal no disponible'
+          : !streamUrl
+            ? 'Sin datos de la emisora'
+            : isPlaying
+              ? artist || 'Escuchando en vivo'
+              : 'En pausa';
 
   return (
     <View style={styles.container}>

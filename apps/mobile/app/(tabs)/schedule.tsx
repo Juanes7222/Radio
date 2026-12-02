@@ -6,6 +6,7 @@ import { getPermissionsAsync } from 'expo-notifications';
 import type { ScheduleItem } from '@radio/types';
 import { ShimmerBox } from '@/components/ui/Shimmer';
 import { GuideButton, GuideEmpty, GuideIcon, guideStyles } from '@/components/schedule/GuideUI';
+import { ServiceNotice } from '@/components/ServiceNotice';
 import { ScheduleAgenda } from '@/components/schedule/ScheduleAgenda';
 import { ScheduleCatalog } from '@/components/schedule/ScheduleCatalog';
 import {
@@ -340,11 +341,8 @@ export default function ScheduleScreen() {
           </View>
         ) : (
           <View style={styles.messageContent}>
-            <GuideEmpty
-              title="No pudimos cargar la guía"
-              message="La programación no está disponible en este momento. Comprueba tu conexión y vuelve a intentarlo."
-              action="Reintentar"
-              onAction={() => void refresh()}
+            <ServiceNotice state="unavailable" message="No pudimos cargar la programación."
+              action={{ label: 'Volver a intentar', run: () => void refresh() }}
             />
           </View>
         )}

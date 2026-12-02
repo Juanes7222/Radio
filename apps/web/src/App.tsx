@@ -22,8 +22,6 @@ function App() {
     togglePlay,
     setVolume,
     toggleMute,
-    clearError,
-    reconnectAttempt,
     analyserRef,
     hasAnalyser,
     liveUrl,
@@ -49,13 +47,11 @@ function App() {
           playerState={playerState}
           analyserRef={analyserRef}
           hasAnalyser={hasAnalyser}
-          reconnectAttempt={reconnectAttempt}
           onTogglePlay={togglePlay}
           onSetVolume={setVolume}
           onToggleMute={toggleMute}
           onSetQuality={setQuality}
           quality={quality}
-          onClearError={clearError}
           sleepTimer={sleepTimer}
           onShowRequests={openRequests}
         />

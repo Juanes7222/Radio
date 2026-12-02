@@ -4,9 +4,9 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Colors, Radii, Spacing, StationBrandColors, Typography } from '@/constants/theme';
 import { StationAction } from './StationAction';
 
-const FACEBOOK_URL = 'https://www.facebook.com/profile.php?id=100074024491964';
-const INSTAGRAM_URL = 'https://www.instagram.com/iglesiacartagommm/';
-const MEDIA_LINKS = [
+export const FACEBOOK_URL = 'https://www.facebook.com/profile.php?id=100074024491964';
+export const INSTAGRAM_URL = 'https://www.instagram.com/iglesiacartagommm/';
+export const MEDIA_LINKS = [
   {
     id: 'youtube',
     label: 'YouTube',

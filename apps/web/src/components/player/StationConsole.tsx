@@ -51,13 +51,11 @@ interface StationConsoleProps {
   playerState: PlayerState;
   analyserRef: RefObject<AnalyserNode | null>;
   hasAnalyser: boolean;
-  reconnectAttempt: number;
   onTogglePlay: () => void;
   onSetVolume: (v: number) => void;
   onToggleMute: () => void;
   quality: StreamQuality;
   onSetQuality: (q: StreamQuality) => void;
-  onClearError: () => void;
   sleepTimer: { isActive: boolean; display: string; cancel: () => void; start: (minutes: number) => void };
   onShowRequests?: () => void;
 }
@@ -88,13 +86,11 @@ export function StationConsole({
   playerState,
   analyserRef,
   hasAnalyser,
-  reconnectAttempt,
   onTogglePlay,
   onSetVolume,
   onToggleMute,
   quality,
   onSetQuality,
-  onClearError,
   sleepTimer,
   onShowRequests,
 }: StationConsoleProps) {
@@ -285,7 +281,7 @@ export function StationConsole({
                   type="button"
                   onClick={onTogglePlay}
                   className="station-dial relative rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                  aria-label={playerState.isPlaying ? 'Pausar reproducción' : 'Reproducir emisora'}
+                  aria-label={playerState.isPlaying ? 'Pausar reproducción' : playerState.isLoading ? 'Cancelar conexión' : 'Reproducir emisora'}
                 >
                   {artworkUrl && (
                     <div
@@ -529,14 +525,10 @@ export function StationConsole({
                 </div>
               </div>
 
-              {(error || playerState.error) && (
-                <div className="player-content-reveal rounded-xl border p-3 text-sm flex items-center gap-2 bg-card" role="alert">
-                  <Wifi className="w-4 h-4 text-tally shrink-0" aria-hidden />
-                  <span className="flex-1 text-muted-foreground">{playerState.error || error}</span>
-                  {reconnectAttempt === 0 && (
-                    <Button variant="ghost" size="sm" onClick={onClearError}>Cerrar</Button>
-                  )}
-                </div>
+              {error && (
+                <p className="text-sm text-muted-foreground" role="status">
+                  No pudimos actualizar la información de la emisora.
+                </p>
               )}
             </div>
 

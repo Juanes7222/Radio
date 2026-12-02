@@ -21,7 +21,9 @@ import {
   ChevronsUpDown,
   type LucideIcon,
 } from 'lucide-react';
-import { useAzuraCast, mergeConsecutiveScheduleItems } from '@/hooks';
+import { mergeConsecutiveScheduleItems, fetchSchedule, fetchScheduleCategories } from '@radio/api';
+import { API_BASE_URL } from '@/config';
+import { ServiceNotice } from '@/components/layout/ServiceNotice';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { fetchTodayReading } from '@/lib/bible';
 import { formatChapters } from '@/lib/format';
@@ -427,11 +429,12 @@ function SkeletonCard() {
 /* ------------------------------------------------------------------ */
 
 export function ProgramacionPage() {
-  const { fetchSchedule, fetchScheduleCategories } = useAzuraCast({});
   const [schedule, setSchedule] = useState<ScheduleItem[]>([]);
   const [categories, setCategories] = useState<ScheduleCategorySummary[]>([]);
   const [reading, setReading] = useState<BibleReadingToday['reading']>(null);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [selectedProgram, setSelectedProgram] = useState<ScheduleItem | null>(null);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('categories');
@@ -441,26 +444,30 @@ export function ProgramacionPage() {
   const [selectedDay, setSelectedDay] = useState(currentDay);
 
   useEffect(() => {
+    let active = true;
     async function loadSchedule() {
       try {
         const [data, categoryData, readingData] = await Promise.all([
-          fetchSchedule(),
-          fetchScheduleCategories(),
+          fetchSchedule(API_BASE_URL),
+          fetchScheduleCategories(API_BASE_URL),
           // The reading is a bonus on this page: the grid matters more, so a
           // failure leaves the page without it instead of without the grid.
           fetchTodayReading().catch(() => ({ reading: null })),
         ]);
+        if (!active) return;
+        setFailed(data === null);
         if (data) setSchedule(data);
         if (categoryData) setCategories(categoryData);
         if (readingData) setReading(readingData.reading ?? null);
-      } catch (err) {
-        console.error('Error fetching schedule:', err);
+      } catch {
+        if (active) setFailed(true);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
-    loadSchedule();
-  }, [fetchSchedule, fetchScheduleCategories]);
+    void loadSchedule();
+    return () => { active = false; };
+  }, [attempt]);
 
   const dayPrograms = useMemo<ScheduleItem[]>(() => {
     const programsForDay = schedule
@@ -670,7 +677,15 @@ export function ProgramacionPage() {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
           >
-            {loading ? (
+            {failed ? (
+              <ServiceNotice state={loading ? 'checking' : 'unavailable'}
+                message={loading ? 'Consultando la programación…' : 'No pudimos cargar la programación.'}
+                action={loading ? undefined : { label: 'Volver a intentar', run: () => {
+                  setLoading(true);
+                  setAttempt((value) => value + 1);
+                } }}
+              />
+            ) : loading ? (
               /* Skeleton */
               <div>
                 {[0, 1, 2].map(i => <SkeletonCard key={i} />)}

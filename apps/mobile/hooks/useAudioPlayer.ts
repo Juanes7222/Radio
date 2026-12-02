@@ -3,6 +3,7 @@ import TrackPlayer, { Event, State } from 'react-native-track-player';
 import { initTrackPlayer } from '../service';
 
 const RECONNECT_DELAYS = [3000, 5000, 10000, 20000, 30000];
+const CONNECTION_TIMEOUT_MS = 12_000;
 const CONNECTION_ERROR = 'No se pudo conectar con la emisora. Intenta de nuevo.';
 
 interface UseAudioPlayerProps {
@@ -22,18 +23,23 @@ export function useAudioPlayer({ streamUrl, state, title, artist, artwork }: Use
   const retries = useRef(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stableTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const connectionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const interrupted = useRef(false);
 
   const [isConnecting, setIsConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
+  const [restored, setRestored] = useState(false);
   const isPlaying = state === State.Playing;
   const isBuffering = isConnecting || state === State.Loading || state === State.Buffering;
 
   const clearTimers = useCallback(() => {
     if (retryTimer.current) clearTimeout(retryTimer.current);
     if (stableTimer.current) clearTimeout(stableTimer.current);
+    if (connectionTimer.current) clearTimeout(connectionTimer.current);
     retryTimer.current = null;
     stableTimer.current = null;
+    connectionTimer.current = null;
   }, []);
 
   const startStream = useCallback((): Promise<void> => {
@@ -63,7 +69,10 @@ export function useAudioPlayer({ streamUrl, state, title, artist, artwork }: Use
 
   const scheduleReconnect = useCallback(function scheduleRetry() {
     if (!intendsToPlay.current || retryTimer.current) return;
-    if (stableTimer.current) clearTimeout(stableTimer.current);
+    clearTimers();
+    interrupted.current = true;
+    setRestored(false);
+    commandId.current += 1;
 
     const delay = RECONNECT_DELAYS[retries.current];
     if (delay === undefined || !streamRef.current) {
@@ -71,6 +80,8 @@ export function useAudioPlayer({ streamUrl, state, title, artist, artwork }: Use
       setReconnectAttempt(0);
       setIsConnecting(false);
       setError(CONNECTION_ERROR);
+      const stop = queue.current.then(() => TrackPlayer.stop()).catch(() => {});
+      queue.current = stop;
       return;
     }
 
@@ -79,9 +90,10 @@ export function useAudioPlayer({ streamUrl, state, title, artist, artwork }: Use
     setIsConnecting(true);
     retryTimer.current = setTimeout(() => {
       retryTimer.current = null;
+      connectionTimer.current = setTimeout(scheduleRetry, CONNECTION_TIMEOUT_MS);
       void startStream().catch(scheduleRetry);
     }, delay);
-  }, [startStream]);
+  }, [clearTimers, startStream]);
 
   const play = useCallback(async () => {
     if (!streamRef.current) return;
@@ -91,6 +103,7 @@ export function useAudioPlayer({ streamUrl, state, title, artist, artwork }: Use
     setError(null);
     setReconnectAttempt(0);
     setIsConnecting(true);
+    connectionTimer.current = setTimeout(scheduleReconnect, CONNECTION_TIMEOUT_MS);
     await startStream().catch(scheduleReconnect);
   }, [clearTimers, scheduleReconnect, startStream]);
 
@@ -98,15 +111,17 @@ export function useAudioPlayer({ streamUrl, state, title, artist, artwork }: Use
     commandId.current += 1;
     intendsToPlay.current = false;
     retries.current = 0;
+    interrupted.current = false;
     clearTimers();
     setIsConnecting(false);
     setError(null);
     setReconnectAttempt(0);
+    setRestored(false);
   }, [clearTimers]);
 
-  const pause = useCallback(async () => {
+  const pause = useCallback(async (resetQueue = false) => {
     cancelPlayback();
-    const run = queue.current.then(() => TrackPlayer.stop()).catch(() => {});
+    const run = queue.current.then(() => resetQueue ? TrackPlayer.reset() : TrackPlayer.stop()).catch(() => {});
     queue.current = run;
     await run;
   }, [cancelPlayback]);
@@ -137,8 +152,13 @@ export function useAudioPlayer({ streamUrl, state, title, artist, artwork }: Use
       TrackPlayer.addEventListener(Event.PlaybackError, scheduleReconnect),
       TrackPlayer.addEventListener(Event.PlaybackQueueEnded, scheduleReconnect),
       TrackPlayer.addEventListener(Event.PlaybackState, ({ state: nextState }) => {
+        if (nextState === State.Buffering && intendsToPlay.current && !connectionTimer.current && !retryTimer.current) {
+          connectionTimer.current = setTimeout(scheduleReconnect, CONNECTION_TIMEOUT_MS);
+        }
         if (nextState !== State.Playing || !intendsToPlay.current) return;
         clearTimers();
+        if (interrupted.current) setRestored(true);
+        interrupted.current = false;
         setIsConnecting(false);
         setError(null);
         setReconnectAttempt(0);
@@ -164,5 +184,11 @@ export function useAudioPlayer({ streamUrl, state, title, artist, artwork }: Use
     };
   }, [cancelPlayback, clearTimers, scheduleReconnect]);
 
-  return { isPlaying, isBuffering, error, reconnectAttempt, play, pause, toggle };
+  useEffect(() => {
+    if (!restored) return;
+    const timer = setTimeout(() => setRestored(false), 4500);
+    return () => clearTimeout(timer);
+  }, [restored]);
+
+  return { isPlaying, isBuffering, error, reconnectAttempt, restored, play, pause, toggle };
 }

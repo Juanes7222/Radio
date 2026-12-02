@@ -18,6 +18,7 @@
 
     /* Indigo primary — matches logo blue, kept separate from admin signal-amber */
     --primary: 244 83% 74%;
+    --station-signal: var(--primary);
     --primary-foreground: 222.2 84% 4.9%;
 
     --secondary: 215 28% 17%;

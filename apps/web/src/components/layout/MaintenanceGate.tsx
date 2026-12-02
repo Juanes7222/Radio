@@ -1,67 +1,44 @@
-import { type ReactNode, useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
-import { fetchMaintenanceStatus, type MaintenanceCheck } from '@radio/api';
+import { Activity, type ReactNode, useEffect, useState } from 'react';
+import { useServiceAvailability } from '@radio/api';
+import { SERVICE_MESSAGES } from '@radio/types';
 import { API_BASE_URL } from '@/config';
+import { useOffline } from '@/hooks/useOffline';
 import MaintenancePage from '@/pages/MaintenancePage';
+import { ServiceNotice } from './ServiceNotice';
 
-type CheckState = { state: 'loading' } | MaintenanceCheck;
-
-function CheckingScreen() {
-  return (
-    <div className="min-h-[100dvh] bg-background flex items-center justify-center p-6">
-      <div role="status" aria-live="polite" className="flex flex-col items-center gap-3">
-        <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden="true" />
-        <span className="sr-only">Comprobando el estado de la emisora</span>
-      </div>
-    </div>
-  );
-}
-
-/**
- * Holds the public site until the maintenance state is known, then decides
- * between the station and the maintenance screen.
- *
- * A check that cannot reach the backend renders the station: a failed read must
- * not become a second outage. Rechecking on focus catches a maintenance window
- * that starts while a tab stays open, without polling the endpoint from every
- * listener.
- */
 export function MaintenanceGate({ children }: { children: ReactNode }) {
-  const [check, setCheck] = useState<CheckState>({ state: 'loading' });
+  const [foreground, setForeground] = useState(() => document.visibilityState === 'visible');
+  const offline = useOffline();
+  const availability = useServiceAvailability(API_BASE_URL, foreground, offline);
 
   useEffect(() => {
-    let active = true;
-
-    const run = () => {
-      void fetchMaintenanceStatus(API_BASE_URL).then((result) => {
-        if (active) setCheck(result);
-      });
-    };
-
-    const runOnFocus = () => {
-      if (document.visibilityState === 'visible') run();
-    };
-
-    run();
-    document.addEventListener('visibilitychange', runOnFocus);
-
-    return () => {
-      active = false;
-      document.removeEventListener('visibilitychange', runOnFocus);
-    };
+    const syncVisibility = () => setForeground(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', syncVisibility);
+    return () => document.removeEventListener('visibilitychange', syncVisibility);
   }, []);
 
-  if (check.state === 'loading') return <CheckingScreen />;
-
-  if (check.state === 'enabled') {
-    return (
-      <MaintenancePage
-        title={check.status.title}
-        message={check.status.message}
-        footerNote={check.status.footerNote}
-      />
-    );
+  if (availability.result === 'pending' && !offline) {
+    return <main className="grid min-h-[100dvh] place-items-center bg-background px-4 text-muted-foreground"><p>{SERVICE_MESSAGES.checking}</p></main>;
   }
 
-  return <>{children}</>;
+  const state = offline ? 'offline' : availability.checking ? 'checking'
+    : availability.result === 'unknown' ? 'unavailable'
+      : availability.announcement ? 'restored' : undefined;
+  const message = state && state !== 'restored' ? SERVICE_MESSAGES[state] : availability.announcement;
+  return (
+    <>
+      {availability.maintenance ? (
+        <MaintenancePage status={availability.maintenance} offline={offline}
+          unverified={availability.result === 'unknown'} checking={availability.checking}
+          announcement={availability.announcement} onCheck={availability.checkNow}
+        />
+      ) : (
+        <ServiceNotice state={state} message={message} action={state === 'unavailable'
+          ? { label: 'Comprobar estado', run: availability.checkNow } : undefined} />
+      )}
+      {availability.stationOpened && (
+        <Activity mode={availability.maintenance ? 'hidden' : 'visible'}>{children}</Activity>
+      )}
+    </>
+  );
 }

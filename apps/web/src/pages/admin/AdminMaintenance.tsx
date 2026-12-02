@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
-import { AlertCircle, Eye, Power, RefreshCw, RotateCcw, Save } from 'lucide-react';
+import { AlertCircle, Eye, RefreshCw, RotateCcw, Save } from 'lucide-react';
+import { SignalArtwork } from '@/components/layout/SignalArtwork';
+import { StationLogo } from '@/components/ui-custom/OptimizedLogo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -148,8 +150,8 @@ export default function AdminMaintenance() {
           adopt(response);
           setNotice(
             next
-              ? 'El sitio y la app ya muestran la pantalla de mantenimiento.'
-              : 'El sitio y la app vuelven a estar en línea.'
+              ? 'Activaste el mantenimiento. El sitio y la app lo mostrarán en la siguiente comprobación.'
+              : 'Desactivaste el mantenimiento. El sitio y la app volverán en la siguiente comprobación.'
           );
         })
         .catch((err) => {
@@ -455,37 +457,29 @@ export default function AdminMaintenance() {
                   >
                     Lo que ve el oyente
                   </h2>
-                  <p className='mt-1 text-xs text-muted-foreground'>Vista previa con los mensajes actuales.</p>
+                  <p className='mt-1 text-xs text-muted-foreground'>Vista previa del mensaje en pantalla pequeña.</p>
                 </div>
                 <Eye className='h-4 w-4 shrink-0 text-faint' aria-hidden='true' />
               </div>
 
               <div className='p-4'>
-                <div className='relative overflow-hidden rounded-xl border border-border bg-background px-5 py-8 text-center'>
-                  <div
-                    className='pointer-events-none absolute inset-x-0 top-0 h-32 bg-[radial-gradient(ellipse_at_top,hsl(var(--primary)/0.18)_0%,transparent_70%)]'
-                    aria-hidden='true'
-                  />
-
-                  <div className='relative mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary'>
-                    <Power className='h-5 w-5' aria-hidden='true' />
-                  </div>
-
-                  <p className='relative inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-primary'>
-                    <span className='h-1.5 w-1.5 rounded-full bg-primary' aria-hidden='true' />
-                    Mantenimiento en progreso
+                <div className='rounded-lg bg-background px-5 py-6 [overflow-wrap:anywhere]'>
+                  <StationLogo className='w-28' />
+                  <SignalArtwork state='maintenance' className='mx-auto my-3 w-full max-w-52 text-[hsl(var(--station-signal))]' />
+                  <p className='font-mono text-xs text-[hsl(var(--station-signal))]'>
+                    Mantenimiento
                   </p>
 
-                  <p className='relative mt-4 font-display text-xl leading-tight text-foreground'>
+                  <p className='mt-2 font-display text-3xl leading-tight text-foreground'>
                     {copy.title.trim() || 'Sin título'}
                   </p>
 
-                  <p className='relative mx-auto mt-3 max-w-[38ch] text-sm leading-relaxed text-muted-foreground'>
+                  <p className='mt-3 whitespace-pre-wrap text-sm leading-relaxed text-foreground/85'>
                     {copy.message.trim() || 'Sin mensaje'}
                   </p>
 
                   {copy.footerNote.trim() && (
-                    <p className='relative mt-5 text-[11px] leading-relaxed text-faint'>
+                    <p className='mt-3 whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground'>
                       {copy.footerNote}
                     </p>
                   )}

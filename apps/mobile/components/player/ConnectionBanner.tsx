@@ -1,66 +1,33 @@
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { Colors, Fonts, Radii, Spacing } from '@/constants/theme';
+import { SERVICE_MESSAGES } from '@radio/types';
+import { ServiceNotice } from '@/components/ServiceNotice';
 
 interface ConnectionBannerProps {
   reconnectAttempt: number;
   error: string | null;
-  /**
-   * Now-playing metadata failed while the stream itself is still connected.
-   * Degraded, not broken: the listener keeps hearing the station, so this must
-   * never take the player controls away or read as a fatal error.
-   */
-  metadataError?: string | null;
+  restored: boolean;
+  metadataUnavailable: boolean;
+  checkingMetadata: boolean;
+  onCheckMetadata: () => void;
+  onRetry: () => void;
+  onCancel: () => void;
 }
 
 export function ConnectionBanner({
-  reconnectAttempt,
-  error,
-  metadataError,
+  reconnectAttempt, error, restored, metadataUnavailable, checkingMetadata, onCheckMetadata, onRetry, onCancel,
 }: ConnectionBannerProps) {
-  const isReconnecting = reconnectAttempt > 0;
-  const hasAudioProblem = isReconnecting || !!error;
-  if (!hasAudioProblem && !metadataError) return null;
-
-  const isDegraded = !hasAudioProblem;
-  const message = error ?? (isDegraded ? metadataError : `Reconectando… intento ${reconnectAttempt}`);
-
-  return (
-    <View
-      style={[
-        styles.banner,
-        hasAudioProblem
-          ? isReconnecting
-            ? styles.bannerAmber
-            : styles.bannerRed
-          : styles.bannerDegraded,
-      ]}
-      accessible
-      accessibilityRole="alert"
-      accessibilityLiveRegion={isReconnecting || isDegraded ? 'polite' : 'assertive'}
-    >
-      {isReconnecting && (
-        <ActivityIndicator size="small" color="#fff" style={styles.spinner} />
-      )}
-      <Text style={styles.bannerText}>
-        {message}
-      </Text>
-    </View>
-  );
+  if (reconnectAttempt > 0) {
+    return <ServiceNotice state="checking" message="Reconectando con la señal de audio…"
+      action={{ label: 'Cancelar', run: onCancel }} />;
+  }
+  if (error) {
+    return <ServiceNotice state="audio" message={SERVICE_MESSAGES.audio}
+      action={{ label: 'Volver a escuchar', run: onRetry }} />;
+  }
+  if (restored) return <ServiceNotice state="restored" message={SERVICE_MESSAGES.restored} />;
+  if (checkingMetadata) return <ServiceNotice state="checking" message="Consultando la información de la emisora…" />;
+  if (metadataUnavailable) {
+    return <ServiceNotice state="unavailable" message="No pudimos actualizar la información de la emisora."
+      action={{ label: 'Volver a intentar', run: onCheckMetadata }} />;
+  }
+  return null;
 }
-
-const styles = StyleSheet.create({
-  banner: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
-    borderRadius: Radii.md,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  bannerAmber: { backgroundColor: 'rgba(146,64,14,0.85)', borderColor: Colors.warning },
-  bannerRed: { backgroundColor: 'rgba(127,29,29,0.85)', borderColor: Colors.danger },
-  bannerDegraded: { backgroundColor: Colors.surfaceElevated, borderColor: Colors.borderGlass },
-  bannerText: { fontFamily: Fonts.bodyMedium, color: '#fef3c7', fontSize: 13, lineHeight: 18, flex: 1 },
-  spinner: { marginRight: 8 },
-});
