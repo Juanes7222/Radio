@@ -44,4 +44,12 @@ describe('reduced motion', () => {
     expect(visualizer).toMatch(/waveAmplitude = reduceMotion \? targetAmplitude : amplitude\.value/);
     expect(visualizer).toMatch(/waveformPath\(waveAmplitude, reduceMotion \? 0 : phase\.value\)/);
   });
+
+  it('keeps the track announcement outside the animated content', () => {
+    const source = read('components/player/NowPlayingInfo.tsx');
+
+    expect(source).toMatch(/accessibilityLiveRegion="polite"\s*>\s*<Animated\.View/);
+    expect(source).toContain('key={JSON.stringify([title, artist])}');
+    expect(source).toContain('entering={reduceMotion ? undefined : trackEntrance}');
+  });
 });

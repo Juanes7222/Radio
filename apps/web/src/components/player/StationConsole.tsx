@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, type RefObject } from 'react';
-import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   Volume2,
   VolumeX,
@@ -31,9 +31,11 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { useFavoriteNotify, SLEEP_PRESETS } from '@/hooks';
+import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 import type { NowPlayingData, StreamQuality, PlayerState } from '@radio/types';
 import { WaveformVisualizer } from './WaveformVisualizer';
 import { EmissionQueue } from './EmissionQueue';
+import { ReactiveDialHalo } from './ReactiveDialHalo';
 import { formatMediaTitle } from '@/lib/formatMedia';
 import { resolveArtworkUrl } from '@/lib/artwork';
 import { formatTime } from '@/lib/utils';
@@ -62,7 +64,7 @@ interface StationConsoleProps {
 
 function PlayIcon() {
   return (
-    <div className="w-14 h-14 rounded-full bg-primary flex items-center justify-center shadow-signal">
+    <div className="relative w-14 h-14 rounded-full bg-primary flex items-center justify-center shadow-signal">
       <svg className="w-6 h-6 text-primary-foreground ml-0.5" fill="currentColor" viewBox="0 0 24 24" aria-hidden>
         <path d="M8 5v14l11-7z" />
       </svg>
@@ -106,7 +108,7 @@ export function StationConsole({
   });
   const [shareOpen, setShareOpen] = useState(false);
   const [bibleOpen, setBibleOpen] = useState(false);
-  const shouldReduceMotion = useReducedMotion();
+  const shouldReduceMotion = usePrefersReducedMotion();
 
   const currentSong = stationData?.now_playing ?? null;
   const songData = currentSong?.song ?? null;
@@ -141,63 +143,20 @@ export function StationConsole({
     setFavoriteSongKeys(next);
   }, [currentSongKey, isFavorite, favoriteSongKeys]);
 
-  // Space to toggle play (a11y / Emil polish)
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) {
-        const active = document.activeElement;
-        if (active?.getAttribute('role') === 'slider') return;
-        e.preventDefault();
-        onTogglePlay();
-      }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.code !== 'Space' || event.defaultPrevented) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (
+        target.isContentEditable || target.closest('button, a, input, select, textarea, [role="slider"], [tabindex]')
+      )) return;
+
+      event.preventDefault();
+      if (!event.repeat) onTogglePlay();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onTogglePlay]);
-
-  // Dial de Luz — level reactive to real audio via AnalyserNode
-  const [audioLevel, setAudioLevel] = useState(0);
-  useEffect(() => {
-    if (shouldReduceMotion || !playerState.isPlaying || !analyserRef.current) {
-      setAudioLevel(0);
-      return;
-    }
-    const analyser = analyserRef.current;
-    // Use low frequencies for pulse (bass) — more musical than full spectrum
-    const data = new Uint8Array(analyser.frequencyBinCount);
-    let raf = 0;
-    let last = 0;
-    const tick = (now: number) => {
-      raf = requestAnimationFrame(tick);
-      // Throttle to ~12fps to avoid excessive state churn
-      if (now - last < 80) return;
-      last = now;
-      analyser.getByteFrequencyData(data);
-      // Average of first 18 bins (~0-1.5kHz) captures kick/bass
-      let sum = 0;
-      const count = Math.min(18, data.length);
-      for (let i = 0; i < count; i++) sum += data[i];
-      const avg = sum / count / 255; // 0..1
-      // Smooth with EMA to avoid jitter
-      setAudioLevel((prev) => prev * 0.7 + avg * 0.3);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [playerState.isPlaying, analyserRef, shouldReduceMotion]);
-
-  const discRotation = shouldReduceMotion
-    ? { rotate: 0 }
-    : playerState.isLoading || playerState.isPlaying
-      ? { rotate: 360 }
-      : { rotate: 0 };
-
-  const discTransition = shouldReduceMotion
-    ? { duration: 0 }
-    : playerState.isLoading
-      ? { duration: 5, repeat: Infinity, ease: 'linear' as const }
-      : playerState.isPlaying
-        ? { duration: 22, repeat: Infinity, ease: 'linear' as const }
-        : { duration: 0.7, ease: 'easeOut' as const };
 
   const progressPct = currentSong && currentSong.duration > 0
     ? Math.min(100, Math.max(0, (currentSong.elapsed / currentSong.duration) * 100))
@@ -271,22 +230,16 @@ export function StationConsole({
           <div className="grid w-full grid-cols-1 gap-y-8 lg:gap-y-10 lg:grid-cols-12 lg:gap-x-10 lg:items-center xl:gap-x-14">
             {/* Logo — se ancla con col-start/col-end, no con col-span: el shorthand
                 `grid-column: span N / span N` de col-span pisa el col-start de otro breakpoint. */}
-            <motion.div
-              initial={shouldReduceMotion ? undefined : { opacity: 0, y: -8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+            <div
               className="flex justify-center lg:col-start-6 lg:col-end-13 lg:row-start-1 xl:col-start-5 xl:col-end-11 2xl:col-end-10"
             >
               <div className="w-40 sm:w-52 md:w-64 xl:w-[22rem] 2xl:w-[26rem] max-w-full mb-2 md:mb-5">
                 <StationLogo priority className="w-full h-auto" />
               </div>
-            </motion.div>
+            </div>
 
             {/* Dial de luz — firma del rediseño */}
-            <motion.div
-              initial={shouldReduceMotion ? undefined : { opacity: 0, scale: 0.96 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.6, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+            <div
               className="lg:col-start-1 lg:col-end-6 lg:row-start-2 xl:col-end-5 2xl:col-end-5 flex flex-col items-center gap-2 md:gap-3 justify-center"
             >
               <div className="relative">
@@ -294,32 +247,7 @@ export function StationConsole({
                 {playerState.isPlaying && !shouldReduceMotion && (
                   <>
                     {hasAnalyser ? (
-                      <>
-                        <div
-                          className="absolute -inset-5 rounded-full border border-primary/30 pointer-events-none transition-transform duration-100 ease-out will-change-transform"
-                          style={{
-                            transform: `scale(${1 + audioLevel * 0.12})`,
-                            opacity: 0.18 + audioLevel * 0.32,
-                          }}
-                          aria-hidden
-                        />
-                        <div
-                          className="absolute -inset-8 rounded-full border border-primary/15 pointer-events-none transition-transform duration-150 ease-out will-change-transform"
-                          style={{
-                            transform: `scale(${1 + audioLevel * 0.08})`,
-                            opacity: 0.1 + audioLevel * 0.2,
-                          }}
-                          aria-hidden
-                        />
-                        <div
-                          className="absolute -inset-2 rounded-full pointer-events-none blur-xl transition-opacity duration-100"
-                          style={{
-                            background: `radial-gradient(circle, hsl(var(--primary) / ${0.08 + audioLevel * 0.12}) 0%, transparent 70%)`,
-                            opacity: 0.55 + audioLevel * 0.35,
-                          }}
-                          aria-hidden
-                        />
-                      </>
+                      <ReactiveDialHalo analyserRef={analyserRef} />
                     ) : (
                       <>
                         <motion.div
@@ -353,15 +281,10 @@ export function StationConsole({
                 <div className="absolute -inset-2 rounded-full border border-border/30 pointer-events-none" aria-hidden />
                 <div className="absolute -inset-5 rounded-full border border-border/10 pointer-events-none hidden md:block" aria-hidden />
 
-                <motion.button
-                  key={songData?.id ?? 'no-song'}
-                  initial={shouldReduceMotion ? undefined : { opacity: 0, scale: 0.96 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.96 }}
-                  transition={{ duration: 0.28, ease: [0.23, 1, 0.32, 1] }}
-                  whileTap={shouldReduceMotion ? undefined : { scale: 0.97 }}
+                <button
+                  type="button"
                   onClick={onTogglePlay}
-                  className="relative focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-full will-change-transform"
+                  className="station-dial relative rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                   aria-label={playerState.isPlaying ? 'Pausar reproducción' : 'Reproducir emisora'}
                 >
                   {artworkUrl && (
@@ -372,10 +295,9 @@ export function StationConsole({
                     />
                   )}
 
-                  <motion.div
-                    animate={discRotation}
-                    transition={discTransition}
-                    className="relative w-48 h-48 md:w-[min(clamp(268px,34vh,480px),30vw)] md:h-[min(clamp(268px,34vh,480px),30vw)] rounded-full overflow-hidden shadow-console ring-1 ring-white/10"
+                  <div
+                    data-spinning={playerState.isPlaying && !playerState.isLoading}
+                    className="player-disc relative w-48 h-48 md:w-[min(clamp(268px,34vh,480px),30vw)] md:h-[min(clamp(268px,34vh,480px),30vw)] rounded-full overflow-hidden shadow-console ring-1 ring-white/10"
                   >
                     {artworkUrl ? (
                       <img
@@ -396,37 +318,32 @@ export function StationConsole({
                         <div className="w-1.5 h-1.5 rounded-full bg-primary/70" />
                       </div>
                     </div>
-                  </motion.div>
+                  </div>
 
-                  <motion.div
-                    className="absolute inset-0 rounded-full flex items-center justify-center"
-                    animate={{ backgroundColor: playerState.isPlaying ? 'rgba(0,0,0,0)' : 'rgba(10,14,26,0.52)' }}
-                    transition={{ duration: 0.25 }}
-                    aria-hidden
-                  >
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-full" aria-hidden>
+                    <div
+                      className={`absolute inset-0 rounded-full bg-background/55 transition-opacity duration-150 ease-out ${playerState.isPlaying ? 'opacity-0' : 'opacity-100'}`}
+                    />
                     {!playerState.isLoading && !playerState.isPlaying && <PlayIcon />}
                     {!playerState.isLoading && playerState.isPlaying && (
-                      <motion.div
-                        className="w-full h-full flex items-center justify-center opacity-0 hover:opacity-100 focus-within:opacity-100 transition-opacity"
-                        whileTap={{ opacity: 1 }}
-                      >
+                      <div className="station-dial-pause relative">
                         <PauseIcon />
-                      </motion.div>
+                      </div>
                     )}
-                  </motion.div>
+                  </div>
                   {playerState.isLoading && (
                     <div className="absolute inset-0 flex items-center justify-center" aria-hidden>
                       <div className="w-10 h-10 border-[3px] border-white/20 border-t-white rounded-full animate-spin" />
                     </div>
                   )}
-                </motion.button>
+                </button>
               </div>
 
               {sleepTimer.isActive && (
                 <motion.div
-                  initial={{ opacity: 0, y: 6, scale: 0.97 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
+                  initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
                   className="flex items-center gap-2 text-xs text-amber-500 bg-amber-500/10 border border-amber-500/20 px-3 py-1.5 rounded-full"
                   role="status"
                   aria-live="polite"
@@ -439,57 +356,48 @@ export function StationConsole({
               <p className="hidden md:block text-xs font-mono tracking-widest uppercase text-muted-foreground/60">
                 Espacio para {playerState.isPlaying ? 'pausar' : 'reproducir'}
               </p>
-            </motion.div>
+            </div>
 
             {/* Metadata — centrado, compacto en mobile */}
-            <motion.div
-              initial={shouldReduceMotion ? undefined : { opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            <div
               className="lg:col-start-6 lg:col-end-13 lg:row-start-2 xl:col-start-5 xl:col-end-11 2xl:col-end-10 flex flex-col gap-2.5 md:gap-4 items-center text-center"
             >
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={songData?.id ?? 'no-info'}
-                  initial={shouldReduceMotion ? undefined : { opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ duration: 0.28, ease: [0.23, 1, 0.32, 1] }}
-                  className="space-y-3 flex flex-col items-center w-full will-change-transform"
-                >
-                  {isLoading ? (
-                    <div className="space-y-3 w-full flex flex-col items-center">
-                      <div className="h-9 w-3/4 rounded-lg bg-muted animate-shimmer relative overflow-hidden">
-                        <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/10 to-transparent animate-shimmer" aria-hidden />
-                      </div>
-                      <div className="h-4 w-1/2 rounded-full bg-muted/70 animate-shimmer relative overflow-hidden">
-                        <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/10 to-transparent animate-shimmer" aria-hidden />
-                      </div>
-                      <div className="h-4 w-24 rounded-full bg-muted/50 animate-pulse" />
+              <div
+                key={isLoading ? 'loading' : songData?.id ?? 'no-info'}
+                className={`space-y-3 flex flex-col items-center w-full ${isLoading ? '' : 'player-content-reveal'}`}
+              >
+                {isLoading ? (
+                  <div className="space-y-3 w-full flex flex-col items-center">
+                    <div className="h-9 w-3/4 rounded-lg bg-muted animate-shimmer relative overflow-hidden">
+                      <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/10 to-transparent animate-shimmer" aria-hidden />
                     </div>
-                  ) : (
-                    <>
-                      {isPreaching && (
-                        <span className="inline-flex text-xs font-bold uppercase tracking-widest text-primary border border-primary/30 rounded-full px-3 py-1">
-                          Prédica
-                        </span>
-                      )}
-                      <MarqueeTitle
-                        text={title || 'La Voz de la Verdad'}
-                        className="font-display text-[2rem] md:text-20xl 2xl:text-[3.5rem] font-normal leading-[1.05] tracking-tight text-foreground text-center"
-                      />
-                      <p className="font-mono text-base text-muted-foreground min-h-[24px] text-center">
-                        {displayArtist || 'Radio cristiana · Cartago, Colombia'}
-                      </p>
-                      {currentSong?.playlist && (
-                        <span className="max-w-full truncate text-xs text-muted-foreground font-mono text-center">
-                          {currentSong.playlist}
-                        </span>
-                      )}
-                    </>
-                  )}
-                </motion.div>
-              </AnimatePresence>
+                    <div className="h-4 w-1/2 rounded-full bg-muted/70 animate-shimmer relative overflow-hidden">
+                      <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/10 to-transparent animate-shimmer" aria-hidden />
+                    </div>
+                    <div className="h-4 w-24 rounded-full bg-muted/50 animate-pulse" />
+                  </div>
+                ) : (
+                  <>
+                    {isPreaching && (
+                      <span className="inline-flex text-xs font-bold uppercase tracking-widest text-primary border border-primary/30 rounded-full px-3 py-1">
+                        Prédica
+                      </span>
+                    )}
+                    <MarqueeTitle
+                      text={title || 'La Voz de la Verdad'}
+                      className="font-display text-[2rem] md:text-20xl 2xl:text-[3.5rem] font-normal leading-[1.05] tracking-tight text-foreground text-center"
+                    />
+                    <p className="font-mono text-base text-muted-foreground min-h-[24px] text-center">
+                      {displayArtist || 'Radio cristiana · Cartago, Colombia'}
+                    </p>
+                    {currentSong?.playlist && (
+                      <span className="max-w-full truncate text-xs text-muted-foreground font-mono text-center">
+                        {currentSong.playlist}
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
 
               {/* Waveform — sin caja: solo las barras y el progreso */}
               <div className="w-full">
@@ -621,24 +529,16 @@ export function StationConsole({
                 </div>
               </div>
 
-              <AnimatePresence>
-                {(error || playerState.error) && (
-                  <motion.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    className="rounded-xl border p-3 text-sm flex items-center gap-2 bg-card"
-                    role="alert"
-                  >
-                    <Wifi className="w-4 h-4 text-tally shrink-0" aria-hidden />
-                    <span className="flex-1 text-muted-foreground">{playerState.error || error}</span>
-                    {reconnectAttempt === 0 && (
-                      <Button variant="ghost" size="sm" onClick={onClearError}>Cerrar</Button>
-                    )}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </motion.div>
+              {(error || playerState.error) && (
+                <div className="player-content-reveal rounded-xl border p-3 text-sm flex items-center gap-2 bg-card" role="alert">
+                  <Wifi className="w-4 h-4 text-tally shrink-0" aria-hidden />
+                  <span className="flex-1 text-muted-foreground">{playerState.error || error}</span>
+                  {reconnectAttempt === 0 && (
+                    <Button variant="ghost" size="sm" onClick={onClearError}>Cerrar</Button>
+                  )}
+                </div>
+              )}
+            </div>
 
             <EmissionQueue stationData={stationData} currentSongId={songData?.id ?? null} />
           </div>

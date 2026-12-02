@@ -41,4 +41,17 @@ describe("web motion", () => {
 
     expect(source).toContain("prefers-reduced-motion: reduce");
   });
+
+  it("holds each disc's rotation when paused and only spins with motion enabled", () => {
+    for (const component of ["StationConsole", "MiniPlayer"]) {
+      expect(read("src/components/player/" + component + ".tsx")).toMatch(
+        /data-spinning=\{[^}]+\}\s+className="player-disc /,
+      );
+    }
+
+    const css = read("src/index.css");
+    const discMotion = css.match(/@media \(prefers-reduced-motion: no-preference\) \{[^]*?\.player-disc[^]*?\n\}/)?.[0];
+    expect(discMotion).toContain("animation: player-disc-spin 22s linear infinite paused;");
+    expect(discMotion).toMatch(/\.player-disc\[data-spinning="true"\] \{\s*animation-play-state: running;/);
+  });
 });

@@ -1,6 +1,7 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
+import { PressScale } from '@/components/ui/PressScale';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useStationPlayer } from '@/hooks/useStationPlayer';
 import { CONTENT_MAX_WIDTH } from '@/lib/responsive';
@@ -15,6 +16,7 @@ export function MiniPlayer({ onOpen }: MiniPlayerProps) {
   const { song, title, artist, artworkUri, streamUrl, isLoading, audio, liveUrl } = useStationPlayer();
   const { isBuffering, isPlaying, reconnectAttempt, error, toggle } = audio;
   const busy = isLoading || isBuffering || reconnectAttempt > 0;
+  const actionColor = streamUrl ? Colors.textOnSignal : Colors.textMuted;
   const label = busy ? 'Cancelar conexión' : isPlaying ? 'Pausar emisión' : error ? 'Reintentar emisión' : 'Reproducir emisión';
   const status = liveUrl
     ? 'Video en vivo'
@@ -31,10 +33,10 @@ export function MiniPlayer({ onOpen }: MiniPlayerProps) {
   return (
     <View style={styles.container}>
       <View style={styles.row}>
-        <Pressable
+        <PressScale
           onPress={onOpen}
           style={styles.details}
-          accessibilityRole="button"
+          intensity={0.01}
           accessibilityLabel={`Abrir reproductor. ${song ? title : 'La Voz de la Verdad'}. ${status}`}
         >
           <Image
@@ -50,11 +52,11 @@ export function MiniPlayer({ onOpen }: MiniPlayerProps) {
             <Text numberOfLines={1} style={styles.title}>{song ? title : 'La Voz de la Verdad'}</Text>
             <Text numberOfLines={1} style={styles.status}>{status}</Text>
           </View>
-        </Pressable>
+        </PressScale>
         {!liveUrl && (
-          <Pressable
-            style={({ pressed }) => [styles.action, pressed && styles.pressed, !streamUrl && styles.disabled]}
-            accessibilityRole="button"
+          <PressScale
+            style={[styles.action, !streamUrl && styles.disabled]}
+            intensity={0.03}
             accessibilityLabel={isLoading ? 'Conectando con la emisora' : label}
             accessibilityState={{ busy, disabled: !streamUrl }}
             disabled={!streamUrl}
@@ -64,9 +66,9 @@ export function MiniPlayer({ onOpen }: MiniPlayerProps) {
             }}
           >
             {busy
-              ? <ActivityIndicator size="small" color={Colors.textOnSignal} />
-              : <Ionicons name={isPlaying ? 'pause' : 'play'} size={20} color={Colors.textOnSignal} />}
-          </Pressable>
+              ? <ActivityIndicator size="small" color={actionColor} />
+              : <Ionicons name={isPlaying ? 'pause' : 'play'} size={20} color={actionColor} />}
+          </PressScale>
         )}
       </View>
     </View>
@@ -102,6 +104,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: Colors.signalFill,
   },
-  pressed: { opacity: 0.8 },
-  disabled: { opacity: 0.65 },
+  disabled: { backgroundColor: Colors.signalMuted },
 });

@@ -1,15 +1,13 @@
 import { useCallback, useState } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { useGlobalAudio } from '@/hooks/useGlobalAudio';
+import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 import { ArrowUp, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
 import { VinylDisc } from '@/components/ui-custom/VinylDisc';
 import { formatMediaTitle } from '@/lib/formatMedia';
 import { resolveArtworkUrl } from '@/lib/artwork';
 import { formatTime } from '@/lib/utils';
-
-/** Matches the console disc rate so the two read as one instrument. */
-const DISC_ROTATION_SECONDS = 22;
 
 interface MiniPlayerProps {
   /**
@@ -22,9 +20,7 @@ interface MiniPlayerProps {
 
 interface MiniDiscProps {
   art: string | null;
-  isPlaying: boolean;
-  isLoading: boolean;
-  reduceMotion: boolean;
+  isSpinning: boolean;
   onArtError: () => void;
 }
 
@@ -33,21 +29,7 @@ interface MiniDiscProps {
  * the console, spinning only while audio is actually flowing. A square
  * thumbnail would drop the one object the whole brand is built on.
  */
-function MiniDisc({ art, isPlaying, isLoading, reduceMotion, onArtError }: MiniDiscProps) {
-  const animate = reduceMotion
-    ? { rotate: 0 }
-    : isPlaying || isLoading
-      ? { rotate: 360 }
-      : { rotate: 0 };
-
-  const transition = reduceMotion
-    ? { duration: 0 }
-    : isPlaying
-      ? { duration: DISC_ROTATION_SECONDS, repeat: Infinity, ease: 'linear' as const }
-      : isLoading
-        ? { duration: 5, repeat: Infinity, ease: 'linear' as const }
-        : { duration: 0.7, ease: 'easeOut' as const };
-
+function MiniDisc({ art, isSpinning, onArtError }: MiniDiscProps) {
   return (
     <div className="relative h-10 w-10 shrink-0 md:h-11 md:w-11">
       {art && (
@@ -58,10 +40,9 @@ function MiniDisc({ art, isPlaying, isLoading, reduceMotion, onArtError }: MiniD
         />
       )}
 
-      <motion.div
-        animate={animate}
-        transition={transition}
-        className="relative h-full w-full overflow-hidden rounded-full shadow-console ring-1 ring-white/10 will-change-transform"
+      <div
+        data-spinning={isSpinning}
+        className="player-disc relative h-full w-full overflow-hidden rounded-full shadow-console ring-1 ring-white/10"
       >
         {art ? (
           <img
@@ -76,7 +57,7 @@ function MiniDisc({ art, isPlaying, isLoading, reduceMotion, onArtError }: MiniD
           <VinylDisc />
         )}
         <div className="vinyl-groove-overlay absolute inset-0 rounded-full" aria-hidden />
-      </motion.div>
+      </div>
 
       <div className="absolute inset-0 flex items-center justify-center" aria-hidden>
         <div className="flex h-3.5 w-3.5 items-center justify-center rounded-full border border-white/10 bg-background/90">
@@ -94,7 +75,7 @@ function MiniDisc({ art, isPlaying, isLoading, reduceMotion, onArtError }: MiniD
  */
 export function MiniPlayer({ variant = 'bottom' }: MiniPlayerProps) {
   const { data, playerState, togglePlay, toggleMute, setVolume } = useGlobalAudio();
-  const reduceMotion = useReducedMotion() ?? false;
+  const reduceMotion = usePrefersReducedMotion();
   const isTopDocked = variant === 'top';
   const shouldSlide = isTopDocked && !reduceMotion;
   const [failedArtSongId, setFailedArtSongId] = useState<string | null>(null);
@@ -131,10 +112,10 @@ export function MiniPlayer({ variant = 'bottom' }: MiniPlayerProps) {
 
   return (
     <motion.div
-      initial={shouldSlide ? { y: '-110%', opacity: 0 } : false}
-      animate={{ y: 0, opacity: 1 }}
-      exit={shouldSlide ? { y: '-110%', opacity: 0 } : { opacity: 0 }}
-      transition={{ duration: 0.28, ease: [0.23, 1, 0.32, 1] }}
+      initial={shouldSlide ? { transform: 'translateY(-100%)' } : false}
+      animate={isTopDocked ? { transform: 'translateY(0)' } : undefined}
+      exit={shouldSlide ? { transform: 'translateY(-100%)', transition: { duration: 0.16 } } : undefined}
+      transition={{ duration: reduceMotion ? 0 : 0.22, ease: [0.23, 1, 0.32, 1] }}
       className={`fixed left-0 right-0 z-50 border-border/50 bg-background/80 backdrop-blur-xl supports-[backdrop-filter]:bg-background/70 will-change-transform ${
         isTopDocked ? 'top-0 border-b' : 'bottom-0 border-t pb-safe'
       }`}
@@ -148,9 +129,7 @@ export function MiniPlayer({ variant = 'bottom' }: MiniPlayerProps) {
       <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-2 px-4 md:gap-3 md:px-6">
         <MiniDisc
           art={art}
-          isPlaying={isPlaying}
-          isLoading={playerState.isLoading}
-          reduceMotion={reduceMotion}
+          isSpinning={isPlaying && !playerState.isLoading}
           onArtError={() => setFailedArtSongId(song.id)}
         />
 
@@ -168,7 +147,7 @@ export function MiniPlayer({ variant = 'bottom' }: MiniPlayerProps) {
             />
             {isPlaying ? 'Al aire' : 'En espera'}
           </p>
-          <p className="mt-1 flex min-w-0 items-baseline gap-1.5 text-[15px] leading-tight md:text-base">
+          <p key={song.id} className="player-content-reveal mt-1 flex min-w-0 items-baseline gap-1.5 text-[15px] leading-tight md:text-base">
             <span className="truncate font-display" title={title}>
               {title}
             </span>

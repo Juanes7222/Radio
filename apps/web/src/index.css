@@ -745,6 +745,54 @@ button,
   );
 }
 
+.station-dial:focus-visible:active,
+.play-button-shadow:focus-visible:active {
+  transform: none;
+}
+
+.player-content-reveal {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .station-dial {
+    transition: transform 140ms var(--ease-out);
+  }
+
+  .player-content-reveal {
+    transition: opacity 180ms var(--ease-out);
+  }
+
+  @starting-style {
+    .player-content-reveal {
+      opacity: 0.65;
+    }
+  }
+
+  .player-disc {
+    animation: player-disc-spin 22s linear infinite paused;
+  }
+
+  .player-disc[data-spinning="true"] {
+    animation-play-state: running;
+  }
+}
+
+@keyframes player-disc-spin {
+  to { transform: rotate(1turn); }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .station-dial-pause {
+    opacity: 0;
+    transition: opacity 140ms var(--ease-out);
+  }
+
+  .station-dial:is(:hover, :focus-visible) .station-dial-pause {
+    opacity: 1;
+  }
+}
+
 /* Glow behind the main play button — indigo, matches logo */
 .play-button-shadow {
   box-shadow: 0 8px 30px rgba(99, 102, 241, 0.28), 0 4px 12px rgba(0, 0, 0, 0.4);

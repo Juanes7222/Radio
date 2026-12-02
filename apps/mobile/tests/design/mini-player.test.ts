@@ -25,4 +25,10 @@ describe('mini player', () => {
     expect(layout).toMatch(/activeRoute !== 'index' && !keyboardVisible && \([\s\S]*?<MiniPlayer[\s\S]*?<BottomTabBar/);
     expect(read('components/player/MiniPlayer.tsx')).toMatch(/useStationPlayer\(\)/);
   });
+
+  it('uses the shared press feedback without enabling an unavailable stream', () => {
+    const source = read('components/player/MiniPlayer.tsx');
+    expect(source).toMatch(/<PressScale\s+onPress=\{onOpen\}/);
+    expect(source).toMatch(/<PressScale\s+style=\{\[styles\.action,[\s\S]*?disabled=\{!streamUrl\}/);
+  });
 });
