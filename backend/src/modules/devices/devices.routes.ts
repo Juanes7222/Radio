@@ -140,7 +140,6 @@ router.post("/", async (req, res) => {
     res.status(201).json({
       id: device.id,
       deviceId: device.deviceId,
-      fcmToken: device.fcmToken,
       platform: device.platform,
       appVersion: device.appVersion,
       lastSeen: device.lastSeen,
@@ -183,7 +182,6 @@ router.put("/:deviceId/token", async (req, res) => {
     if (clientIp) void persistLastIp(deviceId, clientIp);
     res.json({
       deviceId: device.deviceId,
-      fcmToken: device.fcmToken,
       lastSeen: device.lastSeen,
     });
   } catch (err) {

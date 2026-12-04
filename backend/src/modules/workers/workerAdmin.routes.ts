@@ -1,4 +1,4 @@
-import { Router, type Request, type Response } from "express";
+import { Router, type Request, type RequestHandler, type Response } from "express";
 import multer from "multer";
 import fs from "fs";
 import os from "os";
@@ -10,23 +10,32 @@ import { channelCategoryOf } from "../youtube/channel.service";
 import { logger } from "../../shared/logger/logger";
 import { config } from "../../config";
 import { requireAuth, requirePermission } from "../auth/auth.middleware";
+import { AppError } from "../../shared/errors/app-error";
+import { asyncHandler } from "../../shared/errors/async-handler";
 
 const router = Router();
 
 const UPLOAD_TMP_DIR = path.join(os.tmpdir(), "lavoz-worker-uploads");
-if (!fs.existsSync(UPLOAD_TMP_DIR)) {
-  fs.mkdirSync(UPLOAD_TMP_DIR, { recursive: true });
-}
+const receiveWorkerFile = multer({
+  dest: UPLOAD_TMP_DIR,
+  limits: { fileSize: 100 * 1024 * 1024, files: 1, fields: 8 },
+}).single("file");
 
-const upload = multer({ dest: UPLOAD_TMP_DIR });
-
-function validateWorkerAuth(req: Request, res: Response): boolean {
-  const secret = req.headers["x-worker-secret"] as string | undefined;
-  if (secret !== config.worker.authSecret) {
+const requireWorkerUploadAuth: RequestHandler = (req, res, next) => {
+  if (req.headers["x-worker-secret"] !== config.worker.authSecret) {
     res.status(403).json({ error: "Invalid worker secret" });
-    return false;
+    return;
   }
-  return true;
+  next();
+};
+
+async function removeWorkerUpload(filePath: string): Promise<void> {
+  try {
+    await fs.promises.unlink(filePath);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+    logger.warn("WorkerAdmin", "Failed to cleanup upload file", { error: String(err) });
+  }
 }
 
 router.get("/workers", requireAuth, requirePermission("youtube"), (_req: Request, res: Response) => {
@@ -140,81 +149,80 @@ async function processBackgroundUpload(
       data: { status: "UPLOAD_PENDING", lastError: String(err) },
     });
   } finally {
-    try {
-      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-    } catch (cleanupErr) {
-      logger.warn("WorkerAdmin", "Failed to cleanup background upload file", {
-        path: filePath,
-        error: String(cleanupErr),
-      });
-    }
+    await removeWorkerUpload(filePath);
   }
 }
 
 router.post(
   "/upload",
-  (req: Request, res: Response, next) => {
+  requireWorkerUploadAuth,
+  (req, res, next) => {
     req.setTimeout(600_000);
     res.setTimeout(600_000);
-    next();
-  },
-  upload.single("file"),
-  async (req: Request, res: Response) => {
-    if (!validateWorkerAuth(req, res)) return;
-
-    logger.info("WorkerAdmin", "Upload request received", {
-      bodyTitle: req.body.title,
-      bodyArtist: req.body.artist,
-      bodyJobId: req.body.jobId,
-      fileOriginalname: req.file?.originalname,
-      headers: {
-        jobId: req.headers["x-job-id"],
-      },
+    receiveWorkerFile(req, res, (err: unknown) => {
+      if (!err) {
+        next();
+        return;
+      }
+      if (err instanceof multer.MulterError) {
+        next(err.code === "LIMIT_FILE_SIZE"
+          ? new AppError(413, "Audio demasiado grande. Máximo 100 MB.")
+          : new AppError(400, "Carga de audio inválida."));
+        return;
+      }
+      next(err);
     });
-
-    if (!req.file) {
+  },
+  asyncHandler(async (req, res) => {
+    const file = req.file;
+    if (!file) {
       res.status(400).json({ error: "No file provided" });
       return;
     }
 
-    const jobId = req.body.jobId || (req.headers["x-job-id"] as string | undefined);
-    if (!jobId) {
-      if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
-      res.status(400).json({ error: "jobId is required" });
-      return;
+    let queued = false;
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const jobId = body.jobId || req.headers["x-job-id"];
+      if (typeof jobId !== "string" || jobId.trim().length === 0) {
+        res.status(400).json({ error: "jobId is required" });
+        return;
+      }
+
+      const job = await prisma.processingJob.findUnique({ where: { id: jobId } });
+      if (!job) {
+        res.status(404).json({ error: "Job not found" });
+        return;
+      }
+
+      const videoId = job.videoId;
+      const video = await prisma.youTubeVideo.findUnique({ where: { videoId } });
+      const category = await channelCategoryOf(video?.channelId ?? "");
+      const requestedPlaylistId = typeof body.playlistId === "string" ? body.playlistId : undefined;
+      const playlistId = requestedPlaylistId ||
+        (category === "NEWS" ? config.azuracast.newsPlaylistId : config.azuracast.playlistId) ||
+        undefined;
+      const folder = category === "NEWS" ? "NOTICIAS" : "CONTENIDO VARIADO";
+      const title = typeof body.title === "string" && body.title ? body.title : file.originalname;
+      const artist = typeof body.artist === "string" ? body.artist : "";
+
+      await prisma.youTubeVideo.updateMany({
+        where: { videoId },
+        data: { status: "UPLOAD_PENDING", lastError: null },
+      });
+
+      setImmediate(() => {
+        void processBackgroundUpload(jobId, videoId, file.path, title, artist, playlistId, folder)
+          .catch((err: unknown) => {
+            logger.error("WorkerAdmin", "Failed to record background upload result", { jobId, error: String(err) });
+          });
+      });
+      queued = true;
+      res.status(202).json({ accepted: true, jobId });
+    } finally {
+      if (!queued) await removeWorkerUpload(file.path);
     }
-
-    const job = await prisma.processingJob.findUnique({ where: { id: jobId } });
-    if (!job) {
-      if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
-      res.status(404).json({ error: "Job not found" });
-      return;
-    }
-
-    const video = await prisma.youTubeVideo.findUnique({ where: { videoId: job.videoId } });
-    const category = await channelCategoryOf(video?.channelId ?? "");
-    const playlistId =
-      req.body.playlistId ||
-      (category === "NEWS" ? config.azuracast.newsPlaylistId : config.azuracast.playlistId) ||
-      undefined;
-    const folder = category === "NEWS" ? "NOTICIAS" : "CONTENIDO VARIADO";
-
-    const title = req.body.title || req.file.originalname;
-    const artist = req.body.artist || "";
-    const filePath = req.file.path;
-    const videoId = job.videoId;
-
-    await prisma.youTubeVideo.updateMany({
-      where: { videoId },
-      data: { status: "UPLOAD_PENDING", lastError: null },
-    });
-
-    res.status(202).json({ accepted: true, jobId });
-
-    setImmediate(() => {
-      void processBackgroundUpload(jobId, videoId, filePath, title, artist, playlistId, folder);
-    });
-  }
+  })
 );
 
 export default router;

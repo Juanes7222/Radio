@@ -35,9 +35,9 @@ listener: no station credentials, no internal ids beyond what the client needs.
 | GET | `/api/bible/search` | public | Full-text search |
 | POST | `/api/prayer` | public | Creates a petition; no rate limit (known gap) |
 | GET | `/api/prayer/my/:deviceId` | deviceId | `{ rows, unreadAnswerCount }` |
-| GET | `/api/prayer/:id` | deviceId or JWT | `deviceId` is optional for older app versions; when sent, ownership is enforced |
+| GET | `/api/prayer/:id` | deviceId or JWT `prayer` | Listener reads are scoped by `deviceId`; administrative reads use the current account and permissions |
 | POST | `/api/prayer/:id/answer-read` | deviceId | Stamps `answerReadAt`; wrong device gets `404` |
-| POST | `/api/prayer/:id/read` | public | Legacy unread marker |
+| POST | `/api/prayer/:id/read` | JWT `prayer` | Stamps the station inbox marker `readAt` |
 | GET | `/api/prayer/stream` | ticket | SSE; the ticket comes from the authenticated endpoint below |
 | GET | `/api/prayer` | JWT `prayer` | Admin list with filters |
 | POST | `/api/prayer/bulk/read` | JWT `prayer` | Bulk unread marker |
@@ -51,8 +51,8 @@ listener: no station credentials, no internal ids beyond what the client needs.
 | PUT | `/admin-api/feedback/:id` | JWT `feedback` | Estado only |
 | POST | `/admin-api/feedback/:id/read` | JWT `feedback` | Unread marker |
 | DELETE | `/admin-api/feedback/:id` | JWT `feedback` | Delete |
-| POST | `/api/devices` | public | Registers `deviceId`, updates token and subscriptions |
-| PUT | `/api/devices/:deviceId/token` | deviceId | FCM token |
+| POST | `/api/devices` | public | Registers a device and stores its optional push token without returning it |
+| PUT | `/api/devices/:deviceId/token` | deviceId | Updates the FCM token without returning it |
 | PUT | `/api/devices/:deviceId/subscriptions` | deviceId | Program subscriptions |
 | GET | `/api/notices/active` | public | Active notices for this audience |
 | GET | `/api/notification-programs` | public | Programs the app offers as subscriptions |
@@ -243,7 +243,7 @@ literal `episodes` segment would otherwise be captured as an id.
 | GET | `/admin-api/workers/workers` | JWT `youtube` | Connected workers |
 | GET | `/admin-api/workers/jobs` | JWT `youtube` | Processing jobs |
 | POST | `/admin-api/workers/jobs/:id/retry` | JWT `youtube` | |
-| POST | `/admin-api/workers/upload` | worker secret | Worker uploads a finished video |
+| POST | `/admin-api/workers/upload` | worker secret | Authenticates before multipart storage. Accepts one audio file up to 100 MiB |
 | POST/GET | `/admin/worker-releases` | JWT `jobs` | Upload and list release ZIPs |
 | GET | `/workers/updates/latest` | worker secret | Version manifest |
 | GET | `/workers/updates/:version/download` | worker secret | Binary with SHA-256 check |

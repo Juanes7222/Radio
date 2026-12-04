@@ -1,6 +1,5 @@
-import { Router, type Request, type Response } from "express";
-import { Prisma } from "@prisma/client";
-import jwt from "jsonwebtoken";
+import { Router, type RequestHandler, type Request, type Response } from "express";
+import type { Prisma } from "@prisma/client";
 import { PRAYER_STATUS, type PrayerStatus } from "@radio/types";
 import { prisma } from "../../infrastructure/database/prisma";
 import { config } from "../../config";
@@ -17,6 +16,7 @@ import { escapeHtml } from "../../shared/utils/escape-html";
 import { logger } from "../../shared/logger/logger";
 
 const router = Router();
+const requirePrayerPermission = requirePermission("prayer");
 
 const PRAYER_STATUSES = Object.values(PRAYER_STATUS);
 
@@ -67,22 +67,15 @@ function parseBulkIds(body: unknown): string[] | null {
   return normalized;
 }
 
-function isAdminAuthenticated(req: Request): boolean {
-  const header = req.headers.authorization;
-  if (!header?.startsWith("Bearer ")) return false;
-  try {
-    const payload = jwt.verify(header.slice(7), config.jwt.secret) as {
-      sub?: string;
-      role?: string;
-      permissions?: string[];
-    };
-    if (!payload.sub) return false;
-    if (payload.role === "SUPERADMIN" || payload.role === "ADMIN") return true;
-    return Array.isArray(payload.permissions) && payload.permissions.includes("prayer");
-  } catch {
-    return false;
+const authorizePrayerSession: RequestHandler = (req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  if (req.headers.authorization === undefined) {
+    next();
+    return;
   }
-}
+
+  return requireAuth(req, res, () => requirePrayerPermission(req, res, next));
+};
 
 router.post("/", async (req: Request, res: Response) => {
   const { name, request, deviceId } = req.body;
@@ -375,20 +368,18 @@ router.get("/my/:deviceId", async (req: Request, res: Response) => {
   }
 });
 
-router.get("/:id", async (req: Request, res: Response) => {
+router.get("/:id", authorizePrayerSession, async (req: Request, res: Response) => {
   const { id } = req.params;
-  res.setHeader("Cache-Control", "no-store");
-  const isAdmin = isAdminAuthenticated(req);
   const deviceId = claimedDeviceId(req);
 
-  if (!isAdmin && !isValidDeviceId(deviceId)) {
+  if (!req.session && !isValidDeviceId(deviceId)) {
     res.status(403).json({ error: "No autorizado para esta petición" });
     return;
   }
 
   try {
     const entry = await prisma.prayerRequest.findFirst({
-      where: isAdmin ? { id: String(id) } : { id: String(id), deviceId },
+      where: req.session ? { id: String(id) } : { id: String(id), deviceId },
     });
 
     if (!entry) {
@@ -595,28 +586,8 @@ router.post("/:id/answer-read", async (req: Request, res: Response) => {
   }
 });
 
-router.post("/:id/read", async (req: Request, res: Response) => {
+router.post("/:id/read", requireAuth, requirePrayerPermission, async (req: Request, res: Response) => {
   const { id } = req.params;
-
-  // Allow admin or owner (or anyone with the UUID for backwards compat).
-  // If a deviceId is supplied, verify it matches the prayer's deviceId.
-  if (!isAdminAuthenticated(req)) {
-    const clientDeviceId = claimedDeviceId(req);
-    if (clientDeviceId) {
-      try {
-        const entry = await prisma.prayerRequest.findUnique({
-          where: { id: String(id) },
-          select: { deviceId: true },
-        });
-        if (entry?.deviceId && entry.deviceId !== clientDeviceId) {
-          res.status(403).json({ error: "No autorizado para esta peticion" });
-          return;
-        }
-      } catch {
-        // fall through to update attempt
-      }
-    }
-  }
 
   try {
     await prisma.prayerRequest.update({
