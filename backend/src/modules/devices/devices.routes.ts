@@ -1,29 +1,18 @@
 import { Router } from "express";
+import { randomUUID } from "node:crypto";
 import { prisma } from "../../infrastructure/database/prisma";
+import { getFirebaseAdmin } from "../../infrastructure/firebase/firebase-admin";
 import { logger } from "../../shared/logger/logger";
+import { asyncHandler } from "../../shared/errors/async-handler";
 import { getClientIp, getTrustedProxyCity, resolveZoneDetails } from "./geoip.service";
+import { isValidDeviceId, issueInstallation, issueInstallationRecovery, readInstallationRecovery, requireInstallation } from "./installationAuth";
 
 const router = Router();
 
 const MAX_SUBSCRIPTIONS = 100;
 const MAX_SUBSCRIPTION_LENGTH = 200;
-
-/**
- * Persists the public IP observed for this device so the admin panel can
- * bulk-recalculate zones later without requiring a new request from each device.
- * Runs in background and never blocks the response.
- */
-async function persistLastIp(deviceId: string, ip: string | null): Promise<void> {
-  if (!ip) return;
-  try {
-    await prisma.device.update({
-      where: { deviceId },
-      data: { lastIp: ip, lastIpAt: new Date() },
-    });
-  } catch {
-    // best-effort, ignore if device race condition
-  }
-}
+const recovering = new Set<string>();
+let recoveryWindowEnds = 0;
 
 /**
  * Best-effort zone auto-detection for devices that do not have a zone yet.
@@ -101,13 +90,72 @@ function validateSubscriptions(raw: unknown): string[] | null {
   return subscriptions;
 }
 
+router.post("/installation", asyncHandler(async (_req, res) => {
+  const deviceId = randomUUID();
+  await prisma.device.create({ data: { deviceId } });
+  res.setHeader("Cache-Control", "no-store");
+  res.status(201).json(issueInstallation(deviceId));
+}));
+
+router.post("/installation/recover", asyncHandler(async (req, res) => {
+  const deviceId: unknown = req.body?.deviceId;
+  if (!isValidDeviceId(deviceId)) {
+    res.sendStatus(400);
+    return;
+  }
+  const device = await prisma.device.findUnique({ where: { deviceId }, select: { fcmToken: true } });
+  if (!device?.fcmToken) {
+    res.sendStatus(device ? 409 : 404);
+    return;
+  }
+
+  if (Date.now() >= recoveryWindowEnds) {
+    recoveryWindowEnds = Date.now() + 60_000;
+    recovering.clear();
+  }
+  if (recovering.has(deviceId) || recovering.size >= 120) {
+    res.sendStatus(429);
+    return;
+  }
+  const firebase = getFirebaseAdmin();
+  if (!firebase) {
+    res.sendStatus(503);
+    return;
+  }
+  recovering.add(deviceId);
+  try {
+    await firebase.messaging().send({
+      token: device.fcmToken,
+      data: { type: "installation_recovery", deviceId, challenge: issueInstallationRecovery(deviceId, device.fcmToken) },
+      android: { priority: "high", ttl: 120_000 },
+    });
+    res.sendStatus(202);
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    logger.warn("Devices", "Installation recovery notification could not be delivered");
+    res.sendStatus(code === "messaging/registration-token-not-registered" ? 409 : 503);
+  }
+}));
+
+router.post("/installation/confirm", asyncHandler(async (req, res) => {
+  const recovery = readInstallationRecovery(req.body?.challenge);
+  if (!recovery) {
+    res.sendStatus(403);
+    return;
+  }
+  const device = await prisma.device.findUnique({ where: { deviceId: recovery.deviceId }, select: { fcmToken: true } });
+  if (!device?.fcmToken || !recovery.matchesPush(device.fcmToken)) {
+    res.sendStatus(403);
+    return;
+  }
+  res.setHeader("Cache-Control", "no-store");
+  res.json(issueInstallation(recovery.deviceId));
+}));
+
 router.post("/", async (req, res) => {
   const { deviceId, fcmToken, platform, appVersion } = req.body;
 
-  if (!deviceId || typeof deviceId !== "string" || deviceId.trim().length === 0) {
-    res.status(400).json({ error: "deviceId es obligatorio" });
-    return;
-  }
+  if (!requireInstallation(req, res, deviceId)) return;
 
   const trimmedDeviceId = deviceId.trim();
   const clientIp = getClientIp(req);
@@ -121,22 +169,17 @@ router.post("/", async (req, res) => {
         fcmToken: typeof fcmToken === "string" ? fcmToken : null,
         platform: typeof platform === "string" ? platform : null,
         appVersion: typeof appVersion === "string" ? appVersion : null,
-        lastIp: clientIp,
-        lastIpAt: clientIp ? new Date() : null,
       },
       update: {
         fcmToken: typeof fcmToken === "string" ? fcmToken : undefined,
         platform: typeof platform === "string" ? platform : undefined,
         appVersion: typeof appVersion === "string" ? appVersion : undefined,
         lastSeen: new Date(),
-        ...(clientIp ? { lastIp: clientIp, lastIpAt: new Date() } : {}),
       },
     });
 
     logger.info("Devices", "Registered device", { deviceId: trimmedDeviceId });
     void assignZoneIfMissing(trimmedDeviceId, clientIp, proxyCity);
-    // Ensure IP is persisted even when assignZoneIfMissing skips due to existing zone
-    if (clientIp) void persistLastIp(trimmedDeviceId, clientIp);
     res.status(201).json({
       id: device.id,
       deviceId: device.deviceId,
@@ -161,10 +204,7 @@ router.put("/:deviceId/token", async (req, res) => {
     return;
   }
 
-  if (!deviceId || typeof deviceId !== "string") {
-    res.status(400).json({ error: "deviceId es obligatorio" });
-    return;
-  }
+  if (!requireInstallation(req, res, deviceId)) return;
 
   const clientIp = getClientIp(req);
   try {
@@ -173,13 +213,11 @@ router.put("/:deviceId/token", async (req, res) => {
       data: {
         fcmToken: fcmToken.trim(),
         lastSeen: new Date(),
-        ...(clientIp ? { lastIp: clientIp, lastIpAt: new Date() } : {}),
       },
     });
 
     logger.info("Devices", "Token updated", { deviceId });
     void assignZoneIfMissing(deviceId, clientIp, getTrustedProxyCity(req));
-    if (clientIp) void persistLastIp(deviceId, clientIp);
     res.json({
       deviceId: device.deviceId,
       lastSeen: device.lastSeen,
@@ -200,10 +238,7 @@ router.put("/:deviceId/token", async (req, res) => {
 router.put("/:deviceId/subscriptions", async (req, res) => {
   const { deviceId } = req.params;
 
-  if (!deviceId || typeof deviceId !== "string" || deviceId.trim().length === 0) {
-    res.status(400).json({ error: "deviceId es obligatorio" });
-    return;
-  }
+  if (!requireInstallation(req, res, deviceId)) return;
 
   const subscriptions = validateSubscriptions(req.body?.subscriptions);
   if (subscriptions === null) {
@@ -230,14 +265,11 @@ router.put("/:deviceId/subscriptions", async (req, res) => {
       create: {
         deviceId: trimmedDeviceId,
         subscriptions: JSON.stringify(subscriptions),
-        lastIp: clientIp,
-        lastIpAt: clientIp ? new Date() : null,
         ...localReminders,
       },
       update: {
         subscriptions: JSON.stringify(subscriptions),
         lastSeen: new Date(),
-        ...(clientIp ? { lastIp: clientIp, lastIpAt: new Date() } : {}),
         ...localReminders,
       },
     });
@@ -248,7 +280,6 @@ router.put("/:deviceId/subscriptions", async (req, res) => {
       ...localReminders,
     });
     void assignZoneIfMissing(trimmedDeviceId, clientIp, getTrustedProxyCity(req));
-    if (clientIp) void persistLastIp(trimmedDeviceId, clientIp);
     res.json({
       deviceId: device.deviceId,
       subscriptions,

@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../../infrastructure/database/prisma";
 import { config } from "../../config";
 import { logger } from "../../shared/logger/logger";
@@ -6,8 +7,8 @@ import {
   markWorkerBusy,
   markWorkerIdle,
 } from "./workerPool";
-import type { AssignJobMessage, JobDoneMessage, JobErrorMessage } from "./protocol.types";
-import { channelCategoryOf } from "../youtube/channel.service";
+import type { AssignJobMessage } from "./protocol.types";
+import { WORKER_ACTIVE_STATUSES, WORKER_PROCESSING_STATUSES } from "./workerAuthorization";
 
 const DEADLINE_MS = config.processing.jobDeadlineHours * 60 * 60 * 1000;
 const MAX_BACKOFF_MS = 60 * 60 * 1000; // 1 hour
@@ -32,16 +33,11 @@ export async function dispatchJobById(jobId: string): Promise<void> {
   if (!job) {
     throw new Error(`Job ${jobId} not found`);
   }
+  if (job.status !== "PENDING" && job.status !== "RETRYING") return;
 
   if (isPastDeadline(job)) {
     await abandonJob(job.id, "Deadline exceeded before dispatch");
     return;
-  }
-
-  const worker = getAvailableWorker(config.worker.heartbeatTimeoutMs);
-
-  if (!worker) {
-    throw new Error("No available workers");
   }
 
   const video = await prisma.youTubeVideo.findUnique({
@@ -52,30 +48,9 @@ export async function dispatchJobById(jobId: string): Promise<void> {
     throw new Error(`Video ${job.videoId} not found`);
   }
 
+  const worker = getAvailableWorker(config.worker.heartbeatTimeoutMs);
+  if (!worker) throw new Error("No available workers");
   markWorkerBusy(worker.workerId, job.id);
-
-  await prisma.processingJob.update({
-    where: { id: job.id },
-    data: {
-      status: "ASSIGNED",
-      workerId: worker.workerId,
-      ...(job.startedAt ? {} : { startedAt: new Date() }),
-      attempts: { increment: 1 },
-      nextRetryAt: null,
-    },
-  });
-
-  await prisma.workerNode.update({
-    where: { workerId: worker.workerId },
-    data: {
-      currentJobId: job.id,
-      status: "BUSY",
-    },
-  });
-
-  const category = await channelCategoryOf(video.channelId);
-  const playlistId =
-    category === "NEWS" ? config.azuracast.newsPlaylistId : config.azuracast.playlistId;
 
   const message: AssignJobMessage = {
     type: "assign_job",
@@ -86,15 +61,34 @@ export async function dispatchJobById(jobId: string): Promise<void> {
     channelId: video.channelId,
     maxDurationSeconds: config.processing.maxDurationSeconds,
     uploadProxyUrl: `${config.publicUrl}/admin-api/workers/upload`,
-    azuracast: {
-      baseUrl: config.azuracast.publicUrl,
-      apiKey: config.azuracast.apiKey,
-      stationId: config.azuracast.stationId,
-      playlistId,
-    },
   };
 
+  let assigned = false;
   try {
+    assigned = await prisma.$transaction(async (tx) => {
+      const updated = await tx.processingJob.updateMany({
+        where: { id: job.id, status: job.status, updatedAt: job.updatedAt },
+        data: {
+          status: "ASSIGNED",
+          workerId: worker.workerId,
+          startedAt: job.startedAt ?? new Date(),
+          attempts: { increment: 1 },
+          nextRetryAt: null,
+        },
+      });
+      if (!updated.count) return false;
+      await tx.workerNode.update({
+        where: { workerId: worker.workerId },
+        data: { currentJobId: job.id, status: "BUSY" },
+      });
+      return true;
+    });
+    if (!assigned) {
+      if (!worker.currentJobs.includes(job.id)) return;
+      const current = await prisma.processingJob.findUnique({ where: { id: job.id }, select: { workerId: true } });
+      if (current?.workerId !== worker.workerId) markWorkerIdle(worker.workerId, job.id);
+      return;
+    }
     worker.socket.send(JSON.stringify(message));
 
     logger.info("JobDispatcher", "Job assigned", {
@@ -104,22 +98,16 @@ export async function dispatchJobById(jobId: string): Promise<void> {
   } catch (sendErr) {
     markWorkerIdle(worker.workerId, job.id);
 
-    await prisma.processingJob.update({
-      where: { id: job.id },
-      data: {
-        status: job.status,
-        workerId: null,
-        startedAt: job.startedAt,
-      },
-    });
-
-    await prisma.workerNode.update({
-      where: { workerId: worker.workerId },
-      data: {
-        currentJobId: null,
-        status: "ONLINE",
-      },
-    });
+    if (assigned) await prisma.$transaction([
+      prisma.processingJob.updateMany({
+        where: { id: job.id, workerId: worker.workerId, status: "ASSIGNED" },
+        data: { status: job.status, workerId: null, startedAt: job.startedAt },
+      }),
+      prisma.workerNode.updateMany({
+        where: { workerId: worker.workerId, currentJobId: job.id },
+        data: { currentJobId: null, status: "ONLINE" },
+      }),
+    ]);
 
     logger.error("JobDispatcher", "Failed to send job to worker, rolled back", {
       jobId: job.id,
@@ -157,130 +145,66 @@ export async function dispatchPendingJobs(): Promise<void> {
   }
 }
 
-export async function handleJobStatus(jobId: string, status: string): Promise<void> {
-  await prisma.processingJob.update({
-    where: { id: jobId },
-    data: { status },
-  });
-
-  await prisma.youTubeVideo.updateMany({
-    where: { jobs: { some: { id: jobId } } },
-    data: { status },
-  });
-}
-
-export async function handleJobDone(message: JobDoneMessage): Promise<void> {
-  const isIgnored = message.ignored === true;
-  const hasUploadIds = !isIgnored && !!message.azuracastFileId && !!message.azuracastPath;
-
-  await prisma.processingJob.update({
-    where: { id: message.jobId },
-    data: { status: isIgnored ? "IGNORED" : "DONE", finishedAt: new Date(), nextRetryAt: null },
-  });
-
-  if (isIgnored) {
-    await prisma.youTubeVideo.updateMany({
-      where: { jobs: { some: { id: message.jobId } } },
-      data: {
-        status: "IGNORED",
-        azuracastFileId: null,
-        azuracastPath: null,
-        duration: message.duration,
-      },
+async function updateOwnedJob(
+  workerId: string,
+  jobId: string,
+  previousStatuses: string[],
+  jobData: Prisma.ProcessingJobUpdateManyMutationInput,
+  videoData: Prisma.YouTubeVideoUpdateManyMutationInput,
+  finished = false
+): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const result = await tx.processingJob.updateMany({
+      where: { id: jobId, workerId, status: { in: previousStatuses } },
+      data: jobData,
     });
-  } else if (hasUploadIds) {
-    await prisma.youTubeVideo.updateMany({
-      where: { jobs: { some: { id: message.jobId } } },
-      data: {
-        status: "DONE",
-        azuracastFileId: message.azuracastFileId,
-        azuracastPath: message.azuracastPath,
-        duration: message.duration,
-      },
-    });
-  } else {
-    await prisma.youTubeVideo.updateMany({
-      where: { jobs: { some: { id: message.jobId } } },
-      data: { duration: message.duration, lastError: null },
-    });
-  }
-
-  await prisma.workerNode.updateMany({
-    where: { workerId: message.workerId },
-    data: { status: "ONLINE", currentJobId: null },
-  });
-
-  logger.info("JobDispatcher", isIgnored ? "Job ignored" : "Job completed", {
-    jobId: message.jobId,
-    hasUploadIds,
+    if (!result.count) return false;
+    await tx.youTubeVideo.updateMany({ where: { jobs: { some: { id: jobId } } }, data: videoData });
+    if (finished) {
+      await tx.workerNode.updateMany({
+        where: { workerId, currentJobId: jobId },
+        data: { currentJobId: null, status: "ONLINE" },
+      });
+    }
+    return true;
   });
 }
 
-export async function handleJobError(message: JobErrorMessage): Promise<void> {
-  const job = await prisma.processingJob.findUnique({ where: { id: message.jobId } });
-  if (!job) return;
-
-  if (isPastDeadline(job)) {
-    await abandonJob(job.id, message.error);
-    await prisma.workerNode.updateMany({
-      where: { workerId: message.workerId },
-      data: { status: "ONLINE", currentJobId: null },
-    });
-    logger.warn("JobDispatcher", "Job failed after deadline", {
-      jobId: message.jobId,
-      error: message.error,
-    });
-    return;
+export async function handleJobStatus(workerId: string, jobId: string, status: string): Promise<void> {
+  const index = WORKER_PROCESSING_STATUSES.indexOf(status);
+  if (index > 0) {
+    await updateOwnedJob(workerId, jobId, WORKER_PROCESSING_STATUSES.slice(0, index), { status }, { status });
   }
+}
 
-  if (!message.retryable) {
-    await prisma.processingJob.update({
-      where: { id: message.jobId },
-      data: { status: "ERROR", lastError: message.error, finishedAt: new Date(), nextRetryAt: null },
-    });
-    await prisma.youTubeVideo.updateMany({
-      where: { jobs: { some: { id: message.jobId } } },
-      data: { status: "ERROR", lastError: message.error },
-    });
-    await prisma.workerNode.updateMany({
-      where: { workerId: message.workerId },
-      data: { status: "ONLINE", currentJobId: null },
-    });
-    logger.error("JobDispatcher", "Job failed with non-retryable error", {
-      jobId: message.jobId,
-      error: message.error,
-    });
-    return;
-  }
+export function handleJobDone(workerId: string, jobId: string, duration: number, ignored: boolean): Promise<boolean> {
+  const status = ignored ? "IGNORED" : "DONE";
+  return updateOwnedJob(
+    workerId,
+    jobId,
+    ignored ? WORKER_PROCESSING_STATUSES.slice(0, 3) : ["UPLOAD_PENDING"],
+    { status, finishedAt: new Date(), nextRetryAt: null },
+    ignored ? { status, duration, azuracastFileId: null, azuracastPath: null } : { duration },
+    true
+  );
+}
 
-  const nextRetry = calculateNextRetry(job.attempts + 1);
-
-  await prisma.processingJob.update({
-    where: { id: message.jobId },
-    data: {
-      status: "RETRYING",
-      lastError: message.error,
-      finishedAt: null,
-      nextRetryAt: nextRetry,
-    },
+export async function handleJobError(workerId: string, jobId: string, error: string, retryable: boolean): Promise<boolean> {
+  const job = await prisma.processingJob.findFirst({
+    where: { id: jobId, workerId, status: { in: WORKER_PROCESSING_STATUSES } },
   });
+  if (!job) return false;
 
-  await prisma.youTubeVideo.updateMany({
-    where: { jobs: { some: { id: message.jobId } } },
-    data: { status: "RETRYING", lastError: message.error },
-  });
-
-  await prisma.workerNode.updateMany({
-    where: { workerId: message.workerId },
-    data: { status: "ONLINE", currentJobId: null },
-  });
-
-  logger.warn("JobDispatcher", "Job failed, will retry", {
-    jobId: message.jobId,
-    attempts: job.attempts + 1,
-    nextRetryAt: nextRetry.toISOString(),
-    error: message.error,
-  });
+  const status = isPastDeadline(job) ? "ABANDONED" : retryable ? "RETRYING" : "ERROR";
+  const nextRetryAt = status === "RETRYING" ? calculateNextRetry(job.attempts + 1) : null;
+  return updateOwnedJob(
+    workerId,
+    jobId,
+    WORKER_PROCESSING_STATUSES,
+    { status, lastError: error, finishedAt: nextRetryAt ? null : new Date(), nextRetryAt },
+    { status, lastError: error },
+    true
+  );
 }
 
 async function abandonJob(jobId: string, lastError: string): Promise<void> {
@@ -302,32 +226,36 @@ export async function recoverStaleJobs(): Promise<void> {
 
   const staleAssigned = await prisma.processingJob.findMany({
     where: {
-      status: "ASSIGNED",
+      status: { in: WORKER_ACTIVE_STATUSES },
       updatedAt: { lt: new Date(Date.now() - 30 * 60 * 1000) },
     },
   });
 
   for (const job of staleAssigned) {
-    if (isPastDeadline(job)) {
-      await abandonJob(job.id, "Worker timed out and deadline exceeded");
-    } else {
+    const expired = isPastDeadline(job);
+    const status = expired ? "ABANDONED" : "RETRYING";
+    const reason = expired ? "Worker timed out and deadline exceeded" : null;
+    const recovered = await prisma.$transaction(async (tx) => {
+      const update = await tx.processingJob.updateMany({
+        where: { id: job.id, workerId: job.workerId, status: job.status, updatedAt: job.updatedAt },
+        data: { status, workerId: null, nextRetryAt: expired ? null : now, finishedAt: expired ? now : null, lastError: reason },
+      });
+      if (!update.count) return false;
       if (job.workerId) {
-        markWorkerIdle(job.workerId, job.id);
-        await prisma.workerNode.updateMany({
-          where: { workerId: job.workerId },
+        await tx.workerNode.updateMany({
+          where: { workerId: job.workerId, currentJobId: job.id },
           data: { status: "ONLINE", currentJobId: null },
         });
       }
-      await prisma.processingJob.update({
-        where: { id: job.id },
-        data: { status: "RETRYING", workerId: null, nextRetryAt: now },
-      });
-      await prisma.youTubeVideo.updateMany({
+      await tx.youTubeVideo.updateMany({
         where: { jobs: { some: { id: job.id } } },
-        data: { status: "RETRYING" },
+        data: { status, lastError: reason },
       });
-      logger.warn("JobDispatcher", "Recovered stale assigned job", { jobId: job.id });
-    }
+      return true;
+    });
+    if (!recovered) continue;
+    if (job.workerId) markWorkerIdle(job.workerId, job.id);
+    logger.warn("JobDispatcher", "Recovered stale assigned job", { jobId: job.id, status });
   }
 
   const oldErrors = await prisma.processingJob.findMany({

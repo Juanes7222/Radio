@@ -5,6 +5,7 @@ import { prisma } from "../../infrastructure/database/prisma";
 import { config } from "../../config";
 import { sendEmail } from "../../infrastructure/email/email.service";
 import { requireAuth, requirePermission } from "../auth/auth.middleware";
+import { requireInstallation } from "../devices/installationAuth";
 import { sendPrayerResponseNotification } from "./notification.service";
 import {
   broadcastPrayerCreated,
@@ -34,12 +35,6 @@ function validatePagination(query: Record<string, unknown>) {
   const page = Math.max(1, Number(query.page) || 1);
   const limit = Math.min(50, Math.max(1, Number(query.limit) || 20));
   return { page, limit, skip: (page - 1) * limit };
-}
-
-const DEVICE_ID_PATTERN = /^[A-Za-z0-9._:-]{6,128}$/;
-
-function isValidDeviceId(value: unknown): value is string {
-  return typeof value === "string" && DEVICE_ID_PATTERN.test(value);
 }
 
 /**
@@ -78,7 +73,7 @@ const authorizePrayerSession: RequestHandler = (req, res, next) => {
 };
 
 router.post("/", async (req: Request, res: Response) => {
-  const { name, request, deviceId } = req.body;
+  const { name, request, deviceId } = (req.body ?? {}) as Record<string, unknown>;
 
   if (!name || typeof name !== "string" || name.trim().length === 0) {
     res.status(400).json({ error: "El nombre es obligatorio" });
@@ -92,25 +87,15 @@ router.post("/", async (req: Request, res: Response) => {
 
   const trimmedName = name.trim();
   const trimmedRequest = request.trim();
-  const trimmedDeviceId = typeof deviceId === "string" ? deviceId.trim() : null;
+  const linkedDeviceId = deviceId ?? null;
+  if (linkedDeviceId !== null && !requireInstallation(req, res, linkedDeviceId)) return;
 
   try {
-    if (trimmedDeviceId) {
-      // Ensure the device exists so the foreign key on prayer_requests never fails.
-      // The device may not be registered yet when the app runs for the first time
-      // because registerDevice() depends on a push token that is not ready yet.
-      await prisma.device.upsert({
-        where: { deviceId: trimmedDeviceId },
-        create: { deviceId: trimmedDeviceId },
-        update: { lastSeen: new Date() },
-      });
-    }
-
     const entry = await prisma.prayerRequest.create({
       data: {
         name: trimmedName,
         request: trimmedRequest,
-        deviceId: trimmedDeviceId,
+        deviceId: linkedDeviceId,
         estado: "PENDIENTE",
       },
     });
@@ -343,10 +328,7 @@ router.get("/my/:deviceId", async (req: Request, res: Response) => {
   res.setHeader("Cache-Control", "no-store");
   const { deviceId } = req.params;
 
-  if (!isValidDeviceId(deviceId)) {
-    res.status(400).json({ error: "deviceId invalido" });
-    return;
-  }
+  if (!requireInstallation(req, res, deviceId)) return;
 
   try {
     const [rows, unreadAnswerCount] = await Promise.all([
@@ -372,10 +354,7 @@ router.get("/:id", authorizePrayerSession, async (req: Request, res: Response) =
   const { id } = req.params;
   const deviceId = claimedDeviceId(req);
 
-  if (!req.session && !isValidDeviceId(deviceId)) {
-    res.status(403).json({ error: "No autorizado para esta petición" });
-    return;
-  }
+  if (!req.session && !requireInstallation(req, res, deviceId)) return;
 
   try {
     const entry = await prisma.prayerRequest.findFirst({
@@ -484,7 +463,7 @@ router.put("/:id", requireAuth, requirePermission("prayer"), async (req: Request
       });
 
       if (device?.fcmToken) {
-        sendPrayerResponseNotification(device.fcmToken, entry.id, nextRespuesta).catch(
+        sendPrayerResponseNotification(device.fcmToken, entry.id).catch(
           (err) => {
             logger.error("PrayerRoutes", "Failed to send push notification", {
               error: err instanceof Error ? err.message : String(err),
@@ -552,10 +531,7 @@ router.post("/:id/answer-read", async (req: Request, res: Response) => {
   const { id } = req.params;
   const deviceId = claimedDeviceId(req);
 
-  if (!isValidDeviceId(deviceId)) {
-    res.status(400).json({ error: "deviceId invalido" });
-    return;
-  }
+  if (!requireInstallation(req, res, deviceId)) return;
 
   try {
     const result = await prisma.prayerRequest.updateMany({

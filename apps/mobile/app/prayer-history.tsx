@@ -9,7 +9,7 @@ import { PrayerLight } from '@/components/prayer/PrayerLight';
 import { StationAction } from '@/components/station/StationAction';
 import { BACKEND_URL } from '@/constants/api';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
-import { getDeviceId } from '@/lib/device';
+import { getInstallation } from '@/lib/device';
 import { tick } from '@/lib/haptics';
 import { getPrayerStatusConfig, hasUnreadAnswer, unreadAnswerSummary, type PrayerItem } from '@/lib/prayer';
 import { formatPrayerMoment } from '@/lib/time';
@@ -56,6 +56,7 @@ export default function PrayerHistoryScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<LoadError | null>(null);
+  const [previousHistoryUnavailable, setPreviousHistoryUnavailable] = useState(false);
   const unread = requests?.filter(hasUnreadAnswer).length ?? 0;
 
   const load = useCallback(async (manual = false) => {
@@ -67,9 +68,10 @@ export default function PrayerHistoryScreen() {
     setError(null);
 
     try {
-      const deviceId = await getDeviceId();
+      const installation = await getInstallation();
+      const { deviceId, token } = installation;
       const response = await fetch(`${BACKEND_URL}/api/prayer/my/${encodeURIComponent(deviceId)}`, {
-        headers: { 'x-device-id': deviceId },
+        headers: { 'x-installation-token': token },
         signal: controller.signal,
       });
       if (!response.ok) {
@@ -78,6 +80,7 @@ export default function PrayerHistoryScreen() {
       }
       const data: MyPrayerRequestsResponse = await response.json();
       if (controller.signal.aborted) return;
+      setPreviousHistoryUnavailable(installation.previousHistoryUnavailable === true);
       if (Array.isArray(data?.rows)) setRequests(data.rows);
       else setError('service');
     } catch {
@@ -166,9 +169,11 @@ export default function PrayerHistoryScreen() {
           ) : (
             <View style={styles.empty}>
               <PrayerLight width={112} />
-              <Text style={styles.emptyTitle} accessibilityRole="header">Aún no has enviado peticiones</Text>
-              <Text style={prayerLayout.body}>Cuando compartas una petición, podrás volver aquí para consultarla.</Text>
-              <PrayerAction primary icon="create-outline" label="Escribir mi primera petición" onPress={() => router.navigate('/prayer/compose')} />
+              <Text style={styles.emptyTitle} accessibilityRole="header">{previousHistoryUnavailable ? 'Tu instalación se renovó' : 'Aún no has enviado peticiones'}</Text>
+              <Text style={prayerLayout.body}>{previousHistoryUnavailable
+                ? 'Aquí verás tus nuevas peticiones. Las anteriores siguen con la emisora, pero esta instalación no pudo recuperar el acceso.'
+                : 'Cuando compartas una petición, podrás volver aquí para consultarla.'}</Text>
+              <PrayerAction primary icon="create-outline" label="Escribir una petición" onPress={() => router.navigate('/prayer/compose')} />
             </View>
           )
         }

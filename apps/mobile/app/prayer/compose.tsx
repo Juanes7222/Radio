@@ -22,7 +22,7 @@ import { BACKEND_URL } from '@/constants/api';
 import { legalUrl } from '@/constants/legalDocuments';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
-import { getDeviceId } from '@/lib/device';
+import { getInstallation } from '@/lib/device';
 import { openExternalUrl } from '@/lib/externalLinks';
 import { success, tick } from '@/lib/haptics';
 import { PRAYER_NAME_FALLBACK } from '@/lib/prayer';
@@ -129,10 +129,10 @@ export default function PrayerComposerScreen() {
     const timeout = setTimeout(() => controller.abort(), SUBMISSION_TIMEOUT_MS);
 
     try {
-      const deviceId = await getDeviceId();
+      const { deviceId, token } = await getInstallation();
       const response = await fetch(`${BACKEND_URL}/api/prayer`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-installation-token': token },
         body: JSON.stringify({ name: name.trim() || PRAYER_NAME_FALLBACK, request: trimmedRequest, deviceId }),
         signal: controller.signal,
       });

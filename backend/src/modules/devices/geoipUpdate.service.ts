@@ -73,7 +73,6 @@ export async function updateGeoIpDatabase(): Promise<{ updated: boolean; reason?
   try {
     logger.info("GeoIPUpdate", "Downloading MaxMind database", {
       editionId: config.geoip.editionId,
-      url: dl.url,
       hasAccountId: Boolean(dl.auth),
     });
 
@@ -95,8 +94,7 @@ export async function updateGeoIpDatabase(): Promise<{ updated: boolean; reason?
     await fd.read(header, 0, 2, 0);
     await fd.close();
     if (header[0] !== 0x1f || header[1] !== 0x8b) {
-      const preview = (await fs.promises.readFile(tmpTarGz, "utf-8")).slice(0, 500);
-      throw new Error(`Download did not return gzip (maybe invalid license): ${preview}`);
+      throw new Error("MaxMind download did not return gzip");
     }
 
     const extractDir = path.join(tmpDir, "extract");
@@ -125,9 +123,9 @@ export async function updateGeoIpDatabase(): Promise<{ updated: boolean; reason?
 
     return { updated: true };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    logger.error("GeoIPUpdate", "Update failed", { error: message });
-    throw err;
+    const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+    logger.error("GeoIPUpdate", "MaxMind update failed", { status });
+    throw new Error(status ? `MaxMind update failed (HTTP ${status})` : "MaxMind update failed");
   } finally {
     // Cleanup temp dir (best effort)
     await fs.promises.rm(tmpDir, { recursive: true, force: true }).catch(() => {});

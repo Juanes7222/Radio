@@ -33,10 +33,10 @@ listener: no station credentials, no internal ids beyond what the client needs.
 | GET | `/api/bible/chapters` | public | Requires book |
 | GET | `/api/bible/chapter` | public | Verses of one chapter |
 | GET | `/api/bible/search` | public | Full-text search |
-| POST | `/api/prayer` | public | Creates a petition; no rate limit (known gap) |
-| GET | `/api/prayer/my/:deviceId` | deviceId | `{ rows, unreadAnswerCount }` |
-| GET | `/api/prayer/:id` | deviceId or JWT `prayer` | Listener reads are scoped by `deviceId`; administrative reads use the current account and permissions |
-| POST | `/api/prayer/:id/answer-read` | deviceId | Stamps `answerReadAt`; wrong device gets `404` |
+| POST | `/api/prayer` | public for anonymous submissions | Linking a petition to `deviceId` requires `X-Installation-Token` for that installation |
+| GET | `/api/prayer/my/:deviceId` | installation token | `{ rows, unreadAnswerCount }` |
+| GET | `/api/prayer/:id` | installation token or JWT `prayer` | Send `X-Device-Id` with the installation token. Administrative reads use the current account and permissions |
+| POST | `/api/prayer/:id/answer-read` | installation token | Stamps `answerReadAt`; an unrelated petition is returned as `404` |
 | POST | `/api/prayer/:id/read` | JWT `prayer` | Stamps the station inbox marker `readAt` |
 | GET | `/api/prayer/stream` | ticket | SSE; the ticket comes from the authenticated endpoint below |
 | GET | `/api/prayer` | JWT `prayer` | Admin list with filters |
@@ -51,9 +51,12 @@ listener: no station credentials, no internal ids beyond what the client needs.
 | PUT | `/admin-api/feedback/:id` | JWT `feedback` | Estado only |
 | POST | `/admin-api/feedback/:id/read` | JWT `feedback` | Unread marker |
 | DELETE | `/admin-api/feedback/:id` | JWT `feedback` | Delete |
-| POST | `/api/devices` | public | Registers a device and stores its optional push token without returning it |
-| PUT | `/api/devices/:deviceId/token` | deviceId | Updates the FCM token without returning it |
-| PUT | `/api/devices/:deviceId/subscriptions` | deviceId | Program subscriptions |
+| POST | `/api/devices/installation` | public | Creates a fresh server-assigned installation and returns its credential |
+| POST | `/api/devices/installation/recover` | public | Sends a short-lived proof only to the push destination already registered for the installation |
+| POST | `/api/devices/installation/confirm` | recovery proof | Exchanges a proof for an installation credential if the registered push destination still matches |
+| POST | `/api/devices` | installation token | Updates registration and stores the optional push token without returning it |
+| PUT | `/api/devices/:deviceId/token` | installation token | Updates the FCM token without returning it |
+| PUT | `/api/devices/:deviceId/subscriptions` | installation token | Program subscriptions |
 | GET | `/api/notices/active` | public | Active notices for this audience |
 | GET | `/api/notification-programs` | public | Programs the app offers as subscriptions |
 | GET | `/api/health/public` | public | `{ status, checkedAt }` only |
@@ -235,7 +238,7 @@ literal `episodes` segment would otherwise be captured as an id.
 | Method | Path | Auth | Notes |
 | --- | --- | --- | --- |
 | GET | `/admin-api/youtube/webhook` | public | Answers `hub.challenge` |
-| POST | `/admin-api/youtube/webhook` | none | Atom notification; unknown channels are discarded |
+| POST | `/admin-api/youtube/webhook` | public | Acknowledges legacy notifications. Only the YouTube Data API poller enqueues videos |
 | GET | `/admin-api/youtube/channels` | JWT `youtube` | |
 | POST | `/admin-api/youtube/channels` | JWT `youtube` | |
 | DELETE | `/admin-api/youtube/channels/:channelId` | JWT `youtube` | |
@@ -243,11 +246,19 @@ literal `episodes` segment would otherwise be captured as an id.
 | GET | `/admin-api/workers/workers` | JWT `youtube` | Connected workers |
 | GET | `/admin-api/workers/jobs` | JWT `youtube` | Processing jobs |
 | POST | `/admin-api/workers/jobs/:id/retry` | JWT `youtube` | |
-| POST | `/admin-api/workers/upload` | worker secret | Authenticates before multipart storage. Accepts one audio file up to 100 MiB |
+| POST | `/admin-api/workers/upload` | per-worker secret | Requires `X-Worker-Id`, `X-Worker-Secret`, and `X-Job-Id`. Validates assignment before multipart storage. Accepts one audio file up to 100 MiB |
 | POST/GET | `/admin/worker-releases` | JWT `jobs` | Upload and list release ZIPs |
 | GET | `/workers/updates/latest` | worker secret | Version manifest |
 | GET | `/workers/updates/:version/download` | worker secret | Binary with SHA-256 check |
 | GET | `/admin-api/workers/workers/updates/latest` | worker secret | Alias kept for old clients |
+
+### Installation and worker authentication rollout
+
+The mobile app stores the server-issued installation credential in its app storage. An existing installation keeps its identifier and history when it can receive the silent recovery proof at its registered push destination. If the installation has no working push destination, the app can enroll again for new requests. Existing petitions stay linked to their original installation and remain available to authorized station staff. A legacy build cannot use the authenticated listener endpoints after the backend upgrade.
+
+Set `WORKER_NODE_SECRETS` in the backend to a comma-separated map of worker IDs and distinct secrets with at least 32 characters each. Replace `WORKER_SECRET` with the matching node secret in each worker's existing configuration. Deploy the worker package that sends `X-Worker-Id`. Install or stage it before the cutover, then update the backend and switch the credentials together while the queue is drained. The shared `WORKER_AUTH_SECRET` still permits release discovery and download for older updaters. The backend no longer accepts it for processing or upload. To roll back together, restore the prior backend and worker configuration. Do not re-enable the shared secret for processing in the new backend.
+
+The device IP migration clears only the historical IP and timestamp. Existing zones, subscriptions and petitions are preserved. GeoIP now uses local databases. IP values in snapshots created before this migration continue to follow the existing backup retention policy.
 
 ## Infrastructure endpoints
 

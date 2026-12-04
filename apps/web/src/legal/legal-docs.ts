@@ -79,7 +79,7 @@ export const PRIVACY_DOC: LegalDocument = {
     {
       heading: 'Qué NO recopilamos',
       paragraphs: [
-        'La aplicación no usa GPS ni pide permisos de ubicación. Para asignar la zona aproximada (ciudad o región) de las notificaciones, el servidor deduce esa zona a partir de la dirección IP del dispositivo en el momento del registro. La dirección IP se envía a un proveedor de geolocalización únicamente para esa consulta, no se almacena y tampoco se guarda la ubicación precisa. No accedemos a tus contactos, fotos ni micrófono, y no usamos publicidad ni rastreadores. No vendemos información a nadie.',
+        'La aplicación no usa GPS ni pide permisos de ubicación. Para asignar la zona aproximada (ciudad o región) de las notificaciones, el servidor deduce esa zona a partir de la dirección IP del dispositivo en el momento del registro. La dirección IP se consulta en bases de geolocalización locales para calcular la zona. No se guarda en el perfil del dispositivo ni se guarda la ubicación precisa. No accedemos a tus contactos, fotos ni micrófono, y no usamos publicidad ni rastreadores. No vendemos información a nadie.',
       ],
     },
     {
@@ -102,7 +102,6 @@ export const PRIVACY_DOC: LegalDocument = {
       lists: [
         'Firebase (Google): notificaciones push (FCM) y verificación de acceso al panel administrativo.',
         'AzuraCast: servidor de streaming y estadísticas agregadas de audiencia (configuración sin almacenamiento de IP).',
-        'ip-api.com: geolocalización por IP para deducir la zona aproximada (ciudad o región) de un dispositivo. La dirección IP se envía únicamente para esa consulta y no la almacenamos.',
         'Proveedor de correo (SMTP o Brevo): el equipo interno recibe por correo las nuevas peticiones de oración para poder gestionarlas.',
       ],
     },
@@ -207,7 +206,7 @@ export const DATA_TREATMENT_DOC: LegalDocument = {
         'Suscripciones a programas: enviar avisos de los programas elegidos por el titular.',
         'Sistema operativo y versión de la aplicación: diagnóstico técnico y mejora del servicio.',
         'Dirección IP y datos técnicos de conexión: los registros del servidor pueden incluir la dirección IP con fines de seguridad y prevención de abuso, con retención máxima de 30 días. La analítica de audiencia de AzuraCast está configurada sin almacenamiento de IP (solo agregados).',
-        'Zona aproximada (ciudad o región derivada de la dirección IP): segmentar notificaciones por zona para los avisos de la emisora. La dirección IP se envía a un proveedor de geolocalización únicamente para derivar la zona y no se almacena; solo se guarda la zona resultante vinculada al dispositivo.',
+        'Zona aproximada (ciudad o región derivada de la dirección IP): segmentar notificaciones por zona para los avisos de la emisora. La zona se deriva mediante bases de geolocalización locales. Solo se guarda la zona resultante vinculada al dispositivo.',
       ],
       after: [
         'El contenido de una petición de oración es aportado libremente por el titular. Recomendamos no incluir datos sensibles (salud, situación familiar, económica o religiosa) ni datos de terceros que no sean necesarios para la petición. Cualquier información sensible que el titular incluya voluntariamente se tratará estrictamente para gestionar la petición y no para ninguna otra finalidad.',
@@ -249,7 +248,6 @@ export const DATA_TREATMENT_DOC: LegalDocument = {
       lists: [
         'Firebase (Google): notificaciones push (FCM) y autenticación del panel administrativo.',
         'AzuraCast: streaming de audio y estadísticas agregadas de audiencia (configuración sin almacenamiento de IP).',
-        'ip-api.com: geolocalización por IP para derivar la zona aproximada del dispositivo. Recibe la dirección IP solo para la consulta puntual; nosotros no la almacenamos.',
         'Proveedor de correo (SMTP o Brevo): notificación interna de nuevas peticiones de oración al equipo de la emisora.',
       ],
     },

@@ -19,43 +19,33 @@ function isDuplicate(err: unknown): boolean {
 }
 
 /**
- * Turns an upload into one video and one processing job. The unique `videoId` is
- * the deduplication point: push and polling can report the same upload, and only
- * the first report creates the job.
- *
- * The caller checks that the channel is registered: a video from a removed channel
- * would put on air content the admin deliberately took off the list.
+ * Enqueues a verified upload only while its channel remains registered.
  */
 export async function ingestVideo(input: IngestVideoInput): Promise<boolean> {
   try {
-    await prisma.youTubeVideo.create({
-      data: {
-        videoId: input.videoId,
-        channelId: input.channelId,
-        title: input.title,
-        publishedAt: input.publishedAt,
+    const created = await prisma.$transaction(async (tx) => {
+      const channel = await tx.youTubeChannel.updateMany({
+        where: { channelId: input.channelId },
+        data: { lastNotifiedAt: new Date() },
+      });
+      if (!channel.count) return false;
+
+      await tx.youTubeVideo.create({ data: {
+        ...input,
         status: "RECEIVED",
         attempts: 0,
-      },
+      } });
+      await tx.processingJob.create({ data: {
+        videoId: input.videoId,
+        status: "PENDING",
+        deadlineAt: new Date(Date.now() + config.processing.jobDeadlineHours * 60 * 60 * 1000),
+      } });
+      return true;
     });
+    if (created) logger.info("YoutubeIngest", "Job created", { videoId: input.videoId, channelId: input.channelId });
+    return created;
   } catch (err) {
     if (isDuplicate(err)) return false;
     throw err;
   }
-
-  await prisma.youTubeChannel.updateMany({
-    where: { channelId: input.channelId },
-    data: { lastNotifiedAt: new Date() },
-  });
-
-  await prisma.processingJob.create({
-    data: {
-      videoId: input.videoId,
-      status: "PENDING",
-      deadlineAt: new Date(Date.now() + config.processing.jobDeadlineHours * 60 * 60 * 1000),
-    },
-  });
-
-  logger.info("YoutubeIngest", "Job created", { videoId: input.videoId, channelId: input.channelId });
-  return true;
 }

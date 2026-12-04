@@ -9,7 +9,7 @@ import { BACKEND_URL } from '@/constants/api';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { usePrayerAnswers } from '@/hooks/usePrayerAnswers';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
-import { getDeviceId } from '@/lib/device';
+import { getInstallation } from '@/lib/device';
 import { getPrayerStatusConfig, hasUnreadAnswer, PRAYER_NAME_FALLBACK, type PrayerItem } from '@/lib/prayer';
 import { formatPrayerMoment } from '@/lib/time';
 
@@ -33,8 +33,8 @@ export default function PrayerDetailScreen() {
 
     async function load() {
       try {
-        const deviceId = await getDeviceId();
-        const headers = { 'x-device-id': deviceId };
+        const { deviceId, token } = await getInstallation();
+        const headers = { 'x-device-id': deviceId, 'x-installation-token': token };
         const response = await fetch(url, { headers, signal: controller.signal });
         if (!response.ok) {
           if (!controller.signal.aborted) {

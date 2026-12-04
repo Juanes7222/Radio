@@ -85,7 +85,7 @@ export default function ZoneRecalcSection({ onRecalc }: { onRecalc?: () => void 
           </span>
           <div>
             <CardTitle className="text-[15px] font-semibold tracking-tight">Recalcular zonas</CardTitle>
-            <p className="text-xs leading-relaxed text-muted-foreground">Usa la última IP registrada de cada dispositivo para reasignar su zona geográfica. Respeta zonas MANUALES salvo que lo fuerces.</p>
+            <p className="text-xs leading-relaxed text-muted-foreground">Las instalaciones sin zona reciben una zona aproximada al conectarse. Las zonas manuales se conservan.</p>
           </div>
           <Button variant="outline" size="sm" onClick={() => void loadStats()} className="ml-auto gap-1.5 rounded-full border-border bg-card">
             <RefreshCw className="h-3.5 w-3.5" />
@@ -109,7 +109,7 @@ export default function ZoneRecalcSection({ onRecalc }: { onRecalc?: () => void 
               <p className="mt-0.5 text-lg font-semibold tabular-nums text-success">{recalcStats.manual}</p>
             </div>
             <div className="rounded-xl border border-border bg-sunken px-3 py-2.5">
-              <p className="font-mono text-[11px] uppercase tracking-widest text-faint">Con IP</p>
+              <p className="font-mono text-[11px] uppercase tracking-widest text-faint">Con IP histórica</p>
               <p className="mt-0.5 text-lg font-semibold tabular-nums">{recalcStats.withIp}</p>
               <p className="font-mono text-[10px] text-faint">{recalcStats.withoutIp} sin IP</p>
             </div>
@@ -121,7 +121,7 @@ export default function ZoneRecalcSection({ onRecalc }: { onRecalc?: () => void 
         {recalcStats && recalcStats.withoutIp > 0 && (
           <div className="flex gap-2 rounded-xl border border-warning/20 bg-warning/5 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
-            <span>{recalcStats.withoutIp} dispositivos aún no tienen IP registrada. Se guardará automáticamente en su próxima conexión; mientras tanto no pueden recalcularse.</span>
+            <span>{recalcStats.withoutIp} dispositivos carecen de una IP histórica para el recálculo por lotes.</span>
           </div>
         )}
 
@@ -144,11 +144,11 @@ export default function ZoneRecalcSection({ onRecalc }: { onRecalc?: () => void 
             <span className="text-muted-foreground">Forzar MANUALES</span>
           </label>
           <div className="ml-auto flex gap-2">
-            <Button variant="outline" size="sm" onClick={() => void handlePreview()} disabled={dryRunLoading || recalcLoading} className="gap-1.5 rounded-full border-border bg-card">
+            <Button variant="outline" size="sm" onClick={() => void handlePreview()} disabled={dryRunLoading || recalcLoading || !recalcStats?.withIp} className="gap-1.5 rounded-full border-border bg-card">
               <Eye className="h-4 w-4" />
               {dryRunLoading ? 'Calculando…' : 'Previsualizar'}
             </Button>
-            <Button size="sm" onClick={() => setConfirmOpen(true)} disabled={recalcLoading || dryRunLoading} className="gap-1.5 rounded-full bg-primary text-primary-foreground hover:bg-primary/90">
+            <Button size="sm" onClick={() => setConfirmOpen(true)} disabled={recalcLoading || dryRunLoading || !recalcStats?.withIp} className="gap-1.5 rounded-full bg-primary text-primary-foreground hover:bg-primary/90">
               <RotateCcw className="h-4 w-4" />
               {recalcLoading ? 'Recalculando…' : 'Recalcular'}
             </Button>
@@ -157,7 +157,7 @@ export default function ZoneRecalcSection({ onRecalc }: { onRecalc?: () => void 
 
         <p className="flex items-center gap-1.5 font-mono text-[11px] text-faint">
           <Info className="h-3 w-3" />
-          Usa resolución GeoIP (MaxMind → ipwho.is → ipapi.co). Los dispositivos MANUAL nunca se tocan salvo que marques “Forzar”.
+          La zona se consulta en las bases locales de DB-IP y MaxMind.
         </p>
 
         {recalcResult && (

@@ -8,7 +8,7 @@ import React, {
 } from 'react';
 import { AppState } from 'react-native';
 import { BACKEND_URL } from '@/constants/api';
-import { getDeviceId } from '@/lib/device';
+import { getInstallation } from '@/lib/device';
 
 /**
  * An answer only changes when the team writes it, and the listener has no other
@@ -52,10 +52,10 @@ export function PrayerAnswersProvider({ children }: { children: React.ReactNode 
 
     const load = async () => {
       try {
-        const deviceId = await getDeviceId();
+        const { deviceId, token } = await getInstallation();
         const response = await fetch(
           `${BACKEND_URL}/api/prayer/my/${encodeURIComponent(deviceId)}`,
-          { headers: { 'x-device-id': deviceId } }
+          { headers: { 'x-installation-token': token } }
         );
         if (!response.ok || disposed) return;
         // Only a successful read replaces the count. A failed poll keeps the last

@@ -33,7 +33,7 @@ export async function sendPushNotification(
   } catch (err) {
     const error = err as { code?: string; message?: string };
     if (error.code === "messaging/registration-token-not-registered") {
-      logger.warn("PushNotification", "Token is no longer registered", { token });
+      logger.warn("PushNotification", "Token is no longer registered");
     } else {
       logger.error("PushNotification", "Failed to send notification", {
         error: error.message ?? String(err),
@@ -45,14 +45,11 @@ export async function sendPushNotification(
 
 export async function sendPrayerResponseNotification(
   fcmToken: string,
-  prayerId: string,
-  responseText: string
+  prayerId: string
 ): Promise<boolean> {
-  const preview = responseText.length > 140 ? `${responseText.slice(0, 140)}...` : responseText;
-
   return sendPushNotification(fcmToken, {
     title: "Tu peticion de oracion ha sido respondida",
-    body: preview,
+    body: "Abre Mis peticiones para leer la respuesta.",
     data: {
       type: "prayer_response",
       prayerId,

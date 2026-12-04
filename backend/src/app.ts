@@ -119,13 +119,6 @@ export function createApp(): Express {
     })
   );
 
-  app.use(
-    "/admin-api/youtube/webhook",
-    express.text({ type: "application/atom+xml" }),
-    express.text({ type: "text/xml" }),
-    express.text({ type: "application/xml" })
-  );
-
   // Increase limits to avoid 413 on large JSON payloads (gallery, notices). Multer handles multipart separately.
   app.use(express.json({ limit: "10mb" }));
   app.use(express.urlencoded({ extended: true, limit: "10mb" }));

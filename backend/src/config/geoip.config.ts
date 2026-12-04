@@ -29,17 +29,6 @@ export const geoipConfig = {
   // by any client.
   trustProxyHeaders: boolEnvOr("GEOIP_TRUST_PROXY_HEADERS", false),
 
-  // Legacy endpoint kept for backwards compatibility; prefer mmdb + ipwho.is.
-  // ip-api.com free tier is HTTP only and has undocumented rate limits, so it
-  // is no longer the default fallback.
-  endpoint: envOr("GEOIP_ENDPOINT", "http://ip-api.com/json"),
-
-  // Fallback APIs (sequential, not raced). ipwho.is is free (no key) and
-  // ipapi.co is used as secondary fallback.
-  ipWhoIsEndpoint: envOr("GEOIP_IPWHOIS_ENDPOINT", "https://ipwho.is"),
-  ipApiCoEndpoint: envOr("GEOIP_IPAPICO_ENDPOINT", "https://ipapi.co"),
-
   cacheTtlSeconds: intEnvOr("GEOIP_CACHE_TTL_SECONDS", 86400),
   failureTtlSeconds: intEnvOr("GEOIP_FAILURE_TTL_SECONDS", 600),
-  timeoutMs: intEnvOr("GEOIP_TIMEOUT_MS", 1500),
 };

@@ -77,7 +77,7 @@ used to restore the playlist when the bumper is disabled or deleted.
 
 | Model | Table | Notes |
 | --- | --- | --- |
-| `Device` | `devices` | `deviceId` unique (the bearer capability), `fcmToken`, `platform`, `appVersion`, `subscriptions` JSON, `localRemindersEnabled` nullable, zone fields, `lastIp` |
+| `Device` | `devices` | Unique `deviceId`, `fcmToken`, `platform`, `appVersion`, `subscriptions` JSON, nullable `localRemindersEnabled`, and derived zone fields. Historical IP columns are cleared by migration and kept for schema compatibility. |
 | `PushNotificationLog` | `push_notification_logs` | Audience kind, JSON filters, sent/failed counts |
 | `ProgramNotification` | `program_notifications` | Unique per `[programId, startTimestamp]`, prevents duplicate reminders |
 

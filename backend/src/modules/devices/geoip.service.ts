@@ -1,7 +1,7 @@
 import { Request } from "express";
 import { isIP } from "net";
 import fs from "fs";
-import axios from "axios";
+import { createHmac, randomBytes } from "node:crypto";
 import { config } from "../../config";
 import { logger } from "../../shared/logger/logger";
 
@@ -24,6 +24,8 @@ interface GeoIpCacheEntry {
 // In-memory cache keyed by IP. Success and failure have distinct TTLs and
 // the entry explicitly stores null for failures instead of an empty string.
 const cache = new Map<string, GeoIpCacheEntry>();
+const cacheKeySecret = randomBytes(32);
+const MAX_CACHE_ENTRIES = 8192;
 
 // Lazy MaxMind reader. The mmdb file is optional; if it does not exist the
 // provider is silently skipped.
@@ -196,82 +198,6 @@ async function fetchFromDbIp(ip: string): Promise<GeoIpResult | null> {
   }
 }
 
-interface IpWhoIsResponse {
-  success: boolean;
-  city?: string;
-  region?: string;
-  country_code?: string;
-}
-
-async function fetchFromIpWhoIs(ip: string): Promise<GeoIpResult | null> {
-  const endpoint = config.geoip.ipWhoIsEndpoint.replace(/\/$/, "");
-  const response = await axios.get<IpWhoIsResponse>(`${endpoint}/${ip}`, {
-    timeout: config.geoip.timeoutMs,
-  });
-  const data = response.data;
-  if (!data?.success) return null;
-  const city = sanitizeZone(data.city);
-  if (!city) return null;
-  return {
-    city,
-    region: sanitizeZone(data.region) || null,
-    country: typeof data.country_code === "string" ? data.country_code.trim().toUpperCase() : null,
-    source: "IPWHOIS",
-  };
-}
-
-interface IpApiCoResponse {
-  city?: string;
-  region?: string;
-  country_code?: string;
-  error?: boolean;
-}
-
-async function fetchFromIpApiCo(ip: string): Promise<GeoIpResult | null> {
-  const endpoint = config.geoip.ipApiCoEndpoint.replace(/\/$/, "");
-  const response = await axios.get<IpApiCoResponse>(`${endpoint}/${ip}/json/`, {
-    timeout: config.geoip.timeoutMs,
-    validateStatus: (s) => s < 500,
-  });
-  const data = response.data;
-  if (!data || data.error) return null;
-  const city = sanitizeZone(data.city);
-  if (!city) return null;
-  return {
-    city,
-    region: sanitizeZone(data.region) || null,
-    country: typeof data.country_code === "string" ? data.country_code.trim().toUpperCase() : null,
-    source: "IPAPI_CO",
-  };
-}
-
-interface LegacyIpApiResponse {
-  status: "success" | "fail";
-  city?: string;
-  regionName?: string;
-  countryCode?: string;
-}
-
-async function fetchFromLegacyIpApi(ip: string): Promise<GeoIpResult | null> {
-  const endpoint = config.geoip.endpoint.replace(/\/$/, "");
-  // Only use legacy endpoint when explicitly configured to something other than default
-  // and when the primary fallbacks failed.
-  const response = await axios.get<LegacyIpApiResponse>(`${endpoint}/${ip}`, {
-    params: { fields: "status,city,regionName,countryCode" },
-    timeout: config.geoip.timeoutMs,
-  });
-  const data = response.data;
-  if (data.status !== "success") return null;
-  const city = sanitizeZone(data.city);
-  if (!city) return null;
-  return {
-    city,
-    region: sanitizeZone(data.regionName) || null,
-    country: typeof data.countryCode === "string" ? data.countryCode.trim().toUpperCase() : null,
-    source: "LEGACY_IPAPI",
-  };
-}
-
 function isValidResult(result: GeoIpResult | null): result is GeoIpResult {
   return result !== null && typeof result.city === "string" && result.city.length > 0;
 }
@@ -299,7 +225,7 @@ function pickBestResult(candidates: GeoIpResult[]): GeoIpResult | null {
 
   // Empate: AzuraCast usa DB-IP y GeoLite; en CO DB-IP suele acertar más
   // que GeoLite free (que da Chia/San José para el pool de Bogotá).
-  const priority: GeoIpSource[] = ["DBIP", "IPWHOIS", "MAXMIND", "IPAPI_CO", "LEGACY_IPAPI"];
+  const priority: GeoIpSource[] = ["DBIP", "MAXMIND"];
   for (const src of priority) {
     const found = winners.find((c) => c.source === src);
     if (found) return found;
@@ -310,7 +236,7 @@ function pickBestResult(candidates: GeoIpResult[]): GeoIpResult | null {
 /**
  * Resolves a public IP to a structured GeoIP result (city, region, country,
  * source). Los proveedores se consultan en paralelo y se vota:
- *   - MaxMind local (si hay mmdb), ipwho.is, ipapi.co (y legacy si está configurado)
+ *   - Local MaxMind and DB-IP readers when available
  *   - Se descarta el primer válido si es outlier (ej: Mumbai/IN vs 2× CO)
  *   - Esto corrige el secuencial anterior que se quedaba con Chia/San José/Mumbai
  *     aunque los otros proveedores dijeran Valle del Cauca.
@@ -326,25 +252,16 @@ export async function resolveZoneDetails(ip: string): Promise<GeoIpResult | null
   if (!normalized || isNonRoutableIp(normalized)) return null;
 
   const now = Date.now();
-  const cached = cache.get(normalized);
+  const key = createHmac("sha256", cacheKeySecret).update(normalized).digest("hex");
+  const cached = cache.get(key);
   if (cached && cached.expiresAt > now) return cached.result;
 
-  const providerFns: Array<() => Promise<GeoIpResult | null>> = [
-    () => fetchFromDbIp(normalized),
-    () => fetchFromMaxmind(normalized),
-    () => fetchFromIpWhoIs(normalized),
-    () => fetchFromIpApiCo(normalized),
-  ];
-  if (config.geoip.endpoint && !config.geoip.endpoint.includes("ip-api.com")) {
-    providerFns.push(() => fetchFromLegacyIpApi(normalized));
-  }
-
-  const settled = await Promise.allSettled(providerFns.map((fn) => fn()));
+  const settled = await Promise.allSettled([fetchFromDbIp(normalized), fetchFromMaxmind(normalized)]);
   const candidates: GeoIpResult[] = [];
   const rawForLog: Array<{ source: string; city: string | null; region: string | null; country: string | null; error?: string }> = [];
 
   settled.forEach((r, idx) => {
-    const src = ["DBIP", "MAXMIND", "IPWHOIS", "IPAPI_CO", "LEGACY_IPAPI"][idx] ?? `P${idx}`;
+    const src = ["DBIP", "MAXMIND"][idx] ?? `P${idx}`;
     if (r.status === "fulfilled" && isValidResult(r.value)) {
       candidates.push(r.value);
       rawForLog.push({ source: r.value.source, city: r.value.city, region: r.value.region, country: r.value.country });
@@ -360,6 +277,10 @@ export async function resolveZoneDetails(ip: string): Promise<GeoIpResult | null
   });
 
   const result = pickBestResult(candidates);
+  if (cache.size >= MAX_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
 
   // Log diagnóstico sin IP cruda: permite medir por qué GeoLite decía
   // Chia/San José/Mumbai mientras AzuraCast decía Cartago.
@@ -372,13 +293,13 @@ export async function resolveZoneDetails(ip: string): Promise<GeoIpResult | null
       candidates: rawForLog,
       picked: result.source,
     });
-    cache.set(normalized, {
+    cache.set(key, {
       result,
       expiresAt: now + config.geoip.cacheTtlSeconds * 1000,
     });
   } else {
     logger.warn("GeoIP", "Zone lookup returned no result", { candidates: rawForLog });
-    cache.set(normalized, {
+    cache.set(key, {
       result: null,
       expiresAt: now + config.geoip.failureTtlSeconds * 1000,
     });

@@ -16,7 +16,7 @@ export interface WorkerEntry {
 const pool = new Map<string, WorkerEntry>();
 
 export function registerWorker(entry: WorkerEntry): void {
-  pool.set(entry.workerId, { ...entry, currentJobs: [] });
+  pool.set(entry.workerId, entry);
   logger.info("WorkerPool", "Worker registered", {
     workerId: entry.workerId,
     name: entry.name,

@@ -41,23 +41,23 @@ describe('youtube channels in the panel', () => {
     expect(api).toContain('encodeURIComponent(channelId)');
   });
 
-  it('reads the two upload paths from the same channel row', () => {
-    // The dispatcher picks the playlist a job is sent with and the worker upload
-    // picks the folder the file lands in. If only one of them reads the category,
-    // the video ends up in one playlist and the folder of the other.
+  it('selects the playlist and folder on the backend from the same channel row', () => {
     const dispatcher = read(repoRoot, 'backend', 'src', 'modules', 'workers', 'jobDispatcher.ts');
     const upload = read(repoRoot, 'backend', 'src', 'modules', 'workers', 'workerAdmin.routes.ts');
 
-    for (const source of [dispatcher, upload]) {
-      expect(source).toContain('channelCategoryOf');
-      expect(source).toContain('category === "NEWS"');
-    }
+    expect(dispatcher).not.toMatch(/apiKey|playlistId/);
+    expect(upload).toContain('channelCategoryOf');
+    expect(upload).toContain('category === "NEWS" ? config.azuracast.newsPlaylistId');
+    expect(upload).toContain('category === "NEWS" ? "NOTICIAS"');
+    expect(upload).not.toMatch(/body\.playlistId/);
   });
 
-  it('ignores notifications from channels that are not registered', () => {
-    const webhook = read(repoRoot, 'backend', 'src', 'modules', 'youtube', 'youtube.routes.ts');
-    expect(webhook).toContain('prisma.youTubeChannel.findUnique');
-    expect(webhook).toContain('not registered');
+  it('keeps channel registration tied to polling and to job creation', () => {
+    const subscription = read(repoRoot, 'backend', 'src', 'modules', 'youtube', 'subscription.service.ts');
+    const ingest = read(repoRoot, 'backend', 'src', 'modules', 'youtube', 'ingest.service.ts');
+    expect(subscription).toContain('prisma.youTubeChannel.findMany');
+    expect(subscription).toContain('fetchChannelUploads(channel.channelId)');
+    expect(ingest).toMatch(/tx\.youTubeChannel\.updateMany[\s\S]*?if \(!channel\.count\) return false;[\s\S]*?tx\.processingJob\.create/);
   });
 
   it('reads no retired env var outside the one-shot backfill', () => {

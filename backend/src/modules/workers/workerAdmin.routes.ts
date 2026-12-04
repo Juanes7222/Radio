@@ -1,4 +1,4 @@
-import { Router, type Request, type RequestHandler, type Response } from "express";
+import { Router, type Request, type Response } from "express";
 import multer from "multer";
 import fs from "fs";
 import os from "os";
@@ -12,6 +12,7 @@ import { config } from "../../config";
 import { requireAuth, requirePermission } from "../auth/auth.middleware";
 import { AppError } from "../../shared/errors/app-error";
 import { asyncHandler } from "../../shared/errors/async-handler";
+import { hasWorkerNodeCredential, WORKER_ACTIVE_STATUSES, WORKER_PROCESSING_STATUSES } from "./workerAuthorization";
 
 const router = Router();
 
@@ -21,13 +22,28 @@ const receiveWorkerFile = multer({
   limits: { fileSize: 100 * 1024 * 1024, files: 1, fields: 8 },
 }).single("file");
 
-const requireWorkerUploadAuth: RequestHandler = (req, res, next) => {
-  if (req.headers["x-worker-secret"] !== config.worker.authSecret) {
+const requireWorkerUploadAuth = asyncHandler(async (req, res, next) => {
+  const workerId = req.headers["x-worker-id"];
+  if (!hasWorkerNodeCredential(workerId, req.headers["x-worker-secret"])) {
     res.status(403).json({ error: "Invalid worker secret" });
     return;
   }
+  const jobId = req.headers["x-job-id"];
+  if (typeof jobId !== "string" || !jobId || jobId.length > 128) {
+    throw new AppError(400, "jobId is required");
+  }
+  const job = await prisma.processingJob.findFirst({
+    where: { id: jobId, workerId },
+    select: { id: true, status: true },
+  });
+  if (!job) throw new AppError(404, "Job not found");
+  if (job.status === "UPLOAD_PENDING" || job.status === "DONE") {
+    res.status(202).json({ accepted: true, jobId });
+    return;
+  }
+  if (!WORKER_PROCESSING_STATUSES.includes(job.status)) throw new AppError(409, "Job is not active");
   next();
-};
+});
 
 async function removeWorkerUpload(filePath: string): Promise<void> {
   try {
@@ -72,7 +88,7 @@ router.post("/jobs/:id/retry", requireAuth, requirePermission("youtube"), async 
     res.status(409).json({ error: "Job ya completado, no requiere reintento" });
     return;
   }
-  if (job.status === "ASSIGNED") {
+  if (WORKER_ACTIVE_STATUSES.includes(job.status)) {
     res.status(409).json({ error: "Job en ejecución, no se puede reintentar" });
     return;
   }
@@ -183,33 +199,41 @@ router.post(
     let queued = false;
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
-      const jobId = body.jobId || req.headers["x-job-id"];
-      if (typeof jobId !== "string" || jobId.trim().length === 0) {
-        res.status(400).json({ error: "jobId is required" });
-        return;
-      }
+      const jobId = req.get("x-job-id");
+      const workerId = req.get("x-worker-id");
+      if (!jobId || !workerId) throw new AppError(403, "Invalid worker assignment");
 
-      const job = await prisma.processingJob.findUnique({ where: { id: jobId } });
-      if (!job) {
-        res.status(404).json({ error: "Job not found" });
-        return;
-      }
+      const job = await prisma.processingJob.findFirst({ where: { id: jobId, workerId } });
+      if (!job) throw new AppError(404, "Job not found");
 
       const videoId = job.videoId;
       const video = await prisma.youTubeVideo.findUnique({ where: { videoId } });
       const category = await channelCategoryOf(video?.channelId ?? "");
-      const requestedPlaylistId = typeof body.playlistId === "string" ? body.playlistId : undefined;
-      const playlistId = requestedPlaylistId ||
-        (category === "NEWS" ? config.azuracast.newsPlaylistId : config.azuracast.playlistId) ||
-        undefined;
+      const playlistId = (category === "NEWS" ? config.azuracast.newsPlaylistId : config.azuracast.playlistId) || undefined;
       const folder = category === "NEWS" ? "NOTICIAS" : "CONTENIDO VARIADO";
       const title = typeof body.title === "string" && body.title ? body.title : file.originalname;
       const artist = typeof body.artist === "string" ? body.artist : "";
 
-      await prisma.youTubeVideo.updateMany({
-        where: { videoId },
-        data: { status: "UPLOAD_PENDING", lastError: null },
+      const reserved = await prisma.$transaction(async (tx) => {
+        const result = await tx.processingJob.updateMany({
+          where: { id: jobId, workerId, status: { in: WORKER_PROCESSING_STATUSES } },
+          data: { status: "UPLOAD_PENDING" },
+        });
+        if (!result.count) return false;
+        await tx.youTubeVideo.updateMany({
+          where: { videoId },
+          data: { status: "UPLOAD_PENDING", lastError: null },
+        });
+        return true;
       });
+      if (!reserved) {
+        const current = await prisma.processingJob.findFirst({ where: { id: jobId, workerId }, select: { status: true } });
+        if (current?.status !== "UPLOAD_PENDING" && current?.status !== "DONE") {
+          throw new AppError(409, "Job is not active");
+        }
+        res.status(202).json({ accepted: true, jobId });
+        return;
+      }
 
       setImmediate(() => {
         void processBackgroundUpload(jobId, videoId, file.path, title, artist, playlistId, folder)

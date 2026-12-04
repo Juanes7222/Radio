@@ -40,12 +40,13 @@ describe('the youtube ingestion', () => {
     expect(uploads).not.toMatch(/feeds\/videos\.xml\?channel_id/);
   });
 
-  it('feeds the queue from polling and from the webhook through one path', () => {
+  it('feeds the queue only from polling and acknowledges old notifications', () => {
     const subscription = read('backend', 'src', 'modules', 'youtube', 'subscription.service.ts');
     const webhook = read('backend', 'src', 'modules', 'youtube', 'youtube.routes.ts');
 
     expect(subscription).toContain('fetchChannelUploads');
     expect(subscription).toContain('ingestVideo');
-    expect(webhook).toContain('ingestVideo');
+    expect(webhook).toContain('router.post("/webhook"');
+    expect(webhook).not.toMatch(/ingestVideo|parseWebhookXml|fetchChannelUploads|\bprisma\b/);
   });
 });

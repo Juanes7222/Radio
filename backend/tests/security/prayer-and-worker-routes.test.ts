@@ -8,26 +8,34 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 const fixtures = vi.hoisted(() => ({
   jwtSecret: "test-only-session-key",
   workerSecret: "test-only-worker-key",
+  nodeSecret: "test-only-node-key-0123456789-abcdef",
   getAdminUserById: vi.fn(),
   findPrayer: vi.fn(),
   updatePrayer: vi.fn(),
   upsertDevice: vi.fn(),
   updateDevice: vi.fn(),
+  findDevice: vi.fn(),
+  sendRecovery: vi.fn(),
   findJob: vi.fn(),
+  updateJob: vi.fn(),
+  updateVideo: vi.fn(),
+  transaction: vi.fn(),
   receiveFile: vi.fn<RequestHandler>(),
 }));
 
 vi.mock("../../src/config", () => ({
   config: {
     jwt: { secret: fixtures.jwtSecret },
-    worker: { authSecret: fixtures.workerSecret },
+    worker: { authSecret: fixtures.workerSecret, nodeSecrets: new Map([["worker-1", fixtures.nodeSecret]]) },
+    processing: { jobDeadlineHours: 1 },
   },
 }));
 vi.mock("../../src/infrastructure/database/prisma", () => ({
   prisma: {
     prayerRequest: { findFirst: fixtures.findPrayer, update: fixtures.updatePrayer },
-    processingJob: { findUnique: fixtures.findJob },
-    device: { upsert: fixtures.upsertDevice, update: fixtures.updateDevice },
+    processingJob: { findFirst: fixtures.findJob },
+    device: { upsert: fixtures.upsertDevice, update: fixtures.updateDevice, findUnique: fixtures.findDevice },
+    $transaction: fixtures.transaction,
   },
 }));
 vi.mock("../../src/modules/auth/adminUsers.service", () => ({
@@ -35,6 +43,9 @@ vi.mock("../../src/modules/auth/adminUsers.service", () => ({
 }));
 vi.mock("../../src/infrastructure/email/email.service", () => ({ sendEmail: vi.fn() }));
 vi.mock("../../src/modules/prayer/notification.service", () => ({ sendPrayerResponseNotification: vi.fn() }));
+vi.mock("../../src/infrastructure/firebase/firebase-admin", () => ({
+  getFirebaseAdmin: () => ({ messaging: () => ({ send: fixtures.sendRecovery }) }),
+}));
 vi.mock("../../src/modules/azuracast/upload-mp3.service", () => ({ uploadMp3ToAzuracast: vi.fn() }));
 vi.mock("../../src/modules/youtube/channel.service", () => ({ channelCategoryOf: vi.fn() }));
 vi.mock("../../src/modules/devices/geoip.service", () => ({
@@ -50,6 +61,9 @@ vi.mock("multer", () => ({ default: () => ({ single: () => fixtures.receiveFile 
 import prayerRouter from "../../src/modules/prayer/prayer.routes";
 import devicesRouter from "../../src/modules/devices/devices.routes";
 import workerRouter from "../../src/modules/workers/workerAdmin.routes";
+import youtubeRouter from "../../src/modules/youtube/youtube.routes";
+import { issueInstallation } from "../../src/modules/devices/installationAuth";
+import { handleJobDone, handleJobStatus } from "../../src/modules/workers/jobDispatcher";
 import { errorHandler } from "../../src/shared/errors/error-handler";
 
 const operator = { id: "operator-1", role: "USER", permissions: ["prayer"], isActive: true, tokenVersion: 2 };
@@ -68,6 +82,7 @@ beforeAll(async () => {
   app.use("/prayer", prayerRouter);
   app.use("/devices", devicesRouter);
   app.use("/workers", workerRouter);
+  app.use("/youtube", youtubeRouter);
   app.use(errorHandler);
   await new Promise<void>((resolve) => {
     server = app.listen(0, "127.0.0.1", resolve);
@@ -79,6 +94,10 @@ beforeEach(() => {
   vi.resetAllMocks();
   fixtures.getAdminUserById.mockResolvedValue(operator);
   fixtures.findPrayer.mockResolvedValue({ id: "prayer-1" });
+  fixtures.transaction.mockImplementation((run) => run({
+    processingJob: { updateMany: fixtures.updateJob },
+    youTubeVideo: { updateMany: fixtures.updateVideo },
+  }));
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -107,9 +126,18 @@ describe("prayer authorization", () => {
   });
 
   it("preserves the listener detail flow scoped to its installation", async () => {
-    const response = await fetch(`${baseUrl}/prayer/prayer-1`, { headers: { "x-device-id": "device-1" } });
+    const response = await fetch(`${baseUrl}/prayer/prayer-1`, {
+      headers: { "x-device-id": "device-1", "x-installation-token": issueInstallation("device-1").token },
+    });
     expect(response.status).toBe(200);
     expect(fixtures.findPrayer).toHaveBeenCalledWith({ where: { id: "prayer-1", deviceId: "device-1" } });
+  });
+
+  it("requires the credential for the claimed installation before reading its history", async () => {
+    const response = await fetch(`${baseUrl}/prayer/my/device-2`, {
+      headers: { "x-installation-token": issueInstallation("device-1").token },
+    });
+    expect(response.status).toBe(403);
   });
 
   it("reserves the inbox marker for an authorized operator", async () => {
@@ -136,15 +164,42 @@ describe("device registration responses", () => {
 
     const response = await fetch(`${baseUrl}${url}`, {
       method,
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "x-installation-token": issueInstallation(device.deviceId).token },
       body: JSON.stringify(device),
     });
     expect(response.status).toBe(method === "POST" ? 201 : 200);
     expect(await response.json()).not.toHaveProperty("fcmToken");
   });
+
+  it("delivers legacy recovery only through the registered push destination", async () => {
+    fixtures.findDevice.mockResolvedValue({ fcmToken: "stored-destination" });
+    const response = await fetch(`${baseUrl}/devices/installation/recover`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ deviceId: "legacy-installation" }),
+    });
+    expect(response.status).toBe(202);
+    expect(await response.text()).toBe("Accepted");
+    const [message] = fixtures.sendRecovery.mock.calls[0];
+    expect(message.token).toBe("stored-destination");
+
+    const confirm = () => fetch(`${baseUrl}/devices/installation/confirm`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ challenge: message.data.challenge }),
+    });
+    const confirmation = await confirm();
+    expect(confirmation.status).toBe(200);
+    expect(await confirmation.json()).toMatchObject({ deviceId: "legacy-installation", token: expect.any(String) });
+
+    fixtures.findDevice.mockResolvedValue({ fcmToken: "rotated-destination" });
+    expect((await confirm()).status).toBe(403);
+  });
 });
 
 describe("worker upload intake", () => {
+  const workerHeaders = { "x-worker-id": "worker-1", "x-worker-secret": fixtures.nodeSecret, "x-job-id": "job-1" };
+
   it("authenticates before calling multipart storage", async () => {
     const response = await fetch(`${baseUrl}/workers/upload`, { method: "POST" });
     expect(response.status).toBe(403);
@@ -158,14 +213,54 @@ describe("worker upload intake", () => {
       req.body = { jobId: "job-1" };
       next();
     });
-    fixtures.findJob.mockRejectedValue(new Error("Fixture database is unavailable"));
+    fixtures.findJob.mockResolvedValueOnce({ status: "UPLOADING" })
+      .mockRejectedValue(new Error("Fixture database is unavailable"));
 
     const response = await fetch(`${baseUrl}/workers/upload`, {
       method: "POST",
-      headers: { "x-worker-secret": fixtures.workerSecret },
+      headers: workerHeaders,
     });
 
     expect(response.status).toBe(500);
     expect(unlink).toHaveBeenCalledWith(filePath);
+  });
+
+  it("checks the persisted assignment before processing the file", async () => {
+    fixtures.findJob.mockResolvedValue(null);
+    const response = await fetch(`${baseUrl}/workers/upload`, { method: "POST", headers: workerHeaders });
+    expect(response.status).toBe(404);
+    expect(fixtures.findJob).toHaveBeenCalledWith({
+      where: { id: "job-1", workerId: "worker-1" }, select: { id: true, status: true },
+    });
+    expect(fixtures.receiveFile).not.toHaveBeenCalled();
+  });
+});
+
+describe("worker progress transitions", () => {
+  it("changes progress only for the assigned worker and from an earlier stage", async () => {
+    fixtures.updateJob.mockResolvedValue({ count: 0 });
+    await handleJobStatus("worker-1", "job-1", "DOWNLOADING");
+    expect(fixtures.updateJob).toHaveBeenCalledWith({
+      where: { id: "job-1", workerId: "worker-1", status: { in: ["ASSIGNED", "ACKED", "CHECKING_METADATA"] } },
+      data: { status: "DOWNLOADING" },
+    });
+    expect(fixtures.updateVideo).not.toHaveBeenCalled();
+  });
+
+  it("requires a reserved upload before accepting a completion", async () => {
+    fixtures.updateJob.mockResolvedValue({ count: 0 });
+    expect(await handleJobDone("worker-1", "job-1", 60, false)).toBe(false);
+    expect(fixtures.updateJob).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "job-1", workerId: "worker-1", status: { in: ["UPLOAD_PENDING"] } },
+    }));
+    expect(fixtures.updateVideo).not.toHaveBeenCalled();
+  });
+});
+
+describe("YouTube webhook compatibility", () => {
+  it("only acknowledges notifications; the router can run without an ingestion service", async () => {
+    const response = await fetch(`${baseUrl}/youtube/webhook`, { method: "POST" });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("OK");
   });
 });
