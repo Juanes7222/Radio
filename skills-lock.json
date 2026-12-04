@@ -1,73 +1,80 @@
 {
-  "version": 2,
   "skills": {
     "better-icons": {
-      "source": "better-auth/better-icons",
-      "sourceType": "github",
+      "computedHash": "3a2fcd05ef1f2d88ecd94578718c2dec6b98f5f0b660e52e713266eb0fc32962",
       "skillPath": "skills/SKILL.md",
-      "computedHash": "3a2fcd05ef1f2d88ecd94578718c2dec6b98f5f0b660e52e713266eb0fc32962"
+      "source": "better-auth/better-icons",
+      "sourceType": "github"
     },
     "chrome-extensions": {
-      "source": "GoogleChrome/modern-web-guidance",
       "commit": "2b4aa13a72dd47cd135b06ce5abfccd92e19b24f",
-      "sourceType": "github",
+      "computedHash": "802ef1e0135ebd69e0eec533914754ba8ed0f080af86e55400de6e7fb22e6bae",
       "skillPath": "skills/chrome-extensions/SKILL.md",
-      "computedHash": "802ef1e0135ebd69e0eec533914754ba8ed0f080af86e55400de6e7fb22e6bae"
+      "source": "GoogleChrome/modern-web-guidance",
+      "sourceType": "github"
     },
     "create-readme": {
-      "source": "github/awesome-copilot",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/create-readme/SKILL.md",
-      "computedHash": ""
+      "source": "github/awesome-copilot",
+      "sourceType": "github"
     },
     "documentation-and-adrs": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "a7fa200df9d2a41ac7cac858c4a78a26e220308488fbe25e376b7e755ffbc612",
       "skillPath": "skills/documentation-and-adrs/SKILL.md",
-      "computedHash": "a7fa200df9d2a41ac7cac858c4a78a26e220308488fbe25e376b7e755ffbc612"
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "documentation-writer": {
-      "source": "github/awesome-copilot",
-      "sourceType": "github",
+      "computedHash": "b2de0a266264b7a994d9bf1b771d3b35ab3780d16ccd658ffceb2936d3df1db6",
       "skillPath": "skills/documentation-writer/SKILL.md",
-      "computedHash": "b2de0a266264b7a994d9bf1b771d3b35ab3780d16ccd658ffceb2936d3df1db6"
+      "source": "github/awesome-copilot",
+      "sourceType": "github"
     },
     "emil-design-eng": {
-      "source": "emilkowalski/skills",
-      "sourceType": "github",
+      "computedHash": "d80dbb053bf35f3ef9f3ffe493054b76d93f4ae5e2c85a97ee1222677471a622",
       "skillPath": "skills/emil-design-eng/SKILL.md",
-      "computedHash": "d80dbb053bf35f3ef9f3ffe493054b76d93f4ae5e2c85a97ee1222677471a622"
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
     },
     "frontend-design": {
-      "source": "anthropics/skills",
-      "sourceType": "github",
+      "computedHash": "e1481fcd7484d1bc55f2ca7170b788d7357821f5595d27e7132ec7df6841b0cf",
       "skillPath": "skills/frontend-design/SKILL.md",
-      "computedHash": "e1481fcd7484d1bc55f2ca7170b788d7357821f5595d27e7132ec7df6841b0cf"
+      "source": "anthropics/skills",
+      "sourceType": "github"
     },
     "impeccable": {
-      "source": "pbakaus/impeccable",
-      "sourceType": "github",
+      "computedHash": "e7959da15516054166342ba2ae2d8278f18beea010a016da16f7ca62f9ed2628",
       "skillPath": ".agents/skills/impeccable/SKILL.md",
-      "computedHash": "e7959da15516054166342ba2ae2d8278f18beea010a016da16f7ca62f9ed2628"
+      "source": "pbakaus/impeccable",
+      "sourceType": "github"
     },
     "modern-web-guidance": {
-      "source": "GoogleChrome/modern-web-guidance",
       "commit": "2b4aa13a72dd47cd135b06ce5abfccd92e19b24f",
-      "sourceType": "github",
+      "computedHash": "1a97aea5d1c5abbf1b7b022ae7a2833a014627f741ba3cbd8cb6249a3ab359db",
       "skillPath": "skills/modern-web-guidance/SKILL.md",
-      "computedHash": "1a97aea5d1c5abbf1b7b022ae7a2833a014627f741ba3cbd8cb6249a3ab359db"
+      "source": "GoogleChrome/modern-web-guidance",
+      "sourceType": "github"
     },
     "nginx-configuration": {
-      "source": "aj-geddes/useful-ai-prompts",
-      "sourceType": "github",
+      "computedHash": "c5a02643f269809c834b7a94f1877a0b7a3a506e6c7f8549d55b5ca6e25adccd",
       "skillPath": "skills/nginx-configuration/SKILL.md",
-      "computedHash": "c5a02643f269809c834b7a94f1877a0b7a3a506e6c7f8549d55b5ca6e25adccd"
+      "source": "aj-geddes/useful-ai-prompts",
+      "sourceType": "github"
+    },
+    "security-audit": {
+      "commit": "c1c8a8c1471069fb0e188eeaff69b8e8db6564a8",
+      "computedHash": "8513eb3b2c39b8d05ef4f47b32ef4d18280b93a5efb91d8df6272f7435034af5",
+      "skillPath": "skills/security-audit/SKILL.md",
+      "source": "cloudflare/security-audit-skill",
+      "sourceType": "github"
     },
     "ui-ux-pro-max": {
-      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
-      "sourceType": "github",
+      "computedHash": "13a8ebb151173889790c58cef48e15eff546b63d54e123a9fe8b4101c2f34ac0",
       "skillPath": ".claude/skills/ui-ux-pro-max/SKILL.md",
-      "computedHash": "13a8ebb151173889790c58cef48e15eff546b63d54e123a9fe8b4101c2f34ac0"
+      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }
