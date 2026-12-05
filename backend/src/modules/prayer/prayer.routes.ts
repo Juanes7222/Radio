@@ -4,7 +4,7 @@ import { PRAYER_STATUS, type PrayerStatus } from "@radio/types";
 import { prisma } from "../../infrastructure/database/prisma";
 import { config } from "../../config";
 import { sendEmail } from "../../infrastructure/email/email.service";
-import { requireAuth, requirePermission } from "../auth/auth.middleware";
+import { hasCurrentSessionPermission, requireAuth, requirePermission } from "../auth/auth.middleware";
 import { requireInstallation } from "../devices/installationAuth";
 import { sendPrayerResponseNotification } from "./notification.service";
 import {
@@ -121,7 +121,7 @@ router.post("/", async (req: Request, res: Response) => {
       }
     }
 
-    broadcastPrayerCreated({ id: entry.id, name: entry.name });
+    void broadcastPrayerCreated({ id: entry.id, name: entry.name });
 
     res.status(201).json({
       id: entry.id,
@@ -311,17 +311,23 @@ router.post("/bulk/delete", requireAuth, requirePermission("prayer"), async (req
 // Live feed for the admin panel: a short-lived ticket (issued to an
 // authenticated session) authorizes the EventSource connection, since
 // EventSource cannot send an Authorization header.
-router.post("/events/ticket", requireAuth, requirePermission("prayer"), (_req: Request, res: Response) => {
-  res.json(issueStreamTicket());
+router.post("/events/ticket", requireAuth, requirePrayerPermission, (req: Request, res: Response) => {
+  const session = req.session;
+  if (!session) {
+    res.status(401).json({ error: "No autorizado" });
+    return;
+  }
+  res.json(issueStreamTicket({ sub: session.sub, tv: session.tv, expiresAt: req.sessionExpiresAt }));
 });
 
-router.get("/stream", (req: Request, res: Response) => {
+router.get("/stream", async (req: Request, res: Response) => {
   const ticket = typeof req.query.ticket === "string" ? req.query.ticket : null;
-  if (!consumeStreamTicket(ticket)) {
+  const session = consumeStreamTicket(ticket);
+  if (!session || !(await hasCurrentSessionPermission(session, "prayer"))) {
     res.status(401).json({ error: "Ticket invalido o expirado" });
     return;
   }
-  openPrayerStream(req, res);
+  openPrayerStream(res, session);
 });
 
 router.get("/my/:deviceId", async (req: Request, res: Response) => {

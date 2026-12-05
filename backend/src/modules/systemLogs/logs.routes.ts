@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from "express";
-import { requireAuth, requirePermission } from "../auth/auth.middleware";
+import { hasCurrentSessionPermission, requireAuth, requirePermission } from "../auth/auth.middleware";
 import { getLogSources, getLogs, getLogsTail } from "./logs.service";
 import { logger } from "../../shared/logger/logger";
 
@@ -104,6 +104,11 @@ router.get("/tail", async (req: Request, res: Response) => {
  * Query: source (required, not "all"), since (ISO), tail (number)
  */
 router.get("/stream", async (req: Request, res: Response) => {
+  if (!req.session) {
+    res.status(401).json({ error: "No autorizado" });
+    return;
+  }
+  const session = { sub: req.session.sub, tv: req.session.tv, expiresAt: req.sessionExpiresAt };
   const source = String(req.query.source ?? "");
   const sinceRaw = req.query.since ? String(req.query.since) : new Date(Date.now() - 5 * 60_000).toISOString();
   const tail = parseLimit(req.query.tail, 60);
@@ -132,6 +137,7 @@ router.get("/stream", async (req: Request, res: Response) => {
   res.flushHeaders?.();
 
   let alive = true;
+  let polling = false;
   let lastTs = sinceRaw;
   let pollTimer: NodeJS.Timeout | null = null;
   let heartbeatTimer: NodeJS.Timeout | null = null;
@@ -142,8 +148,12 @@ router.get("/stream", async (req: Request, res: Response) => {
     if (heartbeatTimer) clearInterval(heartbeatTimer);
   };
 
-  req.on("close", cleanup);
-  res.on("close", cleanup);
+  const disconnect = () => {
+    cleanup();
+    if (!res.destroyed && !res.writableEnded) res.end();
+  };
+
+  res.once("close", cleanup);
 
   const sendRow = (row: { ts: string; level: string; source: string; msg: string }) => {
     if (!alive) return;
@@ -166,9 +176,20 @@ router.get("/stream", async (req: Request, res: Response) => {
 
   // Polling loop: every 2500ms fetch new rows for source
   const tick = async () => {
-    if (!alive) return;
+    if (!alive || polling) return;
+    polling = true;
     try {
+      if (!(await hasCurrentSessionPermission(session, "logs"))) {
+        disconnect();
+        return;
+      }
+      if (!alive) return;
       const data = await getLogsTail({ source, since: lastTs, limit: 80 });
+      if (!alive || data.rows.length === 0) return;
+      if (!(await hasCurrentSessionPermission(session, "logs"))) {
+        disconnect();
+        return;
+      }
       // tail returns newest-first; reverse to send oldest-first in order
       const ordered = [...data.rows].reverse();
       for (const r of ordered) {
@@ -179,11 +200,14 @@ router.get("/stream", async (req: Request, res: Response) => {
       // If no new rows, do not update lastTs; keep as is
     } catch (err) {
       logger.warn("LogsRoutes", "stream tick failed", { source, error: String(err) });
+    } finally {
+      polling = false;
     }
   };
 
   // Initial tick immediately
   await tick();
+  if (!alive) return;
 
   pollTimer = setInterval(() => {
     void tick();

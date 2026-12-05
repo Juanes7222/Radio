@@ -10,6 +10,7 @@ const fixtures = vi.hoisted(() => ({
   workerSecret: "test-only-worker-key",
   nodeSecret: "test-only-node-key-0123456789-abcdef",
   getAdminUserById: vi.fn(),
+  getLogsTail: vi.fn(),
   findPrayer: vi.fn(),
   updatePrayer: vi.fn(),
   upsertDevice: vi.fn(),
@@ -41,6 +42,11 @@ vi.mock("../../src/infrastructure/database/prisma", () => ({
 vi.mock("../../src/modules/auth/adminUsers.service", () => ({
   getAdminUserById: fixtures.getAdminUserById,
 }));
+vi.mock("../../src/modules/systemLogs/logs.service", () => ({
+  getLogSources: vi.fn(),
+  getLogs: vi.fn(),
+  getLogsTail: fixtures.getLogsTail,
+}));
 vi.mock("../../src/infrastructure/email/email.service", () => ({ sendEmail: vi.fn() }));
 vi.mock("../../src/modules/prayer/notification.service", () => ({ sendPrayerResponseNotification: vi.fn() }));
 vi.mock("../../src/infrastructure/firebase/firebase-admin", () => ({
@@ -59,6 +65,8 @@ vi.mock("../../src/shared/logger/logger", () => ({
 vi.mock("multer", () => ({ default: () => ({ single: () => fixtures.receiveFile }) }));
 
 import prayerRouter from "../../src/modules/prayer/prayer.routes";
+import { broadcastPrayerCreated } from "../../src/modules/prayer/prayer-stream.service";
+import logsRouter from "../../src/modules/systemLogs/logs.routes";
 import devicesRouter from "../../src/modules/devices/devices.routes";
 import workerRouter from "../../src/modules/workers/workerAdmin.routes";
 import youtubeRouter from "../../src/modules/youtube/youtube.routes";
@@ -80,6 +88,7 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   app.use("/prayer", prayerRouter);
+  app.use("/logs", logsRouter);
   app.use("/devices", devicesRouter);
   app.use("/workers", workerRouter);
   app.use("/youtube", youtubeRouter);
@@ -104,6 +113,72 @@ afterEach(() => vi.restoreAllMocks());
 afterAll(async () => new Promise<void>((resolve, reject) => {
   server.close((error) => error ? reject(error) : resolve());
 }));
+
+describe("administrative event streams", () => {
+  async function createPrayerTicket(): Promise<string> {
+    const response = await fetch(baseUrl + "/prayer/events/ticket", {
+      method: "POST",
+      headers: adminHeaders(),
+    });
+    expect(response.status).toBe(200);
+    const { ticket } = await response.json() as { ticket: string };
+    return ticket;
+  }
+
+  it("requires current authorization when redeeming a prayer ticket", async () => {
+    const ticket = await createPrayerTicket();
+    fixtures.getAdminUserById.mockResolvedValue({ ...operator, tokenVersion: operator.tokenVersion + 1 });
+
+    const response = await fetch(baseUrl + "/prayer/stream?ticket=" + ticket);
+    expect(response.status).toBe(401);
+  });
+
+  it("delivers prayer events while authorized and closes the stream when the permission is removed", async () => {
+    const ticket = await createPrayerTicket();
+    const abort = new AbortController();
+    try {
+      const response = await fetch(baseUrl + "/prayer/stream?ticket=" + ticket, { signal: abort.signal });
+      expect(response.status).toBe(200);
+      const reader = response.body!.getReader();
+      const decoder = new TextDecoder();
+      expect(decoder.decode((await reader.read()).value)).toContain("retry:");
+
+      await broadcastPrayerCreated({ id: "fixture-1", name: "Fixture" });
+      expect(decoder.decode((await reader.read()).value)).toContain("event: prayer_created");
+
+      fixtures.getAdminUserById.mockResolvedValue({ ...operator, permissions: [] });
+      await broadcastPrayerCreated({ id: "fixture-2", name: "Fixture" });
+      expect(await reader.read()).toEqual({ done: true, value: undefined });
+    } finally {
+      abort.abort();
+    }
+  });
+
+  it("closes a log stream before polling again once the session is revoked", async () => {
+    fixtures.getAdminUserById.mockResolvedValue({ ...operator, permissions: ["logs"] });
+    fixtures.getLogsTail.mockResolvedValue({
+      rows: [{ ts: "2026-02-01T00:00:00.000Z", level: "info", source: "server", msg: "Fixture log" }],
+    });
+    const abort = new AbortController();
+    try {
+      const response = await fetch(baseUrl + "/logs/stream?source=server&since=2026-01-01", {
+        headers: adminHeaders(),
+        signal: abort.signal,
+      });
+      expect(response.status).toBe(200);
+      const reader = response.body!.getReader();
+      expect(new TextDecoder().decode((await reader.read()).value)).toContain("Fixture log");
+
+      fixtures.getAdminUserById.mockResolvedValue({ ...operator, tokenVersion: operator.tokenVersion + 1 });
+      while (!(await reader.read()).done) {
+        // Drain the connection comment sent during startup.
+      }
+      expect(fixtures.getLogsTail).toHaveBeenCalledTimes(1);
+    } finally {
+      abort.abort();
+    }
+  });
+});
 
 describe("prayer authorization", () => {
   it("uses the current session and permission for an administrative read", async () => {

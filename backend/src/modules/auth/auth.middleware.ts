@@ -10,6 +10,7 @@ declare global {
   namespace Express {
     interface Request {
       session?: SessionPayload;
+      sessionExpiresAt?: number;
     }
   }
 }
@@ -18,6 +19,29 @@ interface TokenPayload {
   sub?: string;
   email?: string;
   tv?: number;
+  exp?: number;
+}
+
+export interface AdminSessionIdentity {
+  sub: string;
+  tv: number;
+  expiresAt?: number;
+}
+
+export async function hasCurrentSessionPermission(
+  session: AdminSessionIdentity,
+  permission: AdminPermission,
+): Promise<boolean> {
+  try {
+    const record = await getAdminUserById(session.sub);
+    return record !== null &&
+      record.isActive &&
+      record.tokenVersion === session.tv &&
+      (session.expiresAt === undefined || Date.now() < session.expiresAt) &&
+      hasPermission(record.role, record.permissions, permission);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -70,6 +94,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       permissions,
       tv: record.tokenVersion,
     };
+    req.sessionExpiresAt = decoded.exp === undefined ? undefined : decoded.exp * 1000;
     next();
   } catch {
     res.status(500).json({ error: "Error al validar la sesión" });
