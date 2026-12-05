@@ -1,0 +1,14 @@
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg openssl && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches patches
+COPY backend/package.json backend/package.json
+COPY packages/types/package.json packages/types/package.json
+COPY packages/infisical-config/package.json packages/infisical-config/package.json
+RUN pnpm --filter '@radio/backend...' install --frozen-lockfile
+COPY backend backend
+COPY packages/types packages/types
+COPY packages/infisical-config packages/infisical-config
+RUN pnpm --filter @radio/types build && pnpm --filter @radio/infisical-config build && pnpm --filter @radio/backend build

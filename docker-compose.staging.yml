@@ -1,0 +1,82 @@
+services:
+  azuracast:
+    image: ghcr.io/azuracast/azuracast:stable@sha256:c43e0c3c7d1efcc2466a5ba5aec4676f39d7e8813ba8de1f06c5204106290c8e
+    networks: [services]
+    environment:
+      MYSQL_ROOT_PASSWORD: staging-db-root-only
+      MYSQL_PASSWORD: staging-db-user-only
+      INIT_ADMIN_EMAIL: setup@staging.invalid
+      INIT_ADMIN_PASSWORD: staging-admin-fixture-only
+      INIT_ADMIN_API_KEY: "staging123456789:staging000000000000000000000000"
+      INIT_STREAMER_USERNAME: fixture-dj
+      INIT_STREAMER_PASSWORD: staging-dj-fixture-only
+      INIT_MUSIC_PATH: /tmp/radio-staging-music
+      AZURACAST_DISABLE_UPDATE_CHECK: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS --max-time 2 http://127.0.0.1/api/status >/dev/null"]
+      interval: 4s
+      timeout: 3s
+      retries: 35
+
+  radio:
+    image: radio-staging-runtime:local
+    build:
+      context: .
+      dockerfile: scripts/staging/Dockerfile
+    networks: [services]
+    working_dir: /app/backend
+    environment:
+      NODE_ENV: production
+      TZ: America/Bogota
+      PORT: "3000"
+      WS_PORT: "3001"
+      PUBLIC_URL: http://127.0.0.1:${RADIO_STAGING_PORT:-18765}
+      DATABASE_URL: file:/staging/radio.sqlite
+      AZURACAST_URL: http://azuracast
+      AZURACAST_API_KEY: "staging123456789:staging000000000000000000000000"
+      AZURACAST_STATION_ID: azuratest_radio
+      JWT_SECRET: staging-radio-jwt-key-fixtures-only
+      PANEL_SECRET: staging-panel-fixtures-only
+      WEBHOOK_SECRET: staging-webhook-fixtures-only
+      WORKER_AUTH_SECRET: staging-worker-release-fixtures-only
+      WORKER_NODE_SECRETS: fixture-worker=staging-worker-identity-fixture-distinct-key
+      LIVE_ICECAST_HOST: azuracast
+      LIVE_ICECAST_PORT: "8005"
+      LIVE_ICECAST_MOUNT: /
+      LIVE_STREAMER_PASSWORDS_JSON: '{"fixture-dj":"staging-dj-fixture-only"}'
+    volumes:
+      - radio-data:/staging
+      - ./scripts/staging/check.ts:/app/backend/staging-check.ts:ro
+    command:
+      - sh
+      - -ec
+      - touch /staging/radio.sqlite && ./node_modules/.bin/prisma migrate deploy --schema prisma/schema && exec node dist/index.js
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 35
+
+  gateway:
+    image: nginx:stable-alpine@sha256:970364228b1e4f932abc22d321932816782cca8a20b85a77552a7cfe9acfb3b5
+    networks: [ingress, services]
+    ports:
+      - "127.0.0.1:${RADIO_STAGING_PORT:-18765}:80"
+    volumes:
+      - ./scripts/staging/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      radio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+networks:
+  ingress:
+  services:
+    internal: true
+
+volumes:
+  radio-data:

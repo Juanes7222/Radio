@@ -38,7 +38,6 @@ interface ActiveRelay {
   lastChunkAt: number;
   slotTimer: NodeJS.Timeout;
   sessionTimer: NodeJS.Timeout;
-  stderrTail: string;
   detachedAt: number | null;
   graceTimer: NodeJS.Timeout | null;
 }
@@ -186,10 +185,10 @@ export async function startRelay(connection: RelayConnection, input: RelayStart)
   }
 
   const streamer = await findStreamer(streamerUsername);
-  if (!streamer || !streamer.password) {
-    throw new Error("No se pudo obtener la credencial del DJ en AzuraCast");
-  }
+  if (!streamer) throw new Error("No se encontró el DJ en AzuraCast");
   if (!streamer.isActive) throw new Error("Ese DJ está desactivado en AzuraCast");
+  const password = config.live.streamerPasswords.get(streamer.username.toLowerCase()) ?? streamer.password;
+  if (!password) throw new Error("La credencial de emisión de este DJ no está configurada");
 
   const currentUser = await getRelaySessionUser(connection.session);
   connection.signal.throwIfAborted();
@@ -199,8 +198,11 @@ export async function startRelay(connection: RelayConnection, input: RelayStart)
   if (active) throw new Error("Ya hay una transmisión activa");
 
   const target = resolveIcecastTarget();
-  const sourceUrl = `icecast://${encodeURIComponent(streamer.username)}:${encodeURIComponent(
-    streamer.password
+  // FFmpeg's Icecast protocol requires a named mount. Liquidsoap accepts a source PUT at its root mount.
+  const rootMount = target.mount === "/";
+  const protocol = rootMount ? "http" : "icecast";
+  const sourceUrl = `${protocol}://${encodeURIComponent(streamer.username)}:${encodeURIComponent(
+    password
   )}@${target.host}:${target.port}${target.mount}`;
 
   const args = [
@@ -216,6 +218,7 @@ export async function startRelay(connection: RelayConnection, input: RelayStart)
     "128k",
     "-f",
     "mp3",
+    ...(rootMount ? ["-method", "PUT", "-auth_type", "basic", "-content_type", "audio/mpeg", "-chunked_post", "0"] : []),
     sourceUrl,
   ];
   const proc = spawn(config.live.ffmpegPath, args, { stdio: ["pipe", "ignore", "pipe"] });
@@ -240,19 +243,16 @@ export async function startRelay(connection: RelayConnection, input: RelayStart)
       checkingSession = true;
       void enforceSession(relay).finally(() => { checkingSession = false; });
     }, 2500),
-    stderrTail: "",
     detachedAt: null,
     graceTimer: null,
   };
 
-  proc.stderr?.on("data", (chunk: Buffer) => {
-    relay.stderrTail = `${relay.stderrTail}${chunk.toString()}`.slice(-2000);
-  });
+  // FFmpeg may include the authenticated Icecast URL in its diagnostics.
+  proc.stderr?.resume();
   proc.on("exit", (code) => {
     logger.warn("LiveRelay", "ffmpeg terminó", {
       code,
       streamer: relay.streamerUsername,
-      tail: relay.stderrTail.slice(-500),
     });
     if (active === relay) {
       active = null;

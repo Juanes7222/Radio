@@ -1,5 +1,27 @@
 import { envOr, intEnvOr } from "./env";
 
+function readStreamerPasswords(): ReadonlyMap<string, string> {
+  const raw = envOr("LIVE_STREAMER_PASSWORDS_JSON", "").trim();
+  const passwords = new Map<string, string>();
+  if (!raw) return passwords;
+
+  const error = "LIVE_STREAMER_PASSWORDS_JSON must be a JSON object with distinct DJ usernames and nonempty passwords";
+  let settings: unknown;
+  try {
+    settings = JSON.parse(raw) as unknown;
+  } catch {
+    throw new Error(error);
+  }
+  if (!settings || typeof settings !== "object" || Array.isArray(settings)) throw new Error(error);
+
+  for (const [username, password] of Object.entries(settings)) {
+    const key = username.trim().toLowerCase();
+    if (!key || passwords.has(key) || typeof password !== "string" || !password.trim()) throw new Error(error);
+    passwords.set(key, password.trim());
+  }
+  return passwords;
+}
+
 /**
  * Browser-to-Icecast live relay for assigned DJs.
  * The DJ streams mic audio from the panel; the backend pipes it through
@@ -7,6 +29,7 @@ import { envOr, intEnvOr } from "./env";
  * streamer credentials (fetched server-side, never sent to the browser).
  */
 export const liveConfig = {
+  streamerPasswords: readStreamerPasswords(),
   /** Icecast host. Empty = hostname of the AzuraCast public URL. */
   icecastHost: envOr("LIVE_ICECAST_HOST", "").trim(),
   icecastPort: intEnvOr("LIVE_ICECAST_PORT", 8000),

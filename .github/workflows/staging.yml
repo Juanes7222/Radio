@@ -1,0 +1,31 @@
+name: Radio staging
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - "packages/types/**"
+      - "packages/infisical-config/**"
+      - "scripts/staging/**"
+      - "patches/**"
+      - "docker-compose.staging.yml"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/staging.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run isolated staging checks
+        run: corepack pnpm staging:check

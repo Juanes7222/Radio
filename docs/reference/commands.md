@@ -20,6 +20,9 @@ package manager is pnpm 10.11.0 and the task runner is Turborepo.
 | `pnpm design:review` | Reviews the current diff, then prints the manual checklist |
 | `pnpm verify` | `typecheck` → `test` → `design:review`, in that order |
 | `pnpm load:smoke` | k6 smoke against the selected path (`--path edge\|origin`) |
+| `pnpm staging:check` | Build and verify the backend against isolated AzuraCast, Icecast, SQLite and Nginx |
+| `pnpm staging:up` | Keep the local staging environment running for inspection |
+| `pnpm staging:down` | Remove the local staging environment and its fixture data |
 | `pnpm load:reads` | Cheap public reads with a cold/warm cache split |
 | `pnpm load:search` | Isolated `/api/search` cost with a hot cache |
 | `pnpm load:writes` | Guarded prayer and feedback writes (`K6_ALLOW_WRITES=1`) |

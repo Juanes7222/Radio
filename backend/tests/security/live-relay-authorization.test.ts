@@ -7,14 +7,17 @@ const fixtures = vi.hoisted(() => ({ spawn: vi.fn(), getAdminUserById: vi.fn() }
 vi.mock("child_process", () => ({ spawn: fixtures.spawn }));
 vi.mock("../../src/config", () => ({
   config: {
-    live: { ffmpegPath: "ffmpeg", icecastHost: "station.invalid", icecastPort: 8005, reconnectGraceSeconds: 10, maxSessionMinutes: 60 },
+    live: {
+      ffmpegPath: "ffmpeg", icecastHost: "station.invalid", icecastPort: 8005,
+      reconnectGraceSeconds: 10, maxSessionMinutes: 60, streamerPasswords: new Map([["dj", "fixture-credential"]]),
+    },
     azuracast: { stationId: "station" },
   },
 }));
 vi.mock("../../src/modules/auth/adminUsers.service", () => ({ getAdminUserById: fixtures.getAdminUserById }));
 vi.mock("../../src/modules/djs/dj.service", () => ({
   getMyAssignments: async () => ({ rows: [{ streamerUsername: "dj", isActive: true, inSlot: true }] }),
-  findStreamer: async () => ({ username: "dj", isActive: true, password: "fixture-credential" }),
+  findStreamer: async () => ({ username: "dj", isActive: true, password: "" }),
 }));
 vi.mock("../../src/shared/logger/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -67,6 +70,9 @@ describe("live relay connection ownership", () => {
     const reconnecting = connection();
     const audio = Buffer.from("fixture");
     await startRelay(owner, { streamerUsername: "dj" });
+    expect(fixtures.spawn).toHaveBeenLastCalledWith(
+      "ffmpeg", expect.arrayContaining(["icecast://dj:fixture-credential@station.invalid:8005/station"]), expect.any(Object),
+    );
 
     pushAudio(owner, audio);
     expect(recordAudio).toHaveBeenCalledTimes(1);
