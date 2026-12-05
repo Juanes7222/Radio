@@ -1,9 +1,11 @@
 import axios from "axios";
+import type { AdminPermission } from "@radio/types";
 import { Router, type Request, type Response } from "express";
 import { config } from "../../config";
 import { logger } from "../../shared/logger/logger";
 import { getBogotaDateString } from "../../shared/utils/date";
 import { requireAuth, requirePermission } from "../auth/auth.middleware";
+import { hasPermission } from "../auth/permissions";
 import { categorizeSchedule, filterVisibleSchedule } from "../schedule/categorizer.service";
 import {
   fetchFromAzuraCast,
@@ -63,30 +65,25 @@ function sendProxyError(res: Response, err: unknown): void {
 export { sendProxyError };
 export type { ProxyResult };
 
-/**
- * Maps a proxied AzuraCast subpath to the admin permission that owns it.
- * Read-only status endpoints stay open to any authenticated user so the
- * topbar OnAirStrip works for every role.
- */
-function permissionForStationPath(path: string): string | null {
-  const p = path.toLowerCase();
-  if (p.startsWith("schedule")) return "schedule";
-  if (
-    p.startsWith("playlist") ||
-    p.startsWith("files") ||
-    p.startsWith("file/") ||
-    p === "file" ||
-    p.startsWith("media") ||
-    p.startsWith("art/")
-  )
-    return "playlists";
-  if (p.startsWith("request")) return "requests";
-  if (p.startsWith("streamer")) return "streaming";
-  if (p.startsWith("mount") || p.startsWith("remote") || p === "status" || p.startsWith("listener"))
-    return "dashboard";
-  if (p.startsWith("backend/") || p === "restart" || p === "restart/") return "dashboard";
-  return null;
-}
+const stationOperations: ReadonlyArray<{
+  path: RegExp;
+  methods: readonly string[];
+  permission: AdminPermission;
+}> = [
+  { path: /^(status|listeners)$/, methods: ["GET"], permission: "dashboard" },
+  { path: /^(backend\/skip|restart)$/, methods: ["POST"], permission: "dashboard" },
+  { path: /^playlists$/, methods: ["GET", "POST"], permission: "playlists" },
+  { path: /^playlist\/[0-9]+$/, methods: ["GET", "PUT", "DELETE"], permission: "playlists" },
+  { path: /^playlist\/[0-9]+\/order$/, methods: ["GET", "PUT"], permission: "playlists" },
+  { path: /^playlist\/[0-9]+\/toggle$/, methods: ["PUT"], permission: "playlists" },
+  { path: /^playlist\/[0-9]+\/clone$/, methods: ["POST"], permission: "playlists" },
+  { path: /^files(\/directories)?$/, methods: ["GET"], permission: "playlists" },
+  { path: /^file\/[A-Za-z0-9_-]{1,128}$/, methods: ["GET", "PUT"], permission: "playlists" },
+  { path: /^requests$/, methods: ["GET"], permission: "requests" },
+  { path: /^request\/[A-Za-z0-9_-]{1,128}$/, methods: ["DELETE"], permission: "requests" },
+  { path: /^streamers$/, methods: ["GET", "POST"], permission: "streaming" },
+  { path: /^streamer\/[0-9]+$/, methods: ["DELETE"], permission: "streaming" },
+];
 
 /**
  * Admin schedule needs the same enrichment as the public schedule:
@@ -94,7 +91,7 @@ function permissionForStationPath(path: string): string | null {
  * plus URL rewriting. Without this, `GET /admin-api/station/schedule?now=…`
  * hits AzuraCast with an unsupported `now` param and returns empty.
  */
-router.all("/station/schedule", requireAuth, requirePermission("schedule"), (req, res) => {
+router.get("/station/schedule", requireAuth, requirePermission("schedule"), (req, res) => {
   // Allow the frontend to omit start/end — default to the Bogotá week.
   if (!req.query.start || !req.query.end) {
     req.query.start = getBogotaDateString(0);
@@ -114,30 +111,22 @@ router.all("/station/schedule", requireAuth, requirePermission("schedule"), (req
   });
 });
 
-router.all("/station/*", requireAuth, (req, res, next) => {
-  const path = (req.params as Record<string, string>)[0] ?? "";
-  const permission = permissionForStationPath(path);
-  if (!permission) {
-    res.status(403).json({ error: "No tienes permiso para esta sección" });
-    return;
-  }
+router.all("/station/*", requireAuth, (req, res) => {
+  const path = ((req.params as Record<string, string>)[0] ?? "").replace(/\/$/, "");
+  const method = req.method === "HEAD" ? "GET" : req.method;
+  const operation = /[^A-Za-z0-9_/-]/.test(path)
+    ? undefined
+    : stationOperations.find((entry) => entry.path.test(path) && entry.methods.includes(method));
   const session = req.session;
-  const role = session?.role;
-  const allowed =
-    role === "SUPERADMIN" ||
-    role === "ADMIN" ||
-    (session?.permissions as string[] | undefined)?.includes(permission) ||
-    // Subir archivos y playlists comparten la biblioteca: cualquiera de los
-    // dos permisos habilita la gestion de archivos.
-    (permission === "playlists" &&
-      ((session?.permissions as string[] | undefined)?.includes("upload") ?? false));
+  const allowed = session && operation && (
+    hasPermission(session.role, session.permissions, operation.permission) ||
+    (operation.permission === "playlists" && hasPermission(session.role, session.permissions, "upload"))
+  );
   if (!allowed) {
-    res.status(403).json({ error: "No tienes permiso para esta sección" });
+    res.status(403).json({ error: "No tienes permiso para esta operación" });
     return;
   }
-  next();
-}, (req, res) => {
-  const path = (req.params as Record<string, string>)[0] ?? "";
+
   const host = req.headers["x-forwarded-host"] ?? req.headers.host ?? "";
   const protocol = req.headers["x-forwarded-proto"] ?? "https";
   const publicUrl = `${protocol}://${host}`;

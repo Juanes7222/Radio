@@ -23,19 +23,6 @@ export const ALLOWED_VIDEO_MIMES = new Set([
   "video/x-matroska",
 ]);
 
-/**
- * Extension mapping for known video mime types.
- * Falls back to original file extension when mime is unknown.
- */
-export const VIDEO_EXT_BY_MIME: Record<string, string> = {
-  "video/mp4": ".mp4",
-  "video/webm": ".webm",
-  "video/ogg": ".ogv",
-  "video/quicktime": ".mov",
-  "video/x-msvideo": ".avi",
-  "video/x-matroska": ".mkv",
-};
-
 /** Public URL prefixes used for notice media */
 export const NOTICE_IMAGE_URL_PREFIX = "/media/notices";
 export const NOTICE_VIDEO_URL_PREFIX = "/media/notice-videos";

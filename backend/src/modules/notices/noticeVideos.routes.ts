@@ -2,7 +2,6 @@ import { Router, type Request, type Response } from "express";
 import multer from "multer";
 import path from "path";
 import { randomUUID } from "crypto";
-import fs from "fs";
 import { requireAuth, requirePermission } from "../auth/auth.middleware";
 import { logger } from "../../shared/logger/logger";
 import {
@@ -10,11 +9,10 @@ import {
   ensureDir,
   getMediaFilePath,
   deleteMediaFileIfExists,
-  writeMediaFile,
 } from "./media/media.storage";
-import { NOTICE_VIDEO_MAX_BYTES, NOTICE_VIDEO_URL_PREFIX, VIDEO_EXT_BY_MIME } from "./media/media.config";
+import { NOTICE_VIDEO_MAX_BYTES, NOTICE_VIDEO_URL_PREFIX } from "./media/media.config";
 import { isAllowedVideoMime } from "./media/media.validation";
-import { optimizeVideo, cleanupTempFiles } from "./media/media.transcode";
+import { optimizeVideo, VideoConversionError } from "./media/media.transcode";
 
 const router = Router();
 
@@ -27,91 +25,32 @@ function getPrisma(): any {
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: NOTICE_VIDEO_MAX_BYTES },
-  fileFilter: (_req, file, cb) => {
-    if (isAllowedVideoMime(file.mimetype)) cb(null, true);
-    else cb(new Error("Tipo de video no permitido. Usa MP4, WebM, OGG, MOV, AVI o MKV."));
-  },
+  fileFilter: (_req, file, cb) => cb(null, isAllowedVideoMime(file.mimetype)),
 });
 
-/**
- * POST /admin-api/notices/videos - upload and optimize a video for notices.
- * Optimizes to 720p H.264 with faststart and generates a poster thumbnail for slow networks.
- */
+/** POST /admin-api/notices/videos - publishes only a verified and normalized MP4. */
 router.post("/videos", requireAuth, requirePermission("notices"), upload.single("video"), async (req: Request, res: Response) => {
-  const file = (req as unknown as { file?: Express.Multer.File }).file;
+  const file = req.file;
   if (!file) {
-    res.status(400).json({ error: "Archivo requerido" });
-    return;
-  }
-
-  if (!isAllowedVideoMime(file.mimetype)) {
-    res.status(400).json({ error: "Tipo de video no permitido. Usa MP4, WebM, OGG, MOV, AVI o MKV." });
+    res.status(400).json({ error: "Se requiere un video MP4, WebM, OGG, MOV, AVI o MKV" });
     return;
   }
 
   const baseName = randomUUID();
-  let optimized: Awaited<ReturnType<typeof optimizeVideo>> | null = null;
+  const filename = baseName + ".mp4";
+  const posterFilename = baseName + "_poster.webp";
 
   try {
     ensureDir(NOTICE_VIDEOS_DIR);
-
-    // Attempt optimization via ffmpeg (transcode + poster). Falls back to original on failure.
-    optimized = await optimizeVideo(file.buffer, file.originalname, NOTICE_VIDEOS_DIR, baseName);
-
-    let finalFilename: string;
-    let finalMimeType: string;
-    let finalSize: number;
-    let width = optimized.width ?? null;
-    let height = optimized.height ?? null;
-    let durationMs = optimized.durationMs ?? null;
-    let posterUrl: string | null = null;
-
-    if (optimized.usedTranscode && fs.existsSync(optimized.outputPath)) {
-      // Optimized file already in NOTICE_VIDEOS_DIR as baseName.mp4
-      finalFilename = path.basename(optimized.outputPath);
-      finalMimeType = "video/mp4";
-      finalSize = optimized.size;
-    } else {
-      // Fallback: store original buffer with appropriate extension
-      const ext = VIDEO_EXT_BY_MIME[file.mimetype] ?? path.extname(file.originalname) ?? ".mp4";
-      finalFilename = `${baseName}${ext}`;
-      const outPath = getMediaFilePath(NOTICE_VIDEOS_DIR, finalFilename);
-      writeMediaFile(outPath, file.buffer);
-      const stat = fs.statSync(outPath);
-      finalSize = stat.size;
-      finalMimeType = file.mimetype;
-      // Cleanup temp input if optimization returned a temp path
-      cleanupTempFiles([optimized.outputPath]);
-    }
-
-    // Handle poster thumbnail if generated
-    if (optimized.posterPath && fs.existsSync(optimized.posterPath)) {
-      const posterFilename = `${baseName}_poster.webp`;
-      const posterDest = getMediaFilePath(NOTICE_VIDEOS_DIR, posterFilename);
-      try {
-        // Poster is already in NOTICE_VIDEOS_DIR if generated there; ensure correct name
-        if (path.basename(optimized.posterPath) !== posterFilename) {
-          fs.renameSync(optimized.posterPath, posterDest);
-        }
-        posterUrl = `${NOTICE_VIDEO_URL_PREFIX}/${posterFilename}`;
-      } catch {
-        posterUrl = null;
-      }
-      // Cleanup any intermediate poster file
-      cleanupTempFiles([optimized.posterPath !== posterDest ? optimized.posterPath : null]);
-    } else if (optimized.posterPath) {
-      cleanupTempFiles([optimized.posterPath]);
-    }
-
-    const prisma = getPrisma();
-    const record = await prisma.noticeVideo.create({
+    const { size, width, height, durationMs, hasPoster } = await optimizeVideo(file.buffer, NOTICE_VIDEOS_DIR, baseName);
+    const record = await getPrisma().noticeVideo.create({
       data: {
-        filename: finalFilename,
+        filename,
         originalName: file.originalname,
-        url: `${NOTICE_VIDEO_URL_PREFIX}/${finalFilename}`,
-        posterUrl,
-        mimeType: finalMimeType,
-        size: finalSize,
+        url: `${NOTICE_VIDEO_URL_PREFIX}/${filename}`,
+        posterUrl: hasPoster ? `${NOTICE_VIDEO_URL_PREFIX}/${posterFilename}` : null,
+        mimeType: "video/mp4",
+        size,
         width,
         height,
         durationMs,
@@ -132,10 +71,14 @@ router.post("/videos", requireAuth, requirePermission("notices"), upload.single(
       createdAt: record.createdAt.toISOString(),
     });
   } catch (err) {
+    deleteMediaFileIfExists(getMediaFilePath(NOTICE_VIDEOS_DIR, filename));
+    deleteMediaFileIfExists(getMediaFilePath(NOTICE_VIDEOS_DIR, posterFilename));
+    if (err instanceof VideoConversionError) {
+      res.status(422).json({ error: err.message });
+      return;
+    }
     logger.error("NoticeVideos", "upload failed", { error: String(err) });
-    if (optimized) cleanupTempFiles([optimized.outputPath, optimized.posterPath]);
-    const isValidation = err instanceof Error && err.message.includes("Tipo de video");
-    res.status(isValidation ? 400 : 500).json({ error: isValidation ? (err as Error).message : "Error al guardar video" });
+    res.status(500).json({ error: "Error al guardar video" });
   }
 });
 

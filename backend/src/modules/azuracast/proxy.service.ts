@@ -17,6 +17,7 @@ export interface ProxyRequest {
   headers: Record<string, string | string[] | undefined>;
   query: Record<string, unknown>;
   body?: unknown;
+  useStationApiKey?: boolean;
 }
 
 export interface ProxyResult {
@@ -127,11 +128,12 @@ export async function fetchFromAzuraCast(
     method: req.method as Method,
     url: `${config.azuracast.url}${azuracastPath}`,
     headers: {
-      Authorization: `Bearer ${config.azuracast.apiKey}`,
+      ...(req.useStationApiKey === false ? {} : { Authorization: `Bearer ${config.azuracast.apiKey}` }),
       "Content-Type": req.headers["content-type"] ?? "application/json",
     },
     params: { ...req.query, ...customParams },
     timeout: AZURACAST_REQUEST_TIMEOUT_MS,
+    maxRedirects: 0,
   };
 
   try {

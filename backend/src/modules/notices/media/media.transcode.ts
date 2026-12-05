@@ -1,229 +1,84 @@
-import fs from "fs";
-import path from "path";
-import os from "os";
-import { randomUUID } from "crypto";
-import { logger } from "../../../shared/logger/logger";
+import fs from "node:fs";
+import path from "node:path";
+import ffmpeg from "fluent-ffmpeg";
 
-let ffmpegAvailable: boolean | null = null;
+export class VideoConversionError extends Error {}
 
-function isFfmpegAvailable(): boolean {
-  if (ffmpegAvailable !== null) return ffmpegAvailable;
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const ffmpeg = require("fluent-ffmpeg") as any;
-    // Try to locate ffmpeg binary; if not found, fluent-ffmpeg will error on execution
-    // We check by requiring and verifying it can be loaded
-    ffmpegAvailable = !!ffmpeg;
-    // Also try to check if ffprobe is accessible via which/where
-    // Fallback to true — actual availability is tested at transcode time
-    return ffmpegAvailable;
-  } catch {
-    ffmpegAvailable = false;
-    return false;
-  }
-}
-
-interface TranscodeResult {
-  outputPath: string;
-  width: number | null;
-  height: number | null;
-  durationMs: number | null;
-  size: number;
-  posterPath: string | null;
-}
-
-/**
- * Probes video metadata using ffprobe.
- */
-function probeVideo(inputPath: string): Promise<{ width: number | null; height: number | null; durationMs: number | null }> {
-  return new Promise((resolve) => {
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const ffmpeg = require("fluent-ffmpeg") as any;
-      ffmpeg.ffprobe(inputPath, (err: Error | null, metadata: any) => {
-        if (err || !metadata) {
-          resolve({ width: null, height: null, durationMs: null });
-          return;
-        }
-        const videoStream = metadata.streams?.find((s: any) => s.codec_type === "video");
-        const duration = metadata.format?.duration ? Math.round(Number(metadata.format.duration) * 1000) : null;
-        resolve({
-          width: videoStream?.width ?? null,
-          height: videoStream?.height ?? null,
-          durationMs: duration,
-        });
-      });
-    } catch {
-      resolve({ width: null, height: null, durationMs: null });
-    }
+function run(command: ffmpeg.FfmpegCommand): Promise<void> {
+  return new Promise((resolve, reject) => {
+    command.on("end", () => resolve()).on("error", reject).run();
   });
 }
 
-/**
- * Transcodes video to optimized 720p H.264 with faststart and generates a poster thumbnail.
- * If ffmpeg is unavailable or transcoding fails, returns the original file path.
- */
+function probeVideo(filename: string): Promise<ffmpeg.FfprobeData> {
+  return new Promise((resolve, reject) => {
+    ffmpeg.ffprobe(filename, (error: unknown, metadata) => {
+      if (error) reject(error);
+      else resolve(metadata);
+    });
+  });
+}
+
+interface OptimizedVideo {
+  size: number;
+  width: number;
+  height: number;
+  durationMs: number | null;
+  hasPoster: boolean;
+}
+
 export async function optimizeVideo(
   inputBuffer: Buffer,
-  originalName: string,
-  workDir: string,
-  outputBaseName: string
-): Promise<TranscodeResult & { usedTranscode: boolean }> {
-  const inputExt = path.extname(originalName) || ".mp4";
-  const tempInputPath = path.join(os.tmpdir(), `${outputBaseName}_input${inputExt}`);
-  const tempOutputPath = path.join(workDir, `${outputBaseName}.mp4`);
-  const tempPosterPath = path.join(workDir, `${outputBaseName}_poster.webp`);
+  publicDir: string,
+  baseName: string,
+): Promise<OptimizedVideo> {
+  const scratch = fs.mkdtempSync(path.join(path.dirname(publicDir), ".notice-video-"));
+  const input = path.join(scratch, "input");
+  const output = path.join(scratch, "video.mp4");
+  const poster = path.join(scratch, "poster.webp");
 
   try {
-    fs.writeFileSync(tempInputPath, inputBuffer);
-  } catch (err) {
-    logger.error("NoticeVideoTranscode", "Failed to write temp input", { error: String(err) });
-    throw err;
-  }
+    fs.writeFileSync(input, inputBuffer);
+    await run(ffmpeg(input, { timeout: 180 })
+      .inputOptions(["-protocol_whitelist file", "-format_whitelist mov,matroska,webm,ogg,avi"])
+      .outputOptions([
+        "-map 0:V:0",
+        "-map 0:a:0?",
+        "-map_metadata -1",
+        "-map_chapters -1",
+        "-c:v libx264",
+        "-crf 28",
+        "-preset fast",
+        "-vf scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2",
+        "-c:a aac",
+        "-movflags +faststart",
+        "-maxrate 1500k",
+        "-bufsize 3000k",
+        "-pix_fmt yuv420p",
+      ])
+      .format("mp4")
+      .output(output))
+      .catch(() => { throw new VideoConversionError("No se pudo convertir el archivo a un video MP4 válido"); });
 
-  // If ffmpeg is not available, skip optimization
-  if (!isFfmpegAvailable()) {
-    const probe = await probeVideo(tempInputPath);
-    try {
-      fs.unlinkSync(tempInputPath);
-    } catch {}
-    // Fallback: caller will handle copying original
-    return {
-      outputPath: tempInputPath,
-      width: probe.width,
-      height: probe.height,
-      durationMs: probe.durationMs,
-      size: inputBuffer.length,
-      posterPath: null,
-      usedTranscode: false,
-    };
-  }
+    const metadata = await probeVideo(output)
+      .catch(() => { throw new VideoConversionError("No se pudo verificar el video convertido"); });
+    const video = metadata.streams.find((stream) => stream.codec_type === "video" && stream.codec_name === "h264");
+    if (!video?.width || !video.height) throw new VideoConversionError("El archivo no contiene un video válido");
 
-  const probeBefore = await probeVideo(tempInputPath);
+    const size = fs.statSync(output).size;
+    const seconds = metadata.format.duration;
+    const durationMs = typeof seconds === "number" && Number.isFinite(seconds) ? Math.round(seconds * 1000) : null;
 
-  const transcodeSuccess = await new Promise<boolean>((resolve) => {
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const ffmpeg = require("fluent-ffmpeg") as any;
-      ffmpeg(tempInputPath)
-        .outputOptions([
-          "-c:v libx264",
-          "-crf 28",
-          "-preset fast",
-          "-vf scale=1280:720:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2",
-          "-c:a aac",
-          "-b:a 128k",
-          "-movflags +faststart",
-          "-maxrate 1500k",
-          "-bufsize 3000k",
-          "-pix_fmt yuv420p",
-        ])
-        .output(tempOutputPath)
-        .on("end", () => resolve(true))
-        .on("error", (err: Error) => {
-          logger.error("NoticeVideoTranscode", "Transcode failed, falling back to original", { error: String(err) });
-          resolve(false);
-        })
-        .run();
-    } catch (err) {
-      logger.error("NoticeVideoTranscode", "Transcode exception", { error: String(err) });
-      resolve(false);
-    }
-  });
+    const hasPoster = await run(ffmpeg(output, { timeout: 15 })
+      .outputOptions(["-frames:v 1", "-vf scale=640:-2"])
+      .output(poster))
+      .then(() => true, () => false);
 
-  // Generate poster thumbnail (first frame at 1s)
-  let posterPath: string | null = null;
-  if (transcodeSuccess || fs.existsSync(tempInputPath)) {
-    const sourceForPoster = transcodeSuccess && fs.existsSync(tempOutputPath) ? tempOutputPath : tempInputPath;
-    const posterGenerated = await new Promise<boolean>((resolve) => {
-      try {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const ffmpeg = require("fluent-ffmpeg") as any;
-        ffmpeg(sourceForPoster)
-          .screenshots({
-            timestamps: ["00:00:01"],
-            filename: path.basename(tempPosterPath),
-            folder: path.dirname(tempPosterPath),
-            size: "640x?",
-          })
-          .on("end", () => resolve(true))
-          .on("error", () => resolve(false));
-      } catch {
-        resolve(false);
-      }
-    });
-    if (posterGenerated && fs.existsSync(tempPosterPath)) {
-      // Convert poster to WebP if it's not already (ffmpeg screenshots default to png/jpg)
-      // Try to optimize with sharp if available
-      try {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const sharpLib = require("sharp") as any;
-        const posterBuffer = fs.readFileSync(tempPosterPath);
-        // If poster was jpg/png, convert to webp
-        if (!tempPosterPath.endsWith(".webp")) {
-          const webpPath = tempPosterPath + ".webp";
-          await sharpLib(posterBuffer).resize({ width: 640, withoutEnlargement: true }).webp({ quality: 80 }).toFile(webpPath);
-          try {
-            fs.unlinkSync(tempPosterPath);
-          } catch {}
-          posterPath = webpPath;
-        } else {
-          posterPath = tempPosterPath;
-        }
-      } catch {
-        posterPath = tempPosterPath;
-      }
-    }
-  }
-
-  let finalOutputPath: string;
-  let finalSize: number;
-  let width = probeBefore.width;
-  let height = probeBefore.height;
-  let durationMs = probeBefore.durationMs;
-
-  if (transcodeSuccess && fs.existsSync(tempOutputPath)) {
-    const stat = fs.statSync(tempOutputPath);
-    finalOutputPath = tempOutputPath;
-    finalSize = stat.size;
-    // Re-probe optimized file for accurate dimensions
-    const probeAfter = await probeVideo(tempOutputPath);
-    width = probeAfter.width ?? width;
-    height = probeAfter.height ?? height;
-    durationMs = probeAfter.durationMs ?? durationMs;
-    // Cleanup temp input
-    try {
-      fs.unlinkSync(tempInputPath);
-    } catch {}
-  } else {
-    // Use original
-    finalOutputPath = tempInputPath;
-    finalSize = inputBuffer.length;
-    // Cleanup failed output if exists
-    try {
-      if (fs.existsSync(tempOutputPath)) fs.unlinkSync(tempOutputPath);
-    } catch {}
-  }
-
-  return {
-    outputPath: finalOutputPath,
-    width,
-    height,
-    durationMs,
-    size: finalSize,
-    posterPath,
-    usedTranscode: transcodeSuccess,
-  };
-}
-
-/**
- * Cleans up temporary files created during optimization.
- */
-export function cleanupTempFiles(paths: Array<string | null>): void {
-  for (const p of paths) {
-    if (!p) continue;
-    try {
-      if (fs.existsSync(p)) fs.unlinkSync(p);
-    } catch {}
+    fs.renameSync(output, path.join(publicDir, baseName + ".mp4"));
+    if (hasPoster) fs.renameSync(poster, path.join(publicDir, baseName + "_poster.webp"));
+    return { size, width: video.width, height: video.height, durationMs, hasPoster };
+  } finally {
+    for (const filename of [input, output, poster]) fs.rmSync(filename, { force: true });
+    fs.rmdirSync(scratch);
   }
 }

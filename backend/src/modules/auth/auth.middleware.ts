@@ -3,7 +3,7 @@ import jwt from "jsonwebtoken";
 import type { AdminPermission } from "@radio/types";
 import { config } from "../../config";
 import type { SessionPayload } from "./auth.service";
-import { getAdminUserById } from "./adminUsers.service";
+import { getAdminUserById, type AdminUserRecord } from "./adminUsers.service";
 import { effectivePermissions, hasPermission } from "./permissions";
 
 declare global {
@@ -28,22 +28,27 @@ export interface AdminSessionIdentity {
   expiresAt?: number;
 }
 
+export async function getCurrentAdminSessionUser(
+  session: AdminSessionIdentity,
+): Promise<AdminUserRecord | null> {
+  try {
+    const record = await getAdminUserById(session.sub);
+    return record &&
+      record.isActive &&
+      record.tokenVersion === session.tv &&
+      (session.expiresAt === undefined || Date.now() < session.expiresAt) ? record : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function hasCurrentSessionPermission(
   session: AdminSessionIdentity,
   permission: AdminPermission,
 ): Promise<boolean> {
-  try {
-    const record = await getAdminUserById(session.sub);
-    return record !== null &&
-      record.isActive &&
-      record.tokenVersion === session.tv &&
-      (session.expiresAt === undefined || Date.now() < session.expiresAt) &&
-      hasPermission(record.role, record.permissions, permission);
-  } catch {
-    return false;
-  }
+  const record = await getCurrentAdminSessionUser(session);
+  return record !== null && hasPermission(record.role, record.permissions, permission);
 }
-
 /**
  * Verifies the JWT and reloads the user from the database on every
  * request. Permissions and active flag always come from the DB, so

@@ -1,4 +1,5 @@
 import axios from "axios";
+import type { Readable } from "node:stream";
 import { Router, type Request, type Response } from "express";
 import { config } from "../../config";
 import { logger } from "../../shared/logger/logger";
@@ -188,63 +189,71 @@ function cleanArtId(artId: string): string {
   return artId.replace(/-\d+\.\w+$/, "").replace(/\.\w+$/, "").split("-")[0] ?? artId;
 }
 
-async function fetchArt(stationId: string, artId: string) {
-  const url = `${config.azuracast.url}/api/station/${stationId}/art/${artId}`;
-  return axios({
-    method: "GET",
-    url,
-    headers: { Authorization: `Bearer ${config.azuracast.apiKey}` },
-    responseType: "stream",
-    timeout: 15_000,
-    validateStatus: (s) => s < 500,
-  });
+const ART_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp", "image/avif"]);
+
+function isPublicStationId(value: string): boolean {
+  return value.length > 0 && value.length <= 128 && !/[^A-Za-z0-9_-]/.test(value);
 }
 
 router.get("/station/:stationId/art/:artId", async (req, res) => {
   const { stationId, artId } = req.params;
-  const candidates = Array.from(new Set([artId, cleanArtId(artId), artId.split(".")[0] ?? artId]));
-  let lastResponse: any = null;
-  let lastUrl = "";
-  for (const candidate of candidates) {
-    const targetUrl = `${config.azuracast.url}/api/station/${stationId}/art/${candidate}`;
-    lastUrl = targetUrl;
+  if (!isPublicStationId(stationId) || artId.length > 160 || !/^[A-Za-z0-9]/.test(artId) || /[^A-Za-z0-9_.-]/.test(artId)) {
+    res.status(404).end();
+    return;
+  }
+
+  // Older clients may use the numeric station ID in the artwork URL.
+  const configuredStation = encodeURIComponent(config.azuracast.stationId);
+  const variants = new Set([artId, cleanArtId(artId), artId.split(".")[0] ?? artId]);
+  for (const candidate of variants) {
     try {
-      const azuraCastResponse = await fetchArt(stationId, candidate);
-      if (azuraCastResponse.status < 400) {
-        const contentType = azuraCastResponse.headers["content-type"];
-        res.setHeader("Content-Type", typeof contentType === "string" ? contentType : "image/jpeg");
-        res.setHeader("Cache-Control", "public, max-age=86400");
-        azuraCastResponse.data.pipe(res);
-        return;
-      }
-      lastResponse = azuraCastResponse;
-      if (azuraCastResponse.status !== 404) {
-        logger.warn("AzuraArt", "AzuraCast art error", { stationId, artId, candidate, status: azuraCastResponse.status, targetUrl });
-        res.status(azuraCastResponse.status).send();
-        return;
-      }
-    } catch (err) {
-      logger.error("AzuraArt", "Error proxying art", {
-        stationId, artId, candidate, targetUrl,
-        error: err instanceof Error ? err.message : String(err),
-        code: (err as any)?.code,
+      const response = await axios<Readable>({
+        method: "GET",
+        url: `${config.azuracast.url}/api/station/${configuredStation}/art/${candidate}`,
+        responseType: "stream",
+        timeout: 15_000,
+        maxRedirects: 0,
+        validateStatus: () => true,
       });
-      if (axios.isAxiosError(err) && err.response && err.response.status !== 404) {
-        res.status(err.response.status).send();
+      if (response.status === 404) {
+        response.data.destroy();
+        continue;
+      }
+      const contentType = response.headers["content-type"];
+      const mime = typeof contentType === "string" ? contentType.split(";")[0].trim().toLowerCase() : "";
+      if (response.status !== 200 || !ART_IMAGE_TYPES.has(mime)) {
+        response.data.destroy();
+        res.status(502).end();
         return;
       }
-      lastResponse = (err as any)?.response ?? null;
+      res.setHeader("Content-Type", mime);
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      res.once("close", () => response.data.destroy());
+      response.data.once("error", () => res.destroy());
+      response.data.pipe(res);
+      return;
+    } catch (err) {
+      logger.warn("AzuraArt", "Error proxying station art", { code: axios.isAxiosError(err) ? err.code : undefined });
+      res.status(502).end();
+      return;
     }
   }
-  logger.warn("AzuraArt", "All art candidates failed", { stationId, artId, candidates, lastUrl, status: lastResponse?.status });
-  if (lastResponse?.status) res.status(lastResponse.status).send();
-  else res.status(404).send();
+  res.status(404).end();
 });
 
 router.post("/requests/:songId", (req, res) => {
   const { songId } = req.params;
-  const publicUrl = buildPublicUrl(req);
-  void sendProxyRequestWithRewrite(req, res, `/api/station/${config.azuracast.stationId}/request/${songId}`, publicUrl);
+  if (!isPublicStationId(songId)) {
+    res.status(400).json({ error: "Identificador de canción inválido" });
+    return;
+  }
+  void sendProxyRequestWithRewrite(
+    { method: "POST", headers: {}, query: {}, useStationApiKey: false },
+    res,
+    `/api/station/${config.azuracast.stationId}/request/${songId}`,
+    buildPublicUrl(req)
+  );
 });
 
 router.post("/station/nowplaying/update", (req, res) => {
@@ -253,13 +262,13 @@ router.post("/station/nowplaying/update", (req, res) => {
     return res.status(403).json({ error: "Invalid Webhook secret" });
   }
   const publicUrl = buildPublicUrl(req);
-  void sendProxyRequestWithRewrite(req, res, `/api/station/${config.azuracast.stationId}/nowplaying/update`, publicUrl);
+  void sendProxyRequestWithRewrite(toProxyRequest(req), res, `/api/station/${config.azuracast.stationId}/nowplaying/update`, publicUrl);
 });
 
-async function sendProxyRequestWithRewrite(req: Request, res: Response, path: string, publicUrl: string): Promise<void> {
+async function sendProxyRequestWithRewrite(request: ProxyRequest, res: Response, path: string, publicUrl: string): Promise<void> {
   try {
     const { status, data } = await fetchFromAzuraCast(
-      toProxyRequest(req),
+      request,
       path,
       (d) => rewriteInternalUrls(d, publicUrl)
     );

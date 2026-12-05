@@ -19,8 +19,8 @@ listener: no station credentials, no internal ids beyond what the client needs.
 | GET | `/search` | public | Library search for song requests |
 | GET | `/schedule` | public | Defaults `start`/`end` to the Bogotá dates for today and six days ahead (one week) |
 | GET | `/schedule/categories` | public | Cached category list |
-| GET | `/station/:stationId/art/:artId` | public | Tries three candidate art ids, `404` if none resolve |
-| POST | `/requests/:songId` | public | Proxies the request to AzuraCast |
+| GET | `/station/:stationId/art/:artId` | public | Reads approved image types from the configured station without the station API key. Returns `404` if no matching artwork exists. |
+| POST | `/requests/:songId` | public | Submits the song ID to the configured station's public request endpoint. AzuraCast applies the station's public request settings and rate limits. |
 | POST | `/station/nowplaying/update` | webhook secret | AzuraCast now-playing callback |
 
 ## `/api/bible`, `/api/prayer`, `/api/feedback`, `/api/devices`, `/api/notices`, `/api/health`
@@ -129,6 +129,12 @@ Login is rate limited to 30 attempts per 10 minutes per IP.
 | GET | `/admin-api/live/status` | JWT `streaming` | |
 | POST | `/admin-api/live/clear` | JWT `streaming` | Clears a stuck live state |
 
+## `/admin-api/station`
+
+The station proxy forwards the methods and paths used by the admin panel.
+The requested operation determines the permission, and the proxy rejects redirects.
+See the [station operation allowlist](../../backend/src/modules/azuracast/proxy.routes.ts).
+
 ## `/admin-api/djs`
 
 | Method | Path | Auth | Notes |
@@ -219,7 +225,8 @@ literal `episodes` segment would otherwise be captured as an id.
 | POST | `/admin-api/notices/preview` | JWT `notices` | |
 | POST/GET | `/admin-api/notices/images` | JWT `notices` | Upload, list |
 | DELETE | `/admin-api/notices/images/:id` | JWT `notices` | |
-| POST/GET | `/admin-api/notices/videos` | JWT `notices` | |
+| POST | `/admin-api/notices/videos` | JWT `notices` | Publishes a verified H.264 MP4. Returns `422` when conversion or verification fails. The server uses FFmpeg and FFprobe. |
+| GET | `/admin-api/notices/videos` | JWT `notices` | Lists reusable videos |
 | DELETE | `/admin-api/notices/videos/:id` | JWT `notices` | |
 | GET | `/admin-api/devices` | JWT `devices` | Paginated registry |
 | GET | `/admin-api/devices/zones` | JWT `devices` | |

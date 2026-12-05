@@ -3,6 +3,7 @@ import { config } from "../../config";
 import { logger } from "../../shared/logger/logger";
 import { getMyAssignments, findStreamer } from "../djs/dj.service";
 import type { AdminUserRecord } from "../auth/adminUsers.service";
+import { getCurrentAdminSessionUser, type AdminSessionIdentity } from "../auth/auth.middleware";
 import { effectivePermissions } from "../auth/permissions";
 
 export interface RelayStart {
@@ -18,16 +19,25 @@ export interface RelayStatus {
   bytesReceived: number;
 }
 
+export interface RelayConnection {
+  session: AdminSessionIdentity;
+  signal: AbortSignal;
+  onRevoked: () => void;
+}
+
 interface ActiveRelay {
   streamerUsername: string;
   adminUserId: string;
   adminEmail: string;
+  session: AdminSessionIdentity;
+  owner: RelayConnection | null;
   override: boolean;
   proc: ChildProcess;
   startedAt: Date;
   bytesReceived: number;
   lastChunkAt: number;
   slotTimer: NodeJS.Timeout;
+  sessionTimer: NodeJS.Timeout;
   stderrTail: string;
   detachedAt: number | null;
   graceTimer: NodeJS.Timeout | null;
@@ -97,6 +107,11 @@ function hasLiveAccess(user: AdminUserRecord): boolean {
   return perms.includes("live") || perms.includes("streaming");
 }
 
+export async function getRelaySessionUser(session: AdminSessionIdentity): Promise<AdminUserRecord | null> {
+  const user = await getCurrentAdminSessionUser(session);
+  return user && hasLiveAccess(user) ? user : null;
+}
+
 export function getRelayStatus(): RelayStatus {
   if (!active) {
     return { active: false, streamerUsername: null, adminEmail: null, startedAt: null, bytesReceived: 0 };
@@ -118,16 +133,25 @@ export function isRelayActive(): boolean {
  * Starts a live relay: browser audio -> ffmpeg -> Icecast as the DJ source.
  * Throws with a user-facing (Spanish) message when the start is denied.
  */
-export async function startRelay(user: AdminUserRecord, input: RelayStart): Promise<RelayStatus> {
-  if (!user.isActive) throw new Error("Cuenta desactivada");
-  if (!hasLiveAccess(user)) throw new Error("No tienes permiso para transmitir en vivo");
+export async function startRelay(connection: RelayConnection, input: RelayStart): Promise<RelayStatus> {
+  const user = await getRelaySessionUser(connection.session);
+  connection.signal.throwIfAborted();
+  if (!user) throw new Error("No tienes permiso para transmitir en vivo");
   if (active) {
     // Reconexión del mismo DJ dentro de la ventana de gracia: reatacha.
     if (
       active.adminUserId === user.id &&
+      active.session.tv === connection.session.tv &&
       active.streamerUsername.toLowerCase() === input.streamerUsername.trim().toLowerCase() &&
       active.detachedAt !== null
     ) {
+      if (active.override && !canOverride(user)) throw new Error("Solo un admin puede transmitir fuera de franja");
+      if (active.session.expiresAt !== undefined && Date.now() >= active.session.expiresAt) {
+        stopRelay("Sesión expirada");
+        throw new Error("La sesión de la transmisión expiró");
+      }
+      active.owner = connection;
+      active.session = connection.session;
       if (active.graceTimer) clearTimeout(active.graceTimer);
       active.graceTimer = null;
       active.detachedAt = null;
@@ -167,6 +191,13 @@ export async function startRelay(user: AdminUserRecord, input: RelayStart): Prom
   }
   if (!streamer.isActive) throw new Error("Ese DJ está desactivado en AzuraCast");
 
+  const currentUser = await getRelaySessionUser(connection.session);
+  connection.signal.throwIfAborted();
+  if (!currentUser || (override && !canOverride(currentUser))) {
+    throw new Error("No tienes permiso para transmitir en vivo");
+  }
+  if (active) throw new Error("Ya hay una transmisión activa");
+
   const target = resolveIcecastTarget();
   const sourceUrl = `icecast://${encodeURIComponent(streamer.username)}:${encodeURIComponent(
     streamer.password
@@ -188,11 +219,14 @@ export async function startRelay(user: AdminUserRecord, input: RelayStart): Prom
     sourceUrl,
   ];
   const proc = spawn(config.live.ffmpegPath, args, { stdio: ["pipe", "ignore", "pipe"] });
+  let checkingSession = false;
 
   const relay: ActiveRelay = {
     streamerUsername: streamer.username,
     adminUserId: user.id,
     adminEmail: user.email,
+    session: connection.session,
+    owner: connection,
     override,
     proc,
     startedAt: new Date(),
@@ -201,6 +235,11 @@ export async function startRelay(user: AdminUserRecord, input: RelayStart): Prom
     slotTimer: setInterval(() => {
       void enforceSlot(relay);
     }, 30_000),
+    sessionTimer: setInterval(() => {
+      if (checkingSession) return;
+      checkingSession = true;
+      void enforceSession(relay).finally(() => { checkingSession = false; });
+    }, 2500),
     stderrTail: "",
     detachedAt: null,
     graceTimer: null,
@@ -218,6 +257,8 @@ export async function startRelay(user: AdminUserRecord, input: RelayStart): Prom
     if (active === relay) {
       active = null;
       clearInterval(relay.slotTimer);
+      clearInterval(relay.sessionTimer);
+      if (relay.graceTimer) clearTimeout(relay.graceTimer);
     }
   });
   proc.on("error", (err) => {
@@ -225,6 +266,8 @@ export async function startRelay(user: AdminUserRecord, input: RelayStart): Prom
     if (active === relay) {
       active = null;
       clearInterval(relay.slotTimer);
+      clearInterval(relay.sessionTimer);
+      if (relay.graceTimer) clearTimeout(relay.graceTimer);
     }
   });
 
@@ -251,6 +294,7 @@ async function enforceSlot(relay: ActiveRelay): Promise<void> {
   if (relay.override || active !== relay) return;
   try {
     const mine = await getMyAssignments(relay.adminUserId);
+    if (active !== relay) return;
     const assignment = mine.rows.find(
       (r) => r.streamerUsername.toLowerCase() === relay.streamerUsername.toLowerCase()
     );
@@ -267,8 +311,32 @@ async function enforceSlot(relay: ActiveRelay): Promise<void> {
   }
 }
 
-export function pushAudio(chunk: Buffer): void {
-  if (!active) return;
+async function enforceSession(relay: ActiveRelay): Promise<void> {
+  const session = relay.session;
+  const user = await getRelaySessionUser(session);
+  if (active !== relay || relay.session !== session) return;
+  if (!user || (relay.override && !canOverride(user))) {
+    revokeRelay(relay);
+  }
+}
+
+function revokeRelay(relay: ActiveRelay): void {
+  relay.proc.stdin?.destroy();
+  stopRelay("Sesión de transmisión revocada o expirada");
+  try {
+    relay.proc.kill("SIGTERM");
+  } catch {
+    // The process may already have exited.
+  }
+  relay.owner?.onRevoked();
+}
+
+export function pushAudio(connection: RelayConnection, chunk: Buffer): void {
+  if (!active || active.owner !== connection || connection.signal.aborted) return;
+  if (connection.session.expiresAt !== undefined && Date.now() >= connection.session.expiresAt) {
+    revokeRelay(active);
+    return;
+  }
   if (!active.proc.stdin || active.proc.stdin.destroyed) return;
   active.bytesReceived += chunk.length;
   active.lastChunkAt = Date.now();
@@ -279,19 +347,28 @@ export function pushAudio(chunk: Buffer): void {
 }
 
 /** Marks the caller's relay as detached: ffmpeg keeps running for the grace window. */
-export function detachRelay(requesterId: string): void {
-  if (!active || active.adminUserId !== requesterId || active.detachedAt !== null) return;
-  active.detachedAt = Date.now();
+export function detachRelay(connection: RelayConnection): void {
+  const relay = active;
+  if (!relay || relay.owner !== connection) return;
+  relay.owner = null;
+  relay.detachedAt = Date.now();
   const graceMs = config.live.reconnectGraceSeconds * 1000;
-  active.graceTimer = setTimeout(() => {
-    if (active && active.detachedAt !== null) {
+  relay.graceTimer = setTimeout(() => {
+    if (active === relay && relay.detachedAt !== null) {
       logger.info("LiveRelay", "Ventana de reconexión agotada", {
-        streamer: active.streamerUsername,
+        streamer: relay.streamerUsername,
       });
       stopRelay("Desconexión prolongada");
     }
   }, graceMs);
-  if (active.graceTimer.unref) active.graceTimer.unref();
+  relay.graceTimer.unref();
+}
+
+export function stopRelayFromConnection(connection: RelayConnection): RelayStatus {
+  if (active && active.owner !== connection) {
+    throw new Error("Esa conexión no es propietaria de la transmisión");
+  }
+  return stopRelay("Detenida por el DJ");
 }
 
 /** Stops the active relay owned by this user (or any, for admins). */
@@ -303,6 +380,7 @@ export function stopRelay(reason = "Detenida", requesterId?: string): RelayStatu
   const relay = active;
   active = null;
   clearInterval(relay.slotTimer);
+  clearInterval(relay.sessionTimer);
   if (relay.graceTimer) clearTimeout(relay.graceTimer);
   try {
     relay.proc.stdin?.end();

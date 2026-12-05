@@ -194,24 +194,24 @@ export function createApp(): Express {
     })
   );
 
-  // Reusable notice videos - serve with immutable cache
   app.use(
-    "/media/notice-videos",
+    ["/media/notice-videos", "/api/media/notice-videos"],
+    (req, res, next) => {
+      // Older notices can still reference a source video in one of these formats.
+      if (!/^\/[A-Za-z0-9_-]+\.(mp4|webm|ogg|ogv|mov|avi|mkv|webp)$/i.test(req.path)) {
+        res.sendStatus(404);
+        return;
+      }
+      next();
+    },
     express.static(NOTICE_VIDEOS_DIR, {
       maxAge: "30d",
       immutable: true,
+      index: false,
+      redirect: false,
       setHeaders(res) {
         res.setHeader("Cache-Control", "public, max-age=2592000, immutable");
-      },
-    })
-  );
-  app.use(
-    "/api/media/notice-videos",
-    express.static(NOTICE_VIDEOS_DIR, {
-      maxAge: "30d",
-      immutable: true,
-      setHeaders(res) {
-        res.setHeader("Cache-Control", "public, max-age=2592000, immutable");
+        res.setHeader("X-Content-Type-Options", "nosniff");
       },
     })
   );
