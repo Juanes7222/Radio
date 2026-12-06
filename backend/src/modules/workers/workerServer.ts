@@ -14,7 +14,8 @@ import {
   getAllWorkers,
 } from "./workerPool";
 import { handleJobDone, handleJobError, handleJobStatus } from "./jobDispatcher";
-import { hasWorkerNodeCredential, WORKER_ACTIVE_STATUSES } from "./workerAuthorization";
+import { authenticateWorker, isWorkerCredentialCurrent, WORKER_ACTIVE_STATUSES } from "./workerAuthorization";
+import { confirmWorkerCredential } from "./workerCredentials.service";
 
 const PING_INTERVAL_MS = 30_000;
 
@@ -45,7 +46,7 @@ export function startWorkerServer(): WebSocketServer {
 
       if (message.type === "register") {
         const { workerId, secret, name, maxConcurrentJobs, version } = message;
-        if (authenticatedWorkerId || !hasWorkerNodeCredential(workerId, secret) || typeof secret !== "string" ||
+        if (authenticatedWorkerId ||
           typeof name !== "string" || !name.trim() || name.length > 128 ||
           typeof maxConcurrentJobs !== "number" || !Number.isInteger(maxConcurrentJobs) ||
           maxConcurrentJobs < 1 || maxConcurrentJobs > 32 ||
@@ -53,14 +54,21 @@ export function startWorkerServer(): WebSocketServer {
           socket.close(1008, "Invalid worker registration");
           return;
         }
+        const authorization = await authenticateWorker(workerId, secret);
+        if (!authorization) {
+          socket.close(1008, "Invalid worker credential");
+          return;
+        }
         authenticatedWorkerId = await handleRegister(socket, {
-          type: "register", workerId, secret, name, maxConcurrentJobs, version,
-        });
+          workerId: authorization.workerId, name, maxConcurrentJobs, version,
+        }, authorization.secretHash);
         return;
       }
 
       const workerId = authenticatedWorkerId;
-      if (!workerId || message.workerId !== workerId || getWorker(workerId)?.socket !== socket) {
+      const worker = workerId ? getWorker(workerId) : undefined;
+      if (!workerId || !worker || message.workerId !== workerId || worker.socket !== socket ||
+        !await isWorkerCredentialCurrent(workerId, worker.credentialHash) || getWorker(workerId) !== worker) {
         socket.close(1008, "Not authenticated");
         return;
       }
@@ -74,22 +82,23 @@ export function startWorkerServer(): WebSocketServer {
         socket.close(1008, "Invalid job identifier");
         return;
       }
+      const authorization = { workerId, secretHash: worker.credentialHash };
       switch (message.type) {
         case "job_ack":
-          await handleJobStatus(workerId, jobId, "ACKED");
+          await handleJobStatus(authorization, jobId, "ACKED");
           break;
         case "job_status":
-          if (typeof message.status === "string") await handleJobStatus(workerId, jobId, message.status);
+          if (typeof message.status === "string") await handleJobStatus(authorization, jobId, message.status);
           break;
         case "job_done":
           if (typeof message.duration !== "number" || !Number.isFinite(message.duration) || message.duration < 0) break;
-          if (await handleJobDone(workerId, jobId, message.duration, message.ignored === true)) {
+          if (await handleJobDone(authorization, jobId, message.duration, message.ignored === true) && getWorker(workerId) === worker) {
             markWorkerIdle(workerId, jobId);
           }
           break;
         case "job_error":
           if (typeof message.error !== "string" || typeof message.retryable !== "boolean") break;
-          if (await handleJobError(workerId, jobId, message.error.slice(0, 2000), message.retryable)) {
+          if (await handleJobError(authorization, jobId, message.error.slice(0, 2000), message.retryable) && getWorker(workerId) === worker) {
             markWorkerIdle(workerId, jobId);
           }
           break;
@@ -117,16 +126,13 @@ export function startWorkerServer(): WebSocketServer {
     });
   });
 
-  // Ping all workers every 30 seconds
   setInterval(() => {
     for (const worker of getAllWorkers()) {
-      if (worker.socket.readyState === WebSocket.OPEN) {
-        try {
-          worker.socket.send(JSON.stringify({ type: "ping" }));
-        } catch {
-          // ignore
-        }
-      }
+      void isWorkerCredentialCurrent(worker.workerId, worker.credentialHash).then((valid) => {
+        if (worker.socket.readyState !== WebSocket.OPEN) return;
+        if (valid) worker.socket.send(JSON.stringify({ type: "ping" }));
+        else worker.socket.close(1008, "Worker credential retired");
+      }).catch(() => worker.socket.close(1011, "Worker credential check failed"));
     }
   }, PING_INTERVAL_MS);
 
@@ -164,7 +170,8 @@ export function broadcastUpdateAvailable(payload: {
 
 async function handleRegister(
   socket: WebSocket,
-  message: RegisterMessage
+  message: Omit<RegisterMessage, "secret" | "type">,
+  credentialHash: string,
 ): Promise<string | null> {
   await prisma.workerNode.upsert({
     where: { workerId: message.workerId },
@@ -187,6 +194,11 @@ async function handleRegister(
     select: { id: true },
   });
   if (socket.readyState !== WebSocket.OPEN) return null;
+  await confirmWorkerCredential(message.workerId, credentialHash);
+  if (!await isWorkerCredentialCurrent(message.workerId, credentialHash) || socket.readyState !== WebSocket.OPEN) {
+    socket.close(1008, "Worker credential retired");
+    return null;
+  }
   const previous = getWorker(message.workerId);
   if (previous?.socket.readyState === WebSocket.OPEN) {
     socket.close(1008, "Worker already connected");
@@ -197,6 +209,7 @@ async function handleRegister(
     workerId: message.workerId,
     name: message.name,
     socket,
+    credentialHash,
     status: currentJobs.length > 0 ? "busy" : "idle",
     version: message.version,
     maxConcurrentJobs: message.maxConcurrentJobs,

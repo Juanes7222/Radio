@@ -21,6 +21,31 @@ model WorkerRelease {
   createdBy String?
 }
 
+model WorkerCredential {
+  workerId              String                  @id
+  secretHash            String?
+  previousHash          String?
+  previousExpiresAt     DateTime?
+  confirmedAt           DateTime?
+  revokedAt             DateTime?
+  imported              Boolean                 @default(false)
+  revision              Int                     @default(1)
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+  events                WorkerCredentialEvent[]
+}
+
+model WorkerCredentialEvent {
+  id        String           @id @default(cuid())
+  workerId  String
+  worker    WorkerCredential @relation(fields: [workerId], references: [workerId], onDelete: Restrict)
+  action    String
+  actor     String?
+  createdAt DateTime         @default(now())
+
+  @@index([createdAt])
+}
+
 model ProcessingJob {
   id          String      @id @default(uuid())
   videoId     String

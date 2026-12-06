@@ -8,7 +8,9 @@ import {
   markWorkerIdle,
 } from "./workerPool";
 import type { AssignJobMessage } from "./protocol.types";
-import { WORKER_ACTIVE_STATUSES, WORKER_PROCESSING_STATUSES } from "./workerAuthorization";
+import {
+  isWorkerCredentialCurrent, WORKER_ACTIVE_STATUSES, WORKER_PROCESSING_STATUSES, type WorkerAuthorization,
+} from "./workerAuthorization";
 
 const DEADLINE_MS = config.processing.jobDeadlineHours * 60 * 60 * 1000;
 const MAX_BACKOFF_MS = 60 * 60 * 1000; // 1 hour
@@ -66,6 +68,7 @@ export async function dispatchJobById(jobId: string): Promise<void> {
   let assigned = false;
   try {
     assigned = await prisma.$transaction(async (tx) => {
+      if (!await isWorkerCredentialCurrent(worker.workerId, worker.credentialHash, tx)) return false;
       const updated = await tx.processingJob.updateMany({
         where: { id: job.id, status: job.status, updatedAt: job.updatedAt },
         data: {
@@ -146,7 +149,7 @@ export async function dispatchPendingJobs(): Promise<void> {
 }
 
 async function updateOwnedJob(
-  workerId: string,
+  { workerId, secretHash }: WorkerAuthorization,
   jobId: string,
   previousStatuses: string[],
   jobData: Prisma.ProcessingJobUpdateManyMutationInput,
@@ -154,6 +157,7 @@ async function updateOwnedJob(
   finished = false
 ): Promise<boolean> {
   return prisma.$transaction(async (tx) => {
+    if (!await isWorkerCredentialCurrent(workerId, secretHash, tx)) return false;
     const result = await tx.processingJob.updateMany({
       where: { id: jobId, workerId, status: { in: previousStatuses } },
       data: jobData,
@@ -170,17 +174,17 @@ async function updateOwnedJob(
   });
 }
 
-export async function handleJobStatus(workerId: string, jobId: string, status: string): Promise<void> {
+export async function handleJobStatus(authorization: WorkerAuthorization, jobId: string, status: string): Promise<void> {
   const index = WORKER_PROCESSING_STATUSES.indexOf(status);
   if (index > 0) {
-    await updateOwnedJob(workerId, jobId, WORKER_PROCESSING_STATUSES.slice(0, index), { status }, { status });
+    await updateOwnedJob(authorization, jobId, WORKER_PROCESSING_STATUSES.slice(0, index), { status }, { status });
   }
 }
 
-export function handleJobDone(workerId: string, jobId: string, duration: number, ignored: boolean): Promise<boolean> {
+export function handleJobDone(authorization: WorkerAuthorization, jobId: string, duration: number, ignored: boolean): Promise<boolean> {
   const status = ignored ? "IGNORED" : "DONE";
   return updateOwnedJob(
-    workerId,
+    authorization,
     jobId,
     ignored ? WORKER_PROCESSING_STATUSES.slice(0, 3) : ["UPLOAD_PENDING"],
     { status, finishedAt: new Date(), nextRetryAt: null },
@@ -189,16 +193,16 @@ export function handleJobDone(workerId: string, jobId: string, duration: number,
   );
 }
 
-export async function handleJobError(workerId: string, jobId: string, error: string, retryable: boolean): Promise<boolean> {
+export async function handleJobError(authorization: WorkerAuthorization, jobId: string, error: string, retryable: boolean): Promise<boolean> {
   const job = await prisma.processingJob.findFirst({
-    where: { id: jobId, workerId, status: { in: WORKER_PROCESSING_STATUSES } },
+    where: { id: jobId, workerId: authorization.workerId, status: { in: WORKER_PROCESSING_STATUSES } },
   });
   if (!job) return false;
 
   const status = isPastDeadline(job) ? "ABANDONED" : retryable ? "RETRYING" : "ERROR";
   const nextRetryAt = status === "RETRYING" ? calculateNextRetry(job.attempts + 1) : null;
   return updateOwnedJob(
-    workerId,
+    authorization,
     jobId,
     WORKER_PROCESSING_STATUSES,
     { status, lastError: error, finishedAt: nextRetryAt ? null : new Date(), nextRetryAt },

@@ -12,7 +12,9 @@ import { config } from "../../config";
 import { requireAuth, requirePermission } from "../auth/auth.middleware";
 import { AppError } from "../../shared/errors/app-error";
 import { asyncHandler } from "../../shared/errors/async-handler";
-import { hasWorkerNodeCredential, WORKER_ACTIVE_STATUSES, WORKER_PROCESSING_STATUSES } from "./workerAuthorization";
+import {
+  authenticateWorker, isWorkerCredentialCurrent, WORKER_ACTIVE_STATUSES, WORKER_PROCESSING_STATUSES, type WorkerAuthorization,
+} from "./workerAuthorization";
 
 const router = Router();
 
@@ -23,8 +25,8 @@ const receiveWorkerFile = multer({
 }).single("file");
 
 const requireWorkerUploadAuth = asyncHandler(async (req, res, next) => {
-  const workerId = req.headers["x-worker-id"];
-  if (!hasWorkerNodeCredential(workerId, req.headers["x-worker-secret"])) {
+  const worker = await authenticateWorker(req.headers["x-worker-id"], req.headers["x-worker-secret"]);
+  if (!worker) {
     res.status(403).json({ error: "Invalid worker secret" });
     return;
   }
@@ -33,7 +35,7 @@ const requireWorkerUploadAuth = asyncHandler(async (req, res, next) => {
     throw new AppError(400, "jobId is required");
   }
   const job = await prisma.processingJob.findFirst({
-    where: { id: jobId, workerId },
+    where: { id: jobId, workerId: worker.workerId },
     select: { id: true, status: true },
   });
   if (!job) throw new AppError(404, "Job not found");
@@ -42,6 +44,7 @@ const requireWorkerUploadAuth = asyncHandler(async (req, res, next) => {
     return;
   }
   if (!WORKER_PROCESSING_STATUSES.includes(job.status)) throw new AppError(409, "Job is not active");
+  res.locals.workerCredential = worker;
   next();
 });
 
@@ -200,8 +203,9 @@ router.post(
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const jobId = req.get("x-job-id");
-      const workerId = req.get("x-worker-id");
-      if (!jobId || !workerId) throw new AppError(403, "Invalid worker assignment");
+      const worker = res.locals.workerCredential as WorkerAuthorization | undefined;
+      if (!jobId || !worker) throw new AppError(403, "Invalid worker assignment");
+      const { workerId, secretHash } = worker;
 
       const job = await prisma.processingJob.findFirst({ where: { id: jobId, workerId } });
       if (!job) throw new AppError(404, "Job not found");
@@ -215,6 +219,9 @@ router.post(
       const artist = typeof body.artist === "string" ? body.artist : "";
 
       const reserved = await prisma.$transaction(async (tx) => {
+        if (!await isWorkerCredentialCurrent(workerId, secretHash, tx)) {
+          throw new AppError(403, "Worker credential retired");
+        }
         const result = await tx.processingJob.updateMany({
           where: { id: jobId, workerId, status: { in: WORKER_PROCESSING_STATUSES } },
           data: { status: "UPLOAD_PENDING" },

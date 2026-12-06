@@ -71,6 +71,9 @@ import type {
   NotificationProgram,
   WorkerJob,
   WorkerNodeInfo,
+  WorkerCredentialsOverview,
+  WorkerCredentialInfo,
+  IssuedWorkerCredential,
   YouTubeChannelInfo,
   YouTubeChannelListResponse,
   YoutubeChannelCategory,
@@ -1151,6 +1154,33 @@ export function useAdminApi() {
     [request]
   );
 
+  const getWorkerCredentials = useCallback(
+    (signal?: AbortSignal) => request<WorkerCredentialsOverview>({ url: '/admin-api/workers/credentials', signal }),
+    [request]
+  );
+
+  const issueWorkerCredential = useCallback(
+    (workerId: string) => request<IssuedWorkerCredential>({
+      method: 'POST', url: '/admin-api/workers/credentials', data: { workerId },
+    }),
+    [request]
+  );
+
+  const rotateWorkerCredential = useCallback(
+    ({ workerId, revision }: WorkerCredentialInfo) => request<IssuedWorkerCredential>({
+      method: 'POST', url: `/admin-api/workers/credentials/${encodeURIComponent(workerId)}/rotate`, data: { revision },
+    }),
+    [request]
+  );
+
+  const removeWorkerCredentialAccess = useCallback(
+    ({ workerId, revision }: WorkerCredentialInfo, action: 'revoke' | 'retire-previous') =>
+      request<WorkerCredentialInfo>({
+        method: 'POST', url: `/admin-api/workers/credentials/${encodeURIComponent(workerId)}/${action}`, data: { revision },
+      }),
+    [request]
+  );
+
   // ── Canales de YouTube ────────────────────────────────────────────────────────
   const getYoutubeChannels = useCallback(
     async () => (await request<YouTubeChannelListResponse>({ url: '/admin-api/youtube/channels' })).channels,
@@ -1570,6 +1600,10 @@ export function useAdminApi() {
     deleteNoticeVideo,
     getWorkers,
     getWorkerJobs,
+    getWorkerCredentials,
+    issueWorkerCredential,
+    rotateWorkerCredential,
+    removeWorkerCredentialAccess,
     getYoutubeChannels,
     addYoutubeChannel,
     removeYoutubeChannel,

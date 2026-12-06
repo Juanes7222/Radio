@@ -5,6 +5,7 @@ export interface WorkerEntry {
   workerId: string;
   name: string;
   socket: WebSocket;
+  credentialHash: string;
   status: "idle" | "busy" | "dead";
   version?: string;
   maxConcurrentJobs: number;

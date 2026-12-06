@@ -17,6 +17,9 @@ const fixtures = vi.hoisted(() => ({
   updateDevice: vi.fn(),
   findDevice: vi.fn(),
   sendRecovery: vi.fn(),
+  findWorkerCredential: vi.fn(),
+  listWorkerCredentials: vi.fn(),
+  listWorkerCredentialEvents: vi.fn(),
   findJob: vi.fn(),
   updateJob: vi.fn(),
   updateVideo: vi.fn(),
@@ -27,7 +30,7 @@ const fixtures = vi.hoisted(() => ({
 vi.mock("../../src/config", () => ({
   config: {
     jwt: { secret: fixtures.jwtSecret },
-    worker: { authSecret: fixtures.workerSecret, nodeSecrets: new Map([["worker-1", fixtures.nodeSecret]]) },
+    worker: { authSecret: fixtures.workerSecret },
     processing: { jobDeadlineHours: 1 },
   },
 }));
@@ -35,6 +38,8 @@ vi.mock("../../src/infrastructure/database/prisma", () => ({
   prisma: {
     prayerRequest: { findFirst: fixtures.findPrayer, update: fixtures.updatePrayer },
     processingJob: { findFirst: fixtures.findJob },
+    workerCredential: { findUnique: fixtures.findWorkerCredential, findMany: fixtures.listWorkerCredentials },
+    workerCredentialEvent: { findMany: fixtures.listWorkerCredentialEvents },
     device: { upsert: fixtures.upsertDevice, update: fixtures.updateDevice, findUnique: fixtures.findDevice },
     $transaction: fixtures.transaction,
   },
@@ -72,6 +77,8 @@ import workerRouter from "../../src/modules/workers/workerAdmin.routes";
 import youtubeRouter from "../../src/modules/youtube/youtube.routes";
 import { issueInstallation } from "../../src/modules/devices/installationAuth";
 import { handleJobDone, handleJobStatus } from "../../src/modules/workers/jobDispatcher";
+import { hashWorkerSecret } from "../../src/modules/workers/workerAuthorization";
+import { workerCredentialsRouter } from "../../src/modules/workers/workerCredentials.routes";
 import { errorHandler } from "../../src/shared/errors/error-handler";
 
 const operator = { id: "operator-1", role: "USER", permissions: ["prayer"], isActive: true, tokenVersion: 2 };
@@ -91,6 +98,7 @@ beforeAll(async () => {
   app.use("/logs", logsRouter);
   app.use("/devices", devicesRouter);
   app.use("/workers", workerRouter);
+  app.use("/worker-credentials", workerCredentialsRouter);
   app.use("/youtube", youtubeRouter);
   app.use(errorHandler);
   await new Promise<void>((resolve) => {
@@ -103,9 +111,13 @@ beforeEach(() => {
   vi.resetAllMocks();
   fixtures.getAdminUserById.mockResolvedValue(operator);
   fixtures.findPrayer.mockResolvedValue({ id: "prayer-1" });
+  fixtures.findWorkerCredential.mockResolvedValue({
+    secretHash: hashWorkerSecret(fixtures.nodeSecret), previousHash: null, previousExpiresAt: null, revokedAt: null,
+  });
   fixtures.transaction.mockImplementation((run) => run({
     processingJob: { updateMany: fixtures.updateJob },
     youTubeVideo: { updateMany: fixtures.updateVideo },
+    workerCredential: { findUnique: fixtures.findWorkerCredential },
   }));
 });
 
@@ -311,10 +323,38 @@ describe("worker upload intake", () => {
   });
 });
 
+describe("worker credential management", () => {
+  it("requires superadmin access even for an authenticated operator", async () => {
+    const response = await fetch(`${baseUrl}/worker-credentials`, { headers: adminHeaders() });
+    expect(response.status).toBe(403);
+  });
+
+  it("returns uncached credential metadata without exposing the hash", async () => {
+    fixtures.getAdminUserById.mockResolvedValue({ ...operator, role: "SUPERADMIN" });
+    const updatedAt = new Date();
+    fixtures.listWorkerCredentials.mockResolvedValue([{
+      workerId: "worker-1", revision: 2, secretHash: hashWorkerSecret(fixtures.nodeSecret),
+      confirmedAt: updatedAt, revokedAt: null, previousHash: null, previousExpiresAt: null, updatedAt,
+    }]);
+    fixtures.listWorkerCredentialEvents.mockResolvedValue([]);
+
+    const response = await fetch(`${baseUrl}/worker-credentials`, { headers: adminHeaders() });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({
+      credentials: [{ workerId: "worker-1", revision: 2, state: "active", previousExpiresAt: null, updatedAt: updatedAt.toISOString() }],
+      events: [],
+    });
+  });
+});
+
 describe("worker progress transitions", () => {
+  const authorization = { workerId: "worker-1", secretHash: hashWorkerSecret(fixtures.nodeSecret) };
+
   it("changes progress only for the assigned worker and from an earlier stage", async () => {
     fixtures.updateJob.mockResolvedValue({ count: 0 });
-    await handleJobStatus("worker-1", "job-1", "DOWNLOADING");
+    await handleJobStatus(authorization, "job-1", "DOWNLOADING");
     expect(fixtures.updateJob).toHaveBeenCalledWith({
       where: { id: "job-1", workerId: "worker-1", status: { in: ["ASSIGNED", "ACKED", "CHECKING_METADATA"] } },
       data: { status: "DOWNLOADING" },
@@ -324,11 +364,19 @@ describe("worker progress transitions", () => {
 
   it("requires a reserved upload before accepting a completion", async () => {
     fixtures.updateJob.mockResolvedValue({ count: 0 });
-    expect(await handleJobDone("worker-1", "job-1", 60, false)).toBe(false);
+    expect(await handleJobDone(authorization, "job-1", 60, false)).toBe(false);
     expect(fixtures.updateJob).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: "job-1", workerId: "worker-1", status: { in: ["UPLOAD_PENDING"] } },
     }));
     expect(fixtures.updateVideo).not.toHaveBeenCalled();
+  });
+
+  it("checks that the credential is still valid inside the job update", async () => {
+    fixtures.findWorkerCredential.mockResolvedValue({ revokedAt: new Date() });
+
+    await handleJobStatus(authorization, "job-1", "DOWNLOADING");
+
+    expect(fixtures.updateJob).not.toHaveBeenCalled();
   });
 });
 

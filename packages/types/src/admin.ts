@@ -1081,6 +1081,32 @@ export interface NoticeVideoList {
 }
 
 /** Connected worker node reported by the worker pool */
+export interface WorkerCredentialInfo {
+  workerId: string;
+  revision: number;
+  state: 'waiting' | 'active' | 'rotating' | 'revoked';
+  previousExpiresAt: string | null;
+  updatedAt: string;
+}
+
+export interface WorkerCredentialAuditEvent {
+  id: string;
+  workerId: string;
+  action: 'imported' | 'issued' | 'rotated' | 'confirmed' | 'retired' | 'revoked';
+  actor: string | null;
+  createdAt: string;
+}
+
+export interface WorkerCredentialsOverview {
+  credentials: WorkerCredentialInfo[];
+  events: WorkerCredentialAuditEvent[];
+}
+
+export interface IssuedWorkerCredential {
+  credential: WorkerCredentialInfo;
+  secret: string;
+}
+
 export interface WorkerNodeInfo {
   workerId: string;
   name: string;

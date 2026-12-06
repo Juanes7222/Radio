@@ -33,6 +33,7 @@ import { formatDateTime, formatDateTimeFull, timeAgoShort } from '@/lib/format';
 import type { WorkerJob, WorkerNodeInfo } from '@radio/types';
 import ChannelList from './youtube/ChannelList';
 import WorkerDeployCard from './youtube/WorkerDeployCard';
+import WorkerCredentialsPanel from './youtube/WorkerCredentialsPanel';
 
 const JOB_STATUS_COLORS: Record<string, string> = {
   PENDING: 'bg-warning/10 text-warning border-warning/20',
@@ -131,7 +132,7 @@ function JobDetailDialog({
 
 export default function AdminYouTube() {
   const { getWorkers, getWorkerJobs } = useAdminApi();
-  const { token } = useAdminAuth();
+  const { token, isSuperAdmin } = useAdminAuth();
 
   const [workers, setWorkers] = useState<WorkerNodeInfo[]>([]);
   const [jobs, setJobs] = useState<WorkerJob[]>([]);
@@ -370,6 +371,7 @@ export default function AdminYouTube() {
         </CardContent>
       </Card>
 
+      {isSuperAdmin && <WorkerCredentialsPanel />}
       <WorkerDeployCard />
 
       <JobDetailDialog

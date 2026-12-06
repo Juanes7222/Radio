@@ -84,9 +84,7 @@ export function mergeWithLocalEnv(
       overridden++;
     } else {
       skipped++;
-      console.log(
-        `[Infisical] Skipping ${key}: already defined locally (${localValue})`
-      );
+      console.log(`[Infisical] Skipping ${key}: already defined locally`);
     }
   }
 

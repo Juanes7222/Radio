@@ -253,6 +253,11 @@ literal `episodes` segment would otherwise be captured as an id.
 | GET | `/admin-api/workers/workers` | JWT `youtube` | Connected workers |
 | GET | `/admin-api/workers/jobs` | JWT `youtube` | Processing jobs |
 | POST | `/admin-api/workers/jobs/:id/retry` | JWT `youtube` | |
+| GET | `/admin-api/workers/credentials` | JWT `SUPERADMIN` | Credential status and recent activity |
+| POST | `/admin-api/workers/credentials` | JWT `SUPERADMIN` | Generate a key for `workerId` and return it once |
+| POST | `/admin-api/workers/credentials/:workerId/rotate` | JWT `SUPERADMIN` | Generate a replacement key and return it once |
+| POST | `/admin-api/workers/credentials/:workerId/retire-previous` | JWT `SUPERADMIN` | Close the transition early |
+| POST | `/admin-api/workers/credentials/:workerId/revoke` | JWT `SUPERADMIN` | Disconnect and revoke access |
 | POST | `/admin-api/workers/upload` | per-worker secret | Requires `X-Worker-Id`, `X-Worker-Secret`, and `X-Job-Id`. Validates assignment before multipart storage. Accepts one audio file up to 100 MiB |
 | POST/GET | `/admin/worker-releases` | JWT `jobs` | Upload and list release ZIPs |
 | GET | `/workers/updates/latest` | worker secret | Version manifest |
@@ -263,7 +268,13 @@ literal `episodes` segment would otherwise be captured as an id.
 
 The mobile app stores the server-issued installation credential in its app storage. An existing installation keeps its identifier and history when it can receive the silent recovery proof at its registered push destination. If the installation has no working push destination, the app can enroll again for new requests. Existing petitions stay linked to their original installation and remain available to authorized station staff. A legacy build cannot use the authenticated listener endpoints after the backend upgrade.
 
-Set `WORKER_NODE_SECRETS` in the backend to a comma-separated map of worker IDs and distinct secrets with at least 32 characters each. Replace `WORKER_SECRET` with the matching node secret in each worker's existing configuration. Deploy the worker package that sends `X-Worker-Id`. Install or stage it before the cutover, then update the backend and switch the credentials together while the queue is drained. The shared `WORKER_AUTH_SECRET` still permits release discovery and download for older updaters. The backend no longer accepts it for processing or upload. To roll back together, restore the prior backend and worker configuration. Do not re-enable the shared secret for processing in the new backend.
+For the initial rollout, apply the worker credential migration and start the backend with the existing `WORKER_NODE_SECRETS` value. Startup imports missing IDs and stores the hashes. Existing worker configurations keep working. After verifying the imported IDs and connections in **YouTube y workers**, remove the legacy map from Infisical or the server environment at the next configuration update. Repeated imports preserve existing rows, including revocations.
+
+After rollout, a superadmin manages credentials from **YouTube y workers → Credenciales de workers**. Use the worker's configured ID and copy the generated key into its local `WORKER_SECRET`. Restart the worker if its process already runs. The key is revealed in the issuing response with `Cache-Control: no-store`. Lists and activity contain credential metadata.
+
+During rotation, the previous working key stays valid for up to 24 hours. A successful registration with the new key retires the previous key and closes any connection still using it. A superadmin can retire it early or revoke both keys immediately. Workers authenticate with their ID and key for registration and upload. Older updaters can still discover and download releases using `WORKER_AUTH_SECRET`. The worker release should support `X-Worker-Id` for uploads.
+
+If a rollback requires the older backend, configure its legacy map with only the worker IDs and keys currently authorized. The older build reads that map independently of the database.
 
 The device IP migration clears only the historical IP and timestamp. Existing zones, subscriptions and petitions are preserved. GeoIP now uses local databases. IP values in snapshots created before this migration continue to follow the existing backup retention policy.
 

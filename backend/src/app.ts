@@ -20,6 +20,7 @@ import announcementRouter from "./modules/locutor/announcement.routes";
 import youtubeRouter from "./modules/youtube/youtube.routes";
 import youtubeAdminRouter from "./modules/youtube/youtube.admin.routes";
 import workerAdminRouter from "./modules/workers/workerAdmin.routes";
+import { workerCredentialsRouter } from "./modules/workers/workerCredentials.routes";
 import releasesRouter from "./modules/workers/releases.routes";
 import prayerRouter from "./modules/prayer/prayer.routes";
 import feedbackRouter from "./modules/feedback/feedback.routes";
@@ -143,6 +144,7 @@ export function createApp(): Express {
   app.use("/admin-api/youtube", youtubeRouter);
   app.use("/admin-api/youtube", youtubeAdminRouter);
   app.use("/api/bible", bibleRouter);
+  app.use("/admin-api/workers/credentials", workerCredentialsRouter);
   app.use("/admin-api/workers", workerAdminRouter);
   app.use(releasesRouter);
   app.use("/internal", internalTestRouter);

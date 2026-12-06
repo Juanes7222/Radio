@@ -4,7 +4,8 @@ import os from "os";
 import fs from "fs";
 import { config } from "../../config";
 import { requireAuth, requirePermission } from "../auth/auth.middleware";
-import { hasWorkerNodeCredential } from "./workerAuthorization";
+import { authenticateWorker } from "./workerAuthorization";
+import { asyncHandler } from "../../shared/errors/async-handler";
 import * as releasesService from "./releases.service";
 import { broadcastUpdateAvailable } from "./workerServer";
 
@@ -56,7 +57,7 @@ router.get(["/admin/worker-releases", "/admin-api/worker-releases"], requireAuth
 // Worker: latest
 async function handleLatest(req: Request, res: Response): Promise<void> {
   const secret = req.headers["x-worker-secret"] as string | undefined;
-  if (secret !== config.worker.authSecret && !hasWorkerNodeCredential(req.headers["x-worker-id"], secret)) {
+  if (secret !== config.worker.authSecret && !await authenticateWorker(req.headers["x-worker-id"], secret)) {
     res.status(403).json({ error: "Invalid secret" });
     return;
   }
@@ -78,7 +79,7 @@ async function handleLatest(req: Request, res: Response): Promise<void> {
 
 async function handleDownload(req: Request, res: Response): Promise<void> {
   const secret = req.headers["x-worker-secret"] as string | undefined;
-  if (secret !== config.worker.authSecret && !hasWorkerNodeCredential(req.headers["x-worker-id"], secret)) {
+  if (secret !== config.worker.authSecret && !await authenticateWorker(req.headers["x-worker-id"], secret)) {
     res.status(403).json({ error: "Invalid secret" });
     return;
   }
@@ -97,10 +98,10 @@ async function handleDownload(req: Request, res: Response): Promise<void> {
   fs.createReadStream(rel.filePath).pipe(res);
 }
 
-router.get("/workers/updates/latest", handleLatest);
-router.get("/workers/updates/:version/download", handleDownload);
+router.get("/workers/updates/latest", asyncHandler(handleLatest));
+router.get("/workers/updates/:version/download", asyncHandler(handleDownload));
 // Compat: workers antiguos con bug baseHttpUrl duplicaban /admin-api/workers prefix
-router.get("/admin-api/workers/workers/updates/latest", handleLatest);
-router.get("/admin-api/workers/workers/updates/:version/download", handleDownload);
+router.get("/admin-api/workers/workers/updates/latest", asyncHandler(handleLatest));
+router.get("/admin-api/workers/workers/updates/:version/download", asyncHandler(handleDownload));
 
 export default router;

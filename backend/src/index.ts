@@ -12,6 +12,7 @@ async function bootstrap(): Promise<void> {
   const { startScheduler } = await import("./jobs/scheduler");
   const { startServer } = await import("./server");
   const { startWorkerServer } = await import("./modules/workers/workerServer");
+  const { importLegacyWorkerCredentials } = await import("./modules/workers/workerCredentials.service");
   const { dispatchPendingJobs } = await import("./modules/workers/jobDispatcher");
   const { refreshChannelSubscriptions } = await import(
     "./modules/youtube/subscription.service"
@@ -41,6 +42,7 @@ async function bootstrap(): Promise<void> {
   // Fails soft: an empty table leaves the environment keys in the pool, which is
   // the state a deployment is in before the backfill runs.
   await initVoiceKeyPool();
+  await importLegacyWorkerCredentials();
 
   startScheduler();
 
