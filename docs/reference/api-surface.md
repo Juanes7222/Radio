@@ -94,8 +94,8 @@ Login is rate limited to 30 attempts per 10 minutes per IP.
 | GET | `/admin-api/playback/log` | JWT `dashboard` | Chronological playback log |
 | GET | `/admin-api/playback/audios` | JWT `dashboard` | Grouped per audio, `order=plays\|recent\|first` |
 | GET | `/admin-api/playback/filters` | JWT `dashboard` | Playlist names in the window |
-| GET | `/admin-api/jobs` | JWT `jobs` | Catalog of runnable system jobs |
-| POST | `/admin-api/jobs/:key/run` | JWT `jobs` | Run one now; some require confirm |
+| GET | `/admin-api/jobs` | JWT `jobs` | Catalog of runnable system jobs. Only `SUPERADMIN` sees `backup`. |
+| POST | `/admin-api/jobs/:key/run` | JWT `jobs` | Run one now. Running `backup` requires `SUPERADMIN`. |
 | GET | `/admin-api/logs/sources` | JWT `logs` | Available log files |
 | GET | `/admin-api/logs` | JWT `logs` | Paginated log read |
 | GET | `/admin-api/logs/tail` | JWT `logs` | Tail |
@@ -133,6 +133,8 @@ Login is rate limited to 30 attempts per 10 minutes per IP.
 
 The station proxy forwards the methods and paths used by the admin panel.
 The requested operation determines the permission, and the proxy rejects redirects.
+The `upload` permission also allows reading the playlist list for the upload form.
+Playlist management requires `playlists`.
 See the [station operation allowlist](../../backend/src/modules/azuracast/proxy.routes.ts).
 
 ## `/admin-api/djs`

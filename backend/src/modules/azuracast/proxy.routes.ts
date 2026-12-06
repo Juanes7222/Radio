@@ -117,10 +117,11 @@ router.all("/station/*", requireAuth, (req, res) => {
   const operation = /[^A-Za-z0-9_/-]/.test(path)
     ? undefined
     : stationOperations.find((entry) => entry.path.test(path) && entry.methods.includes(method));
+  const isPlaylistListRead = path === "playlists" && method === "GET";
   const session = req.session;
   const allowed = session && operation && (
     hasPermission(session.role, session.permissions, operation.permission) ||
-    (operation.permission === "playlists" && hasPermission(session.role, session.permissions, "upload"))
+    (isPlaylistListRead && hasPermission(session.role, session.permissions, "upload"))
   );
   if (!allowed) {
     res.status(403).json({ error: "No tienes permiso para esta operación" });

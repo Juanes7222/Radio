@@ -481,7 +481,7 @@ node dist/index.js   # then curl http://localhost:18888/health
   de horario de tarde, es decir, manuales. Para que las dos rutas no se pisen,
   `runScheduledBackup()` omite la pasada si el bundle más nuevo tiene menos de
   12 horas, así que el que llegue segundo no gasta disco ni cuota de R2. El
-  mismo job aparece en Jobs de procesamiento como `backup`.
+  mismo job aparece en Jobs de procesamiento como `backup` solo para `SUPERADMIN`.
 - `scripts/radio-backup.sh` — daily automatic backup via systemd timer
   (`scripts/radio-backup.timer`, 05:00 server time). Uses the SQLite backup
   API (safe in WAL mode while the backend runs), bundles `prisma/dev.db`

@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { requireAuth, requirePermission } from "../auth/auth.middleware";
+import { requireAuth, requirePermission, requireSuperAdmin } from "../auth/auth.middleware";
 import { asyncHandler } from "../../shared/errors/async-handler";
 import { AppError } from "../../shared/errors/app-error";
 import { isSystemJobKey } from "./systemJobs.registry";
@@ -11,13 +11,21 @@ router.use(requireAuth, requirePermission("jobs"));
 
 router.get(
   "/",
-  asyncHandler(async (_req, res) => {
-    res.json({ jobs: listSystemJobs() });
+  asyncHandler(async (req, res) => {
+    const jobs = listSystemJobs().filter(({ key }) => key !== "backup" || req.session?.role === "SUPERADMIN");
+    res.json({ jobs });
   })
 );
 
 router.post(
   "/:key/run",
+  (req, res, next) => {
+    if (req.params.key === "backup") {
+      requireSuperAdmin(req, res, next);
+      return;
+    }
+    next();
+  },
   asyncHandler(async (req, res) => {
     const key = String(req.params.key);
     if (!isSystemJobKey(key)) {

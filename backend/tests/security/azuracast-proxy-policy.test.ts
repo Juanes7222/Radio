@@ -1,9 +1,14 @@
 import { createServer, type Server } from "node:http";
 import { Readable } from "node:stream";
+import type { AdminPermission } from "@radio/types";
 import express, { type RequestHandler } from "express";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const fixtures = vi.hoisted(() => ({ request: vi.fn() }));
+const fixtures = vi.hoisted(() => ({
+  request: vi.fn(),
+  upload: vi.fn(),
+  permissions: [] as AdminPermission[],
+}));
 
 vi.mock("axios", () => ({ default: Object.assign(fixtures.request, { isAxiosError: () => false }) }));
 vi.mock("../../src/config", () => ({
@@ -12,7 +17,7 @@ vi.mock("../../src/config", () => ({
 vi.mock("../../src/modules/auth/auth.middleware", () => ({
   requireAuth: ((req, _res, next) => {
     req.session = {
-      sub: "operator", email: "", name: "", picture: "", stationName: "", tv: 1, role: "USER", permissions: ["playlists"],
+      sub: "operator", email: "", name: "", picture: "", stationName: "", tv: 1, role: "USER", permissions: fixtures.permissions,
     };
     next();
   }) satisfies RequestHandler,
@@ -21,10 +26,17 @@ vi.mock("../../src/modules/auth/auth.middleware", () => ({
 vi.mock("../../src/modules/schedule/categorizer.service", () => ({
   categorizeSchedule: vi.fn(), categoryToSummary: vi.fn(), filterVisibleSchedule: vi.fn(), getVisibleCategories: vi.fn(),
 }));
+vi.mock("../../src/modules/azuracast/upload.service", () => ({
+  uploadFileToStation: fixtures.upload,
+  getRecentFiles: vi.fn(),
+  triggerMediaRescan: vi.fn(),
+  deleteStationFile: vi.fn(),
+}));
 vi.mock("../../src/shared/logger/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
 import proxyRouter from "../../src/modules/azuracast/proxy.routes";
 import publicRouter from "../../src/modules/azuracast/public.routes";
+import uploadRouter from "../../src/modules/azuracast/upload.routes";
 
 let server: Server;
 let baseUrl: string;
@@ -33,6 +45,7 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   app.use("/admin", proxyRouter);
+  app.use("/admin/upload", uploadRouter);
   app.use("/public", publicRouter);
   server = createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -42,7 +55,9 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  fixtures.permissions = ["playlists"];
   fixtures.request.mockReset().mockResolvedValue({ status: 200, data: { ok: true } });
+  fixtures.upload.mockReset();
 });
 
 afterAll(async () => {
@@ -58,6 +73,48 @@ describe("AzuraCast proxy policy", () => {
       url: "https://station.example.invalid/api/station/radio/playlist/12/order",
       maxRedirects: 0,
     }));
+  });
+
+  it.each(["GET", "HEAD"])("permits %s of the playlist list for uploads", async (method) => {
+    fixtures.permissions = ["upload"];
+    const response = await fetch(baseUrl + "/admin/station/playlists", { method });
+    expect(response.status).toBe(200);
+    expect(fixtures.request).toHaveBeenCalledWith(expect.objectContaining({
+      method,
+      url: "https://station.example.invalid/api/station/radio/playlists",
+    }));
+  });
+
+  it.each([
+    ["POST", "playlists"],
+    ["PUT", "playlist/12"],
+    ["DELETE", "playlist/12"],
+    ["PUT", "playlist/12/order"],
+    ["PUT", "playlist/12/toggle"],
+    ["POST", "playlist/12/clone"],
+    ["GET", "files"],
+    ["PUT", "file/track-id"],
+  ])("denies %s %s to upload-only operators", async (method, operation) => {
+    fixtures.permissions = ["upload"];
+    const response = await fetch(baseUrl + "/admin/station/" + operation, { method });
+    expect(response.status).toBe(403);
+    expect(fixtures.request).not.toHaveBeenCalled();
+  });
+
+  it("passes a valid multipart audio upload and its fields to the station service", async () => {
+    fixtures.permissions = ["upload"];
+    const file = { id: 12, unique_id: "track-12", path: "shows/clip.mp3" };
+    fixtures.upload.mockResolvedValue(file);
+    const form = new FormData();
+    const bytes = "fixture audio";
+    form.set("file", new Blob([bytes], { type: "audio/mpeg" }), "clip.mp3");
+    form.set("path", file.path);
+    form.set("playlist", "7");
+
+    const response = await fetch(baseUrl + "/admin/upload", { method: "POST", body: form });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, file });
+    expect(fixtures.upload).toHaveBeenCalledWith(file.path, Buffer.from(bytes).toString("base64"), "7");
   });
 
   it.each([
