@@ -1,16 +1,15 @@
 import type { ReactNode } from 'react';
-import { TouchableOpacity } from 'react-native';
+import { Pressable } from 'react-native';
 import type { AccessibilityState, StyleProp, ViewStyle } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSpring,
-  withTiming,
 } from 'react-native-reanimated';
-import { Durations, Spring } from '@/constants/motion';
+import { Spring } from '@/constants/motion';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 
-const AnimatedPressable = Animated.createAnimatedComponent(TouchableOpacity);
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export interface PressScaleProps {
   children: ReactNode;
@@ -68,7 +67,7 @@ export function PressScale({
       accessibilityHint={accessibilityHint}
       accessibilityState={accessibilityState}
       onPressIn={() => {
-        pressed.value = withTiming(1, { duration: Durations.instant });
+        pressed.value = 1;
       }}
       onPressOut={() => {
         pressed.value = withSpring(0, Spring.snappy);

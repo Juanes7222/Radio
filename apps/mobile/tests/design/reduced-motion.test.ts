@@ -29,8 +29,17 @@ describe('reduced motion', () => {
 
   it('stops the vinyl and broadcast waves when paused, off screen or using reduced motion', () => {
     const dial = read('components/player/DialVivo.tsx');
-    expect(dial).toMatch(/useFocusEffect\(useCallback\(\(\) => \{\s*if \(!isSignalActive \|\| reduceMotion\) return/);
+    expect(dial).toMatch(/useFocusEffect\(useCallback\(\(\) => \{\s*if \(!isSignalActive \|\| reduceMotion \|\| isCovered\) return/);
     expect(dial).toMatch(/return \(\) => \{\s*cancelAnimation\(cycle\)/);
+  });
+
+  it('suspends the dial underneath a player sheet', () => {
+    const live = read('app/(tabs)/index.tsx');
+    const dial = read('components/player/DialVivo.tsx');
+
+    expect(live).toMatch(/isDialCovered = showBible \|\| showAlarmMenu \|\| showOptions \|\| showSleepMenu/);
+    expect(live).toMatch(/<DialVivo[^>]*isCovered=\{isDialCovered\}/);
+    expect(dial).toMatch(/if \(isCovered \|\| !playedAt/);
   });
 
   it('pauses the tuning sweep when the app is backgrounded or the dial unmounts', () => {

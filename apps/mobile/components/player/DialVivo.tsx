@@ -24,12 +24,14 @@ interface DialVivoProps {
   artworkUri?: string | null;
   presenterArtworkUri?: string | null;
   isLive?: boolean;
+  isCovered: boolean;
   visualizerState: AudioVisualizerState;
   track?: Pick<NowPlaying, 'played_at' | 'duration'>;
 }
 
 interface VinylProgressProps {
   size: number;
+  isCovered: boolean;
   playedAt?: number;
   duration?: number;
 }
@@ -68,11 +70,11 @@ function DialLighting({ width, height, isSignalActive }: {
   );
 }
 
-function VinylProgress({ size, playedAt, duration }: VinylProgressProps) {
+function VinylProgress({ size, isCovered, playedAt, duration }: VinylProgressProps) {
   const [progress, setProgress] = useState<number | null>(null);
 
   useFocusEffect(useCallback(() => {
-    if (!playedAt || !duration || getTrackProgress(playedAt, duration, playedAt) === null) return;
+    if (isCovered || !playedAt || !duration || getTrackProgress(playedAt, duration, playedAt) === null) return;
 
     let interval: ReturnType<typeof setInterval> | undefined;
     const stopClock = () => {
@@ -99,7 +101,7 @@ function VinylProgress({ size, playedAt, duration }: VinylProgressProps) {
       stopClock();
       subscription.remove();
     };
-  }, [playedAt, duration]));
+  }, [isCovered, playedAt, duration]));
 
   const center = size / 2;
   const radius = center - RING_STROKE / 2;
@@ -135,9 +137,10 @@ function VinylProgress({ size, playedAt, duration }: VinylProgressProps) {
 }
 
 export function DialVivo({
-  size, artworkUri, presenterArtworkUri, isLive = false, visualizerState, track,
+  size, artworkUri, presenterArtworkUri, isLive = false, isCovered, visualizerState, track,
 }: DialVivoProps) {
   const isFocused = useIsFocused();
+  const isVisible = isFocused && !isCovered;
   const isSignalActive = visualizerState === 'playing';
   const isTuning = visualizerState === 'connecting';
   const reduceMotion = useReducedMotion();
@@ -150,7 +153,7 @@ export function DialVivo({
   }));
 
   useFocusEffect(useCallback(() => {
-    if (!isSignalActive || reduceMotion) return;
+    if (!isSignalActive || reduceMotion || isCovered) return;
 
     const updateCycle = (state: AppStateStatus) => {
       if (state === 'active') {
@@ -171,7 +174,7 @@ export function DialVivo({
       cancelAnimation(cycle);
       subscription.remove();
     };
-  }, [cycle, isLive, isSignalActive, reduceMotion]));
+  }, [cycle, isCovered, isLive, isSignalActive, reduceMotion]));
 
   const rimGap = Math.max(5, size * 0.045);
   const discSize = size - rimGap * 2;
@@ -211,11 +214,12 @@ export function DialVivo({
         <VinylProgress
           key={`${track?.played_at}-${track?.duration}`}
           size={size}
+          isCovered={isCovered}
           playedAt={track?.played_at}
           duration={track?.duration}
         />
       )}
-      {isTuning && <TuningSweep size={size} animate={isFocused && !reduceMotion} />}
+      {isTuning && <TuningSweep size={size} animate={isVisible && !reduceMotion} />}
       <Animated.View
         pointerEvents="none"
         accessibilityElementsHidden
@@ -251,7 +255,7 @@ export function DialVivo({
           artworkUri={artworkUri}
           presenterArtworkUri={presenterArtworkUri}
           size={discSize * 0.69}
-          visualizerState={isFocused ? visualizerState : 'inactive'}
+          visualizerState={isVisible ? visualizerState : 'inactive'}
         />
       </View>
     </View>

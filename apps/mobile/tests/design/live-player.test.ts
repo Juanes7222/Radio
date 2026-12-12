@@ -36,7 +36,8 @@ describe('live player layout', () => {
     expect(read('components/PlayerControls.tsx')).toMatch(/isBuffering && showBufferingArc && <BufferingArc/);
     const dial = read('components/player/DialVivo.tsx');
     expect(dial).toMatch(/isTuning = visualizerState === 'connecting'/);
-    expect(dial).toMatch(/isTuning && <TuningSweep size=\{size\} animate=\{isFocused && !reduceMotion\}/);
+    expect(dial).toMatch(/const isVisible = isFocused && !isCovered/);
+    expect(dial).toMatch(/isTuning && <TuningSweep size=\{size\} animate=\{isVisible && !reduceMotion\}/);
   });
 
   it('lets the track details and playback controls scroll together', () => {

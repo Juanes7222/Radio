@@ -7,6 +7,14 @@ const appRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (file: string) => readFileSync(join(appRoot, file), 'utf8');
 
 describe('bible reading settings', () => {
+  it('virtualizes chapter verses inside the sheet and resets scroll when the chapter changes', () => {
+    const panel = read('components/bible/BiblePanel.tsx');
+
+    expect(panel).toMatch(/<BottomSheetFlatList\s+key=\{chapterKey\}\s+data=\{chapterData\.verses\}\s+renderItem=\{renderVerse\}/);
+    expect(panel).toMatch(/const VerseRow = memo\(/);
+    expect(panel).not.toMatch(/chapterData\.verses\.map\(/);
+  });
+
   it('reemplaza A-/A+ por el botón Aa', () => {
     const src = read('components/bible/BiblePanel.tsx');
     expect(src).toMatch(/<Text style={styles\.fontSizeBtnText}>Aa<\/Text>/);

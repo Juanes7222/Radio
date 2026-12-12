@@ -6,9 +6,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, Radii } from '@/constants/theme';
 import { Durations, Easings } from '@/constants/motion';
 
-/** Lets the sheet start rising before its contents resolve. */
-const CONTENT_FADE_DELAY_MS = 60;
-
 interface AppBottomSheetProps {
   visible: boolean;
   onClose: () => void;
@@ -126,12 +123,10 @@ const presentedRef = useRef(false);
        *
        * Animated.View is still an in-flow View carrying `flex: 1`, so none of
        * the above applies. The library already animates the sheet rising, so the
-       * content only fades: a second displacement on top of the sheet's own
-       * movement reads as busy rather than layered. The short delay lets the
-       * sheet start moving before its contents resolve.
+       * content fades as the sheet rises.
        */}
       <Animated.View
-        entering={FadeIn.delay(CONTENT_FADE_DELAY_MS).duration(Durations.normal).easing(Easing.bezier(...Easings.enter))}
+        entering={FadeIn.duration(Durations.fast).easing(Easing.bezier(...Easings.enter))}
         style={[styles.content, { paddingBottom: insets.bottom + 16 }]}
       >
         {children}

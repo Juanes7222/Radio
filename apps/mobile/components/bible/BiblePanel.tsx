@@ -1,12 +1,9 @@
-import { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Pressable } from 'react-native';
+import { memo, useCallback, useMemo, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Pressable, type ListRenderItem } from 'react-native';
 import { ReadingSettingsPanel } from './ReadingSettingsPanel';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, {
-  Easing,
-  FadeIn,
-  FadeInDown,
-} from 'react-native-reanimated';
+import Animated, { Easing, FadeIn } from 'react-native-reanimated';
+import type { BibleQueryResponse, BibleVerse } from '@radio/types';
 import { useBible } from '@/hooks/useBible';
 import {
   bibleHighlightKey, bibleVerseKey, setBibleVerseSaved, toggleBibleHighlight, type SavedBibleVerse,
@@ -16,17 +13,83 @@ import { BibleSearch } from './BibleSearch';
 import { BibleVerseSheet, type BibleVerseSheetView } from './BibleVerseSheet';
 import { Colors, Typography, Radii, Spacing } from '@/constants/theme';
 import { tick } from '@/lib/haptics';
-import { Durations, Easings, Motion } from '@/constants/motion';
+import { Durations, Easings } from '@/constants/motion';
 import { PressScale } from '@/components/ui/PressScale';
 import { AppBottomSheet } from '@/components/ui/AppBottomSheet';
-import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
+import { BottomSheetFlatList } from '@gorhom/bottom-sheet';
+
+const chapterEntrance = FadeIn.duration(Durations.fast).easing(Easing.bezier(...Easings.enter));
+
+function verseKey(verse: BibleVerse) {
+  return verse.id;
+}
+
+function VerseSeparator() {
+  return <View style={styles.verseSeparator} />;
+}
+
+function toSavedVerse(chapter: BibleQueryResponse, verse: BibleVerse): SavedBibleVerse {
+  return {
+    translation: chapter.translation.abbreviation,
+    book: chapter.book.name,
+    chapter: chapter.chapter,
+    verse: verse.number,
+    text: verse.text,
+  };
+}
+
+interface VerseRowProps {
+  verse: BibleVerse;
+  fontSize: number;
+  textColor: string;
+  isSaved: boolean;
+  isHighlighted: boolean;
+  onSelect: (verse: BibleVerse) => void;
+  onToggleHighlight: (verseNumber: number) => void;
+}
+
+const VerseRow = memo(function VerseRow({
+  verse, fontSize, textColor, isSaved, isHighlighted, onSelect, onToggleHighlight,
+}: VerseRowProps) {
+  return (
+    <Pressable
+      style={({ pressed }) => [
+        styles.verseRow,
+        isHighlighted && styles.verseRowHighlighted,
+        pressed && styles.pressed,
+      ]}
+      onPress={() => onSelect(verse)}
+      onLongPress={() => onToggleHighlight(verse.number)}
+      accessibilityRole="button"
+      accessibilityLabel={`Versículo ${verse.number}${isSaved ? ', guardado' : ''}. ${verse.text}`}
+      accessibilityHint="Abre las opciones del versículo"
+      accessibilityState={{ selected: isHighlighted }}
+    >
+      <View style={styles.verseNumberColumn}>
+        <Text style={styles.verseNumber}>{verse.number}</Text>
+        {isSaved && (
+          <Ionicons name="bookmark" size={14} color={Colors.signalLight} accessible={false} />
+        )}
+      </View>
+      <Text
+        style={[
+          styles.verseText,
+          { fontSize, color: textColor },
+          isHighlighted && styles.verseTextHighlighted,
+        ]}
+      >
+        {verse.text}
+      </Text>
+    </Pressable>
+  );
+});
 
 interface BiblePanelProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
+export const BiblePanel = memo(function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
   const {
     chapterData, isLoading, error, currentBook, currentChapter, currentTranslation,
     actions, books, preferences, updateReadingPreferences,
@@ -52,21 +115,21 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
     actions.nextChapter();
   };
 
-  const toggleHighlight = (verseNumber: number) => {
+  const toggleHighlight = useCallback((verseNumber: number) => {
     if (!chapterKey) return;
     tick();
     updateReadingPreferences((saved) => toggleBibleHighlight(saved, chapterKey, verseNumber));
-  };
+  }, [chapterKey, updateReadingPreferences]);
 
   const handlePrevChapter = () => {
     tick();
     actions.prevChapter();
   };
 
-  const closeReader = () => {
+  const closeReader = useCallback(() => {
     setVerseView(null);
     onClose();
-  };
+  }, [onClose]);
 
   const toggleSavedVerse = () => {
     if (!selectedVerse) return;
@@ -88,6 +151,27 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
       : readingTheme === 'high-contrast'
         ? Colors.textBright
         : 'rgba(255, 255, 255, 0.92)';
+
+  const selectVerse = useCallback((verse: BibleVerse) => {
+    if (!chapterData) return;
+    setVerseView({ kind: 'verse', verse: toSavedVerse(chapterData, verse), fromSaved: false });
+  }, [chapterData]);
+
+  const renderVerse = useCallback<ListRenderItem<BibleVerse>>(({ item: verse }) => {
+    if (!chapterData) return null;
+
+    return (
+      <VerseRow
+        verse={verse}
+        fontSize={fontSize}
+        textColor={themeText}
+        isSaved={savedVerseKeys.has(bibleVerseKey(toSavedVerse(chapterData, verse)))}
+        isHighlighted={highlightedVerses?.includes(verse.number) ?? false}
+        onSelect={selectVerse}
+        onToggleHighlight={toggleHighlight}
+      />
+    );
+  }, [chapterData, fontSize, highlightedVerses, savedVerseKeys, selectVerse, themeText, toggleHighlight]);
 
   return (
     <>
@@ -124,15 +208,10 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
           <Animated.View
             key={`chapter-${currentBook}-${currentChapter}`}
             style={styles.chapterHeading}
-            entering={FadeInDown.duration(Durations.slow).easing(Easing.bezier(...Easings.enter))}
+            entering={chapterEntrance}
           >
             <Text style={styles.chapterTitle} accessibilityRole="header">{currentBook}</Text>
-            <Animated.Text
-              entering={FadeIn.delay(Motion.entryStaggerMs * 2).duration(Durations.slow).easing(Easing.bezier(...Easings.enter))}
-              style={styles.chapterSubtitle}
-            >
-              Capítulo {currentChapter}
-            </Animated.Text>
+            <Text style={styles.chapterSubtitle}>Capítulo {currentChapter}</Text>
           </Animated.View>
           <Pressable
             accessibilityRole="button"
@@ -153,58 +232,17 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
               <Text style={styles.centerText}>Cargando capítulo...</Text>
             </View>
           ) : chapterData?.verses ? (
-            <BottomSheetScrollView
-              style={{ flex: 1 }}
+            <BottomSheetFlatList
+              key={chapterKey}
+              data={chapterData.verses}
+              renderItem={renderVerse}
+              keyExtractor={verseKey}
+              ItemSeparatorComponent={VerseSeparator}
+              style={styles.content}
               contentContainerStyle={styles.versesContainer}
+              windowSize={7}
               showsVerticalScrollIndicator={false}
-              scrollEnabled={true}
-            >
-              <View style={styles.readingArea}>
-                {chapterData.verses.map((verse) => {
-                  const passage: SavedBibleVerse = {
-                    translation: chapterData.translation.abbreviation,
-                    book: chapterData.book.name,
-                    chapter: chapterData.chapter,
-                    verse: verse.number,
-                    text: verse.text,
-                  };
-                  const isSaved = savedVerseKeys.has(bibleVerseKey(passage));
-                  const isHighlighted = highlightedVerses?.includes(verse.number) ?? false;
-                  return (
-                    <Pressable
-                      key={verse.id}
-                      style={({ pressed }) => [
-                        styles.verseRow,
-                        isHighlighted && styles.verseRowHighlighted,
-                        pressed && styles.pressed,
-                      ]}
-                      onPress={() => setVerseView({ kind: 'verse', verse: passage, fromSaved: false })}
-                      onLongPress={() => toggleHighlight(verse.number)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Versículo ${verse.number}${isSaved ? ', guardado' : ''}. ${verse.text}`}
-                      accessibilityHint="Abre las opciones del versículo"
-                      accessibilityState={{ selected: isHighlighted }}
-                    >
-                      <View style={styles.verseNumberColumn}>
-                        <Text style={styles.verseNumber}>{verse.number}</Text>
-                        {isSaved && (
-                          <Ionicons name="bookmark" size={14} color={Colors.signalLight} accessible={false} />
-                        )}
-                      </View>
-                      <Text
-                        style={[
-                          styles.verseText,
-                          { fontSize, color: themeText },
-                          isHighlighted && styles.verseTextHighlighted,
-                        ]}
-                      >
-                        {verse.text}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </BottomSheetScrollView>
+            />
           ) : (
             <View style={styles.centerBox}>
               <Text style={styles.centerText}>{error ?? 'No se encontró el capítulo.'}</Text>
@@ -269,7 +307,7 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
     />
     </>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {
@@ -381,8 +419,8 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     fontWeight: '700' as const,
   },
-  readingArea: {
-    gap: Spacing.md,
+  verseSeparator: {
+    height: Spacing.md,
   },
   verseRow: {
     flexDirection: 'row',

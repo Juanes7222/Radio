@@ -47,7 +47,10 @@ describe('station cover', () => {
     expect(read('components/player/DialVivo.tsx')).toMatch(/<\/Animated.View>\s*<View[^>]*>\s*<StationCover/);
   });
 
-  it('parks the waveform when the player screen loses focus', () => {
-    expect(read('components/player/DialVivo.tsx')).toMatch(/<StationCover[\s\S]*?visualizerState=\{isFocused \? visualizerState : 'inactive'\}/);
+  it('parks the waveform when the player screen loses focus or is covered', () => {
+    const dial = read('components/player/DialVivo.tsx');
+
+    expect(dial).toMatch(/const isVisible = isFocused && !isCovered/);
+    expect(dial).toMatch(/<StationCover[\s\S]*?visualizerState=\{isVisible \? visualizerState : 'inactive'\}/);
   });
 });

@@ -18,8 +18,6 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
-  withSequence,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { useEffect, useState } from 'react';
@@ -28,20 +26,10 @@ import { usePrayerAnswers } from '@/hooks/usePrayerAnswers';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { Colors, Fonts, Radii, Typography } from '@/constants/theme';
 import { tick } from '@/lib/haptics';
-import { Durations, Easings, Spring } from '@/constants/motion';
+import { Durations, Easings } from '@/constants/motion';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-/**
- * The vendored tab bar does not pass a `focused` flag to `tabBarButton`; it
- * passes the ARIA attribute, which React Native lowers to
- * `accessibilityState.selected` natively. `props['aria-selected']` is the only
- * reliable "this tab just became active" signal available here.
- *
- * `tabBarIcon` cannot be used for this: the library renders it twice, once with
- * `focused: true` and once with `focused: false`, and cross-fades the two with
- * opacity. It carries no information about which tab is active.
- */
 type TabBarButtonProps = Omit<React.ComponentProps<typeof Pressable>, 'style'> & {
   style?: StyleProp<ViewStyle>;
   'aria-selected'?: boolean;
@@ -50,17 +38,12 @@ type TabBarButtonProps = Omit<React.ComponentProps<typeof Pressable>, 'style'> &
 
 function TabBarButton(props: TabBarButtonProps) {
   const { style, onPress, onPressIn, onPressOut } = props;
-  const selected = props['aria-selected'];
-  const pop = useSharedValue(1);
+  const reduceMotion = useReducedMotion();
   const pressed = useSharedValue(0);
 
-  useEffect(() => {
-    if (!selected) return;
-    pop.value = withSequence(withSpring(1.1, Spring.bouncy), withSpring(1, Spring.gentle));
-  }, [pop, selected]);
-
   const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: pop.value * (1 - pressed.value * 0.04) }],
+    transform: reduceMotion ? [] : [{ scale: 1 - pressed.value * 0.04 }],
+    opacity: 1 - pressed.value * 0.06,
   }));
 
   return (
@@ -71,7 +54,7 @@ function TabBarButton(props: TabBarButtonProps) {
         onPress?.(e);
       }}
       onPressIn={(e) => {
-        pressed.value = withTiming(1, { duration: Durations.instant, easing: Easing.out(Easing.ease) });
+        pressed.value = 1;
         onPressIn?.(e);
       }}
       onPressOut={(e) => {
@@ -229,6 +212,7 @@ export default function TabLayout() {
       tabBar={(props) => <RadioTabBar {...props} />}
       screenOptions={{
         headerShown: false,
+        freezeOnBlur: true,
         sceneStyle: { backgroundColor: Colors.background },
         tabBarActiveTintColor: Colors.signal,
         tabBarInactiveTintColor: Colors.textMuted,

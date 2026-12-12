@@ -26,6 +26,15 @@ describe('motion vocabulary', () => {
     }
   });
 
+  it('applies press feedback on touch down and freezes inactive tabs', () => {
+    const pressable = read('components/ui/PressScale.tsx');
+    const tabs = read('app/(tabs)/_layout.tsx');
+
+    expect(pressable).toMatch(/onPressIn=\{\(\) => \{\s*pressed\.value = 1/);
+    expect(tabs).toMatch(/onPressIn=\{\(e\) => \{\s*pressed\.value = 1/);
+    expect(tabs).toMatch(/freezeOnBlur: true/);
+  });
+
   it('has three named entrances instead of a copied literal', () => {
     const motion = read('constants/motion.ts');
 

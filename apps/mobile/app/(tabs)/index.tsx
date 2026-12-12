@@ -90,17 +90,15 @@ export default function PlayerScreen() {
     incrementPlayerRenders();
   });
 
-  const [showBible, setShowBible] = useState(false);
-  const [hasOpenedBible, setHasOpenedBible] = useState(false);
+  const [biblePanel, setBiblePanel] = useState<'unopened' | 'open' | 'closed'>('unopened');
   const [showAlarmMenu, setShowAlarmMenu] = useState(false);
   const [showOptions, setShowOptions] = useState(false);
   const [showSleepMenu, setShowSleepMenu] = useState(false);
 
-  useEffect(() => {
-    if (showBible) {
-      setHasOpenedBible(true);
-    }
-  }, [showBible]);
+  const showBible = biblePanel === 'open';
+  const isDialCovered = showBible || showAlarmMenu || showOptions || showSleepMenu;
+  const openBible = useCallback(() => setBiblePanel('open'), []);
+  const closeBible = useCallback(() => setBiblePanel('closed'), []);
 
   const { alarms, saveAlarm, updateAlarm, removeAlarm, toggleAlarm } = useAlarmClock();
 
@@ -109,9 +107,9 @@ export default function PlayerScreen() {
 
   useEffect(() => {
     if (bible !== '1') return;
-    setShowBible(true);
+    openBible();
     router.setParams({ bible: undefined });
-  }, [bible, router]);
+  }, [bible, openBible, router]);
 
   // Alarm notification tapped while app was closed: start the stream.
   useEffect(() => {
@@ -217,7 +215,7 @@ export default function PlayerScreen() {
       >
         <View style={styles.header}>
           <PlayerTopBar
-            onOpenBible={() => setShowBible(true)}
+            onOpenBible={openBible}
             onOpenOptions={() => setShowOptions(true)}
           />
         </View>
@@ -242,6 +240,7 @@ export default function PlayerScreen() {
                 presenterArtworkUri={presenterArtworkUri}
                 size={vinylSize}
                 isLive={isLiveBroadcast}
+                isCovered={isDialCovered}
                 visualizerState={isLoadingEmission ? 'connecting' : visualizerState}
                 track={!error ? data?.now_playing : undefined}
               />
@@ -344,8 +343,8 @@ export default function PlayerScreen() {
         onToggle={toggleAlarm}
       />
 
-      {hasOpenedBible && (
-        <BiblePanel isOpen={showBible} onClose={() => setShowBible(false)} />
+      {biblePanel !== 'unopened' && (
+        <BiblePanel isOpen={showBible} onClose={closeBible} />
       )}
     </View>
   );
