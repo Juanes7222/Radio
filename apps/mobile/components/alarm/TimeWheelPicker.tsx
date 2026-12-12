@@ -8,8 +8,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Colors } from '@/constants/theme';
+import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 
 const ITEM_HEIGHT = 48;
 const VISIBLE_ITEMS = 3;
@@ -17,10 +16,10 @@ const COLUMN_HEIGHT = ITEM_HEIGHT * VISIBLE_ITEMS;
 const CENTER_PADDING = ITEM_HEIGHT;
 // Fallback so the value also settles on platforms where drag/momentum end events never fire
 const SETTLE_DELAY_MS = 120;
-
-function range(start: number, end: number): number[] {
-  return Array.from({ length: end - start + 1 }, (_, i) => start + i);
-}
+const HOURS = Array.from({ length: 12 }, (_, index) => String(index + 1));
+const MINUTES = Array.from({ length: 60 }, (_, index) => String(index).padStart(2, '0'));
+const PERIODS = ['AM', 'PM'];
+const WHEEL_ACTIONS = [{ name: 'increment' }, { name: 'decrement' }];
 
 function indexFromOffset(offsetY: number, length: number): number {
   return Math.min(Math.max(Math.round(offsetY / ITEM_HEIGHT), 0), length - 1);
@@ -30,23 +29,15 @@ interface WheelColumnProps {
   items: string[];
   selected: number;
   onChange: (index: number) => void;
-  width?: number;
-  /** Prefix for screen readers, since the item alone is ambiguous (hours vs minutes). */
-  label?: string;
+  label: string;
+  period?: boolean;
 }
 
-function WheelColumn({ items, selected, onChange, width = 104, label }: WheelColumnProps) {
+function WheelColumn({ items, selected, onChange, label, period }: WheelColumnProps) {
   const scrollRef = useRef<ScrollView>(null);
   const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Index the wheel is currently showing. A `selected` that disagrees with it
-  // did not come from this wheel, so the wheel has to follow the form.
   const shownRef = useRef<number | null>(null);
-  const isFirstRunRef = useRef(true);
-
-  const moveTo = useCallback((index: number, animated = false) => {
-    shownRef.current = index;
-    scrollRef.current?.scrollTo({ y: index * ITEM_HEIGHT, animated });
-  }, []);
+  const isDragging = useRef(false);
 
   const clearSettleTimer = useCallback(() => {
     if (settleTimerRef.current === null) return;
@@ -54,9 +45,17 @@ function WheelColumn({ items, selected, onChange, width = 104, label }: WheelCol
     settleTimerRef.current = null;
   }, []);
 
+  const moveTo = useCallback((index: number) => {
+    clearSettleTimer();
+    isDragging.current = false;
+    shownRef.current = index;
+    scrollRef.current?.scrollTo({ y: index * ITEM_HEIGHT, animated: false });
+  }, [clearSettleTimer]);
+
   const settle = useCallback(
     (offsetY: number) => {
       const index = indexFromOffset(offsetY, items.length);
+      if (shownRef.current === index) return;
       shownRef.current = index;
       onChange(index);
     },
@@ -65,6 +64,7 @@ function WheelColumn({ items, selected, onChange, width = 104, label }: WheelCol
 
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (!isDragging.current) return;
       const { y } = event.nativeEvent.contentOffset;
       clearSettleTimer();
       settleTimerRef.current = setTimeout(() => settle(y), SETTLE_DELAY_MS);
@@ -76,65 +76,74 @@ function WheelColumn({ items, selected, onChange, width = 104, label }: WheelCol
   // overwrite the index the user just parked on.
   const handleScrollEnd = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (!isDragging.current) return;
       clearSettleTimer();
       settle(event.nativeEvent.contentOffset.y);
+      isDragging.current = false;
     },
     [clearSettleTimer, settle]
   );
 
   useEffect(() => {
-    if (isFirstRunRef.current) {
-      // The opening position is set from onLayout: scrolling a ScrollView
-      // before its content is measured has no effect.
-      isFirstRunRef.current = false;
-      return;
-    }
-    if (shownRef.current === selected) return;
+    // The first move waits until the native scroll content is measured.
+    if (shownRef.current === null || shownRef.current === selected) return;
     moveTo(selected);
   }, [moveTo, selected]);
 
   useEffect(() => clearSettleTimer, [clearSettleTimer]);
 
-  const handleLayout = useCallback(() => {
-    if (shownRef.current === selected) return;
-    moveTo(selected);
+  const handleContentSize = useCallback(() => {
+    if (shownRef.current === null) moveTo(selected);
   }, [moveTo, selected]);
 
   const handlePress = useCallback(
     (index: number) => {
-      clearSettleTimer();
-      moveTo(index, true);
+      moveTo(index);
       onChange(index);
     },
-    [clearSettleTimer, moveTo, onChange]
+    [moveTo, onChange]
   );
 
   return (
-    <View style={[styles.column, { width }]}>
+    <View
+      style={[styles.column, period && styles.periodColumn]}
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel={label}
+      accessibilityValue={{ text: items[selected] }}
+      accessibilityActions={WHEEL_ACTIONS}
+      onAccessibilityAction={({ nativeEvent }) => {
+        const step = nativeEvent.actionName === 'increment' ? 1 : -1;
+        const index = (selected + step + items.length) % items.length;
+        handlePress(index);
+      }}
+    >
       <ScrollView
         ref={scrollRef}
         style={styles.columnScroll}
         contentContainerStyle={styles.columnContent}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        nestedScrollEnabled
         showsVerticalScrollIndicator={false}
         snapToInterval={ITEM_HEIGHT}
         decelerationRate="fast"
         overScrollMode="never"
+        onScrollBeginDrag={() => { isDragging.current = true; }}
         onScroll={handleScroll}
         onMomentumScrollEnd={handleScrollEnd}
-        onScrollEndDrag={handleScrollEnd}
+        onScrollEndDrag={handleScroll}
         scrollEventThrottle={16}
-        onLayout={handleLayout}
+        onContentSizeChange={handleContentSize}
       >
         {items.map((item, index) => (
           <Pressable
             key={item}
             style={styles.item}
-            accessibilityRole="button"
-            accessibilityLabel={label ? `${item} ${label}` : item}
             onPress={() => handlePress(index)}
           >
             <Text
-              style={[styles.itemText, index === selected && styles.itemTextActive]}
+              style={[styles.itemText, period && styles.periodText, index === selected && styles.itemTextActive]}
               maxFontSizeMultiplier={1.3}
             >
               {item}
@@ -142,17 +151,6 @@ function WheelColumn({ items, selected, onChange, width = 104, label }: WheelCol
           </Pressable>
         ))}
       </ScrollView>
-      <View style={styles.highlightBar} pointerEvents="none" />
-      <LinearGradient
-        pointerEvents="none"
-        colors={[Colors.inkElevated, Colors.inkElevatedFade]}
-        style={styles.topFade}
-      />
-      <LinearGradient
-        pointerEvents="none"
-        colors={[Colors.inkElevatedFade, Colors.inkElevated]}
-        style={styles.bottomFade}
-      />
     </View>
   );
 }
@@ -166,10 +164,8 @@ interface TimeWheelPickerProps {
 
 export function TimeWheelPicker({ hour, minute, onHourChange, onMinuteChange }: TimeWheelPickerProps) {
   const isPM = hour >= 12;
-  // Map a 24h hour to its 12h wheel index (0..11 => 12,1,2,...,11)
+  // Map the 24-hour value to the index of the displayed hours (1 through 12).
   const hourIndex = (hour + 11) % 12;
-  const hourItems = range(1, 12).map((value) => String(value));
-  const minuteItems = range(0, 59).map((value) => String(value).padStart(2, '0'));
 
   const handleHourChange = (index: number) => {
     const hour12 = index + 1;
@@ -182,27 +178,26 @@ export function TimeWheelPicker({ hour, minute, onHourChange, onMinuteChange }: 
 
   return (
     <View style={styles.container}>
+      <View style={styles.highlightBar} pointerEvents="none" />
       <WheelColumn
-        items={hourItems}
+        items={HOURS}
         selected={hourIndex}
         onChange={handleHourChange}
-        width={88}
-        label="horas"
+        label="Hora"
       />
-      <Text style={styles.separator}>:</Text>
+      <Text style={styles.separator} accessible={false} importantForAccessibility="no">:</Text>
       <WheelColumn
-        items={minuteItems}
+        items={MINUTES}
         selected={minute}
         onChange={onMinuteChange}
-        width={88}
-        label="minutos"
+        label="Minutos"
       />
       <WheelColumn
-        items={['AM', 'PM']}
+        items={PERIODS}
         selected={isPM ? 1 : 0}
         onChange={handlePeriodChange}
-        width={72}
-        label="periodo"
+        label="Periodo del día"
+        period
       />
     </View>
   );
@@ -212,13 +207,18 @@ const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    marginVertical: 8,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    borderColor: Colors.borderGlass,
+    backgroundColor: Colors.surfaceDim,
   },
   column: {
     height: COLUMN_HEIGHT,
+    flex: 1,
+    minWidth: 48,
   },
+  periodColumn: { flex: 0.85 },
   columnScroll: {
     flex: 1,
   },
@@ -231,44 +231,29 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   itemText: {
-    color: Colors.textAlt,
-    fontSize: 19,
-    fontWeight: '400',
+    ...Typography.monoLarge,
+    color: Colors.textMuted,
+    fontSize: 29,
+    lineHeight: 36,
+    includeFontPadding: false,
   },
+  periodText: { ...Typography.bodyStrong, textAlign: 'center' },
   itemTextActive: {
-    color: Colors.textBright,
-    fontSize: 27,
-    fontWeight: '700',
+    color: Colors.signalLight,
   },
   separator: {
-    color: Colors.textBright,
-    fontSize: 27,
-    fontWeight: '700',
-    marginHorizontal: 8,
+    ...Typography.monoLarge,
+    color: Colors.signalLight,
+    fontSize: 24,
+    lineHeight: 31,
   },
   highlightBar: {
     position: 'absolute',
     top: ITEM_HEIGHT,
-    left: 0,
-    right: 0,
+    left: Spacing.sm,
+    right: Spacing.sm,
     height: ITEM_HEIGHT,
-    backgroundColor: Colors.accentMuted,
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: Colors.border,
-  },
-  topFade: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: ITEM_HEIGHT,
-  },
-  bottomFade: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: ITEM_HEIGHT,
+    backgroundColor: Colors.signalMuted,
+    borderRadius: Radii.md,
   },
 });

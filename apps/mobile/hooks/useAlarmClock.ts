@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
+import { nextReminderDate } from '@/lib/reminderSchedule';
 
 export interface RadioAlarm {
   id: string;
@@ -22,6 +23,8 @@ export interface AlarmInput {
   minute: number;
   days: number[];
   label?: string;
+  /** Preferred occurrence for a one-time reminder, in epoch milliseconds. */
+  date?: number;
 }
 
 const ALARMS_KEY = 'radio-alarms';
@@ -40,14 +43,9 @@ function getAlarmIdentifiers(alarm: RadioAlarm): string[] {
   return alarm.days.map((day) => `radio-alarm-${alarm.id}-w${toExpoWeekday(day)}`);
 }
 
-function nextOneTimeDate(hour: number, minute: number): Date {
-  const now = new Date();
-  const date = new Date();
-  date.setHours(hour, minute, 0, 0);
-  if (date.getTime() <= now.getTime()) {
-    date.setDate(date.getDate() + 1);
-  }
-  return date;
+function resolveOneTimeDate(input: AlarmInput): number | undefined {
+  if (input.days.length !== 0) return undefined;
+  return nextReminderDate(input, input.days, new Date(), input.date).getTime();
 }
 
 async function ensureAlarmChannel() {
@@ -85,12 +83,14 @@ async function scheduleAlarm(alarm: RadioAlarm) {
   const content = buildContent(alarm);
 
   if (alarm.days.length === 0) {
+    const date = alarm.date ?? resolveOneTimeDate(alarm);
+    if (date === undefined || date <= Date.now()) return;
     await Notifications.scheduleNotificationAsync({
       identifier: getAlarmIdentifiers(alarm)[0],
       content,
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
-        date: nextOneTimeDate(alarm.hour, alarm.minute),
+        date: new Date(date),
         channelId: ALARM_CHANNEL_ID,
       },
     });
@@ -146,7 +146,12 @@ function parseAlarms(raw: string | null): RadioAlarm[] {
           typeof (alarm as RadioAlarm).minute === 'number' &&
           Array.isArray((alarm as RadioAlarm).days),
       )
-      .map((alarm) => ({ ...alarm, enabled: alarm.enabled !== false }));
+      .map((alarm) => ({
+        ...alarm,
+        enabled: alarm.enabled !== false,
+        date: typeof alarm.date === 'number' && Number.isFinite(new Date(alarm.date).getTime())
+          ? alarm.date : undefined,
+      }));
   } catch {
     return [];
   }
@@ -154,10 +159,10 @@ function parseAlarms(raw: string | null): RadioAlarm[] {
 
 interface UseAlarmClockReturn {
   alarms: RadioAlarm[];
-  saveAlarm: (input: AlarmInput) => void;
-  updateAlarm: (id: string, input: AlarmInput) => void;
-  removeAlarm: (id: string) => void;
-  toggleAlarm: (id: string, enabled: boolean) => void;
+  saveAlarm: (input: AlarmInput) => Promise<void>;
+  updateAlarm: (id: string, input: AlarmInput) => Promise<void>;
+  removeAlarm: (id: string) => Promise<void>;
+  toggleAlarm: (id: string, enabled: boolean) => Promise<void>;
 }
 
 /**
@@ -252,10 +257,7 @@ export function useAlarmClock(): UseAlarmClockReturn {
         ...input,
         id: String(Date.now()),
         enabled: true,
-        date:
-          input.days.length === 0
-            ? nextOneTimeDate(input.hour, input.minute).getTime()
-            : undefined,
+        date: resolveOneTimeDate(input),
       };
       await scheduleAlarm(alarm);
       await persist([...alarms, alarm]);
@@ -267,18 +269,21 @@ export function useAlarmClock(): UseAlarmClockReturn {
     async (id: string, input: AlarmInput) => {
       const alarm = alarms.find((a) => a.id === id);
       if (!alarm) return;
-      await cancelAlarm(alarm);
+      if (alarm.enabled) await ensureNotificationPermission();
       const next: RadioAlarm = {
         ...alarm,
         ...input,
-        date:
-          input.days.length === 0
-            ? nextOneTimeDate(input.hour, input.minute).getTime()
-            : undefined,
+        date: resolveOneTimeDate(input),
       };
+      await cancelAlarm(alarm);
       if (next.enabled) {
-        await ensureNotificationPermission();
-        await scheduleAlarm(next);
+        try {
+          await scheduleAlarm(next);
+        } catch (error) {
+          await cancelAlarm(next).catch(() => {});
+          await scheduleAlarm(alarm).catch(() => {});
+          throw error;
+        }
       }
       await persist(alarms.map((a) => (a.id === id ? next : a)));
     },
@@ -292,7 +297,7 @@ export function useAlarmClock(): UseAlarmClockReturn {
       await cancelAlarm(alarm);
       let next: RadioAlarm = { ...alarm, enabled };
       if (enabled && next.days.length === 0) {
-        next = { ...next, date: nextOneTimeDate(next.hour, next.minute).getTime() };
+        next = { ...next, date: resolveOneTimeDate({ ...next, date: undefined }) };
       }
       if (enabled) {
         await ensureNotificationPermission();
