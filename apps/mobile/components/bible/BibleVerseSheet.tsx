@@ -54,7 +54,7 @@ export function BibleVerseSheet({
         styles.overlay,
         { paddingTop: insets.top + Spacing.sm, paddingLeft: insets.left, paddingRight: insets.right },
       ]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessible={false} />
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessible={false} focusable={false} />
         <View
           style={[styles.sheet, isLibrary && styles.librarySheet, { paddingBottom: insets.bottom + Spacing.sm }]}
           accessibilityViewIsModal
