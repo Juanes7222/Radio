@@ -3,6 +3,7 @@ import {
   bibleHighlightKey,
   decodeBibleReadingPreferences,
   DEFAULT_BIBLE_READING_PREFERENCES,
+  setBibleVerseSaved,
   toggleBibleHighlight,
 } from '../lib/bibleReadingPreferences';
 import { decodeSchedulePreferences, DEFAULT_SCHEDULE_PREFERENCES } from '../lib/schedulePreferences';
@@ -45,6 +46,22 @@ describe('Bible reading preferences', () => {
     expect(restored.highlights[nextTranslation]).toBeUndefined();
     expect(toggleBibleHighlight(restored, first, 1).highlights).toEqual({ [nextChapter]: [1] });
     expect(restored.highlights[first]).toEqual([1]);
+  });
+
+  it('restores saved verse text, preserves translation identity and removes only the requested entry', () => {
+    const verse = { book: 'Juan', chapter: 3, verse: 16, translation: 'RVR1960', text: 'Porque de tal manera amó Dios al mundo' };
+    const otherTranslation = { ...verse, translation: 'RVG2004', text: 'Porque de tal manera amó Dios al mundo,' };
+    const saved = setBibleVerseSaved(DEFAULT_BIBLE_READING_PREFERENCES, verse, true);
+    expect(setBibleVerseSaved(saved, verse, true)).toBe(saved);
+
+    const combined = setBibleVerseSaved(saved, otherTranslation, true);
+    const restored = decodeBibleReadingPreferences(JSON.parse(JSON.stringify({
+      ...combined,
+      savedVerses: [...combined.savedVerses, verse, { ...verse, chapter: 0 }, { ...verse, text: '' }],
+    })));
+    expect(restored.savedVerses).toEqual([otherTranslation, verse]);
+    expect(setBibleVerseSaved(restored, verse, false).savedVerses).toEqual([otherTranslation]);
+    expect(restored.highlights).toEqual({});
   });
 });
 

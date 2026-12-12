@@ -1,25 +1,25 @@
-import { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { useMemo, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Pressable } from 'react-native';
 import { ReadingSettingsPanel } from './ReadingSettingsPanel';
-import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, {
   Easing,
   FadeIn,
   FadeInDown,
-  ZoomIn,
 } from 'react-native-reanimated';
 import { useBible } from '@/hooks/useBible';
-import { bibleHighlightKey, toggleBibleHighlight } from '@/lib/bibleReadingPreferences';
+import {
+  bibleHighlightKey, bibleVerseKey, setBibleVerseSaved, toggleBibleHighlight, type SavedBibleVerse,
+} from '@/lib/bibleReadingPreferences';
 import { BibleChapterNavigator } from './BibleChapterNavigator';
 import { BibleSearch } from './BibleSearch';
+import { BibleVerseSheet, type BibleVerseSheetView } from './BibleVerseSheet';
 import { Colors, Typography, Radii, Spacing } from '@/constants/theme';
-import { tick, success } from '@/lib/haptics';
+import { tick } from '@/lib/haptics';
 import { Durations, Easings, Motion } from '@/constants/motion';
 import { PressScale } from '@/components/ui/PressScale';
 import { AppBottomSheet } from '@/components/ui/AppBottomSheet';
 import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
-import type { BibleVerse } from '@radio/types';
 
 interface BiblePanelProps {
   isOpen: boolean;
@@ -34,8 +34,11 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
   const [isNavOpen, setIsNavOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [copiedVerse, setCopiedVerse] = useState<number | null>(null);
-  const { fontSize, theme: readingTheme } = preferences;
+  const [verseView, setVerseView] = useState<BibleVerseSheetView | null>(null);
+  const { fontSize, theme: readingTheme, savedVerses } = preferences;
+  const savedVerseKeys = useMemo(() => new Set(savedVerses.map(bibleVerseKey)), [savedVerses]);
+  const selectedVerse = verseView?.kind === 'verse' ? verseView.verse : null;
+  const selectedIsSaved = selectedVerse !== null && savedVerseKeys.has(bibleVerseKey(selectedVerse));
   const chapterKey = chapterData
     ? bibleHighlightKey(chapterData.translation.abbreviation, chapterData.book.name, chapterData.chapter)
     : null;
@@ -60,15 +63,17 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
     actions.prevChapter();
   };
 
-  const handleCopyVerse = (verse: BibleVerse) => {
-    Clipboard.setStringAsync(
-      `${currentBook} ${currentChapter}:${verse.number} — ${verse.text}`,
-    ).catch(() => {});
-    success();
-    setCopiedVerse(verse.number);
-    setTimeout(() => {
-      setCopiedVerse(null);
-    }, 1500);
+  const closeReader = () => {
+    setVerseView(null);
+    onClose();
+  };
+
+  const toggleSavedVerse = () => {
+    if (!selectedVerse) return;
+    updateReadingPreferences((saved) => setBibleVerseSaved(saved, selectedVerse, !selectedIsSaved));
+    if (verseView?.kind === 'verse' && verseView.fromSaved && selectedIsSaved) {
+      setVerseView({ kind: 'saved' });
+    }
   };
 
   const themeBg =
@@ -86,7 +91,7 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
 
   return (
     <>
-      <AppBottomSheet visible={isOpen} onClose={onClose} snapPoints={['92%', '96%']}>
+      <AppBottomSheet visible={isOpen} onClose={closeReader} snapPoints={['92%', '96%']}>
       <View style={[styles.container, { backgroundColor: themeBg }]}>
         {/* Header Minimalista */}
         <View style={styles.header}>
@@ -109,10 +114,35 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
             <TouchableOpacity style={styles.iconBtn} onPress={() => setIsSearchOpen(true)}>
               <Ionicons name="search" size={20} color={Colors.text} />
             </TouchableOpacity>
-            <TouchableOpacity onPress={onClose} style={styles.iconBtn}>
+            <TouchableOpacity onPress={closeReader} style={styles.iconBtn}>
               <Ionicons name="close" size={20} color={Colors.text} />
             </TouchableOpacity>
           </View>
+        </View>
+
+        <View style={styles.chapterHeader}>
+          <Animated.View
+            key={`chapter-${currentBook}-${currentChapter}`}
+            style={styles.chapterHeading}
+            entering={FadeInDown.duration(Durations.slow).easing(Easing.bezier(...Easings.enter))}
+          >
+            <Text style={styles.chapterTitle} accessibilityRole="header">{currentBook}</Text>
+            <Animated.Text
+              entering={FadeIn.delay(Motion.entryStaggerMs * 2).duration(Durations.slow).easing(Easing.bezier(...Easings.enter))}
+              style={styles.chapterSubtitle}
+            >
+              Capítulo {currentChapter}
+            </Animated.Text>
+          </Animated.View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Versículos guardados"
+            onPress={() => setVerseView({ kind: 'saved' })}
+            style={({ pressed }) => [styles.savedButton, pressed && styles.savedButtonPressed]}
+          >
+            <Ionicons name="bookmark-outline" size={18} color={Colors.signalLight} accessible={false} />
+            <Text style={styles.savedButtonText}>Guardados</Text>
+          </Pressable>
         </View>
 
         {/* Área de Lectura */}
@@ -129,47 +159,36 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
               showsVerticalScrollIndicator={false}
               scrollEnabled={true}
             >
-              {/* A chapter turn is a page turn, not a response to a tap: the
-                  slowest, softest entrance in the app. Keyed on the chapter so
-                  it replays on every turn, and scoped to the reading area so
-                  the header keeps its own state. */}
-              <Animated.View
-                key={`chapter-${currentBook}-${currentChapter}`}
-                entering={FadeInDown.duration(Durations.slow).easing(Easing.bezier(...Easings.enter))}
-                exiting={FadeIn.duration(Durations.fast)}
-              >
-                <Text style={styles.chapterTitle}>{currentBook}</Text>
-                <Animated.Text
-                  entering={FadeIn.delay(Motion.entryStaggerMs * 2).duration(Durations.slow).easing(Easing.bezier(...Easings.enter))}
-                  style={styles.chapterSubtitle}
-                >
-                  Capítulo {currentChapter}
-                </Animated.Text>
-              </Animated.View>
-
               <View style={styles.readingArea}>
                 {chapterData.verses.map((verse) => {
-                  const isCopied = copiedVerse === verse.number;
+                  const passage: SavedBibleVerse = {
+                    translation: chapterData.translation.abbreviation,
+                    book: chapterData.book.name,
+                    chapter: chapterData.chapter,
+                    verse: verse.number,
+                    text: verse.text,
+                  };
+                  const isSaved = savedVerseKeys.has(bibleVerseKey(passage));
                   const isHighlighted = highlightedVerses?.includes(verse.number) ?? false;
                   return (
-                    <TouchableOpacity
+                    <Pressable
                       key={verse.id}
-                      style={[styles.verseRow, isHighlighted && styles.verseRowHighlighted]}
-                      activeOpacity={0.6}
-                      onPress={() => handleCopyVerse(verse)}
+                      style={({ pressed }) => [
+                        styles.verseRow,
+                        isHighlighted && styles.verseRowHighlighted,
+                        pressed && styles.pressed,
+                      ]}
+                      onPress={() => setVerseView({ kind: 'verse', verse: passage, fromSaved: false })}
                       onLongPress={() => toggleHighlight(verse.number)}
-                      accessibilityLabel={`Versículo ${verse.number}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Versículo ${verse.number}${isSaved ? ', guardado' : ''}. ${verse.text}`}
+                      accessibilityHint="Abre las opciones del versículo"
                       accessibilityState={{ selected: isHighlighted }}
                     >
                       <View style={styles.verseNumberColumn}>
                         <Text style={styles.verseNumber}>{verse.number}</Text>
-                        {isCopied && (
-                          <Animated.View
-                            entering={ZoomIn.duration(Durations.normal).easing(Easing.bezier(...Easings.spring))}
-                            exiting={FadeIn.duration(Durations.instant)}
-                          >
-                            <Ionicons name="checkmark-circle" size={14} color={Colors.success} />
-                          </Animated.View>
+                        {isSaved && (
+                          <Ionicons name="bookmark" size={14} color={Colors.signalLight} accessible={false} />
                         )}
                       </View>
                       <Text
@@ -177,12 +196,11 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
                           styles.verseText,
                           { fontSize, color: themeText },
                           isHighlighted && styles.verseTextHighlighted,
-                          isCopied && styles.verseTextCopied,
                         ]}
                       >
                         {verse.text}
                       </Text>
-                    </TouchableOpacity>
+                    </Pressable>
                   );
                 })}
               </View>
@@ -194,7 +212,7 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
           )}
         </View>
 
-        {/* Barra de navegación inferior fija */}
+        {/* Chapter navigation */}
         <View style={styles.bottomBar}>
           <View style={styles.bottomNav}>
             <PressScale
@@ -235,6 +253,19 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
       onFontSizeChange={(fontSize) => updateReadingPreferences((saved) => ({ ...saved, fontSize }))}
       theme={readingTheme}
       onThemeChange={(theme) => updateReadingPreferences((saved) => ({ ...saved, theme }))}
+    />
+    <BibleVerseSheet
+      view={isOpen ? verseView : null}
+      savedVerses={savedVerses}
+      isSaved={selectedIsSaved}
+      isHighlighted={selectedVerse !== null && (highlightedVerses?.includes(selectedVerse.verse) ?? false)}
+      onClose={() => setVerseView(null)}
+      onBack={() => setVerseView({ kind: 'saved' })}
+      onSelectSaved={(verse) => setVerseView({ kind: 'verse', verse, fromSaved: true })}
+      onToggleSaved={toggleSavedVerse}
+      onToggleHighlight={() => {
+        if (selectedVerse) toggleHighlight(selectedVerse.verse);
+      }}
     />
     </>
   );
@@ -319,26 +350,33 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-    minHeight: 420,
   },
   versesContainer: {
     paddingHorizontal: Spacing.md,
-    paddingTop: Spacing.lg,
-    paddingBottom: 120, 
+    paddingTop: Spacing.sm,
+    paddingBottom: Spacing.lg,
   },
+  chapterHeader: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    columnGap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.md,
+    paddingBottom: Spacing.sm,
+  },
+  chapterHeading: { flexShrink: 1 },
   chapterTitle: {
     ...Typography.screenTitle,
     fontSize: 26,
     color: Colors.text,
-    textAlign: 'center',
     fontFamily: Typography.display.fontFamily,
   },
   chapterSubtitle: {
     ...Typography.body,
     fontSize: 13,
     color: Colors.signal,
-    textAlign: 'center',
-    marginBottom: Spacing.xl,
     letterSpacing: 1,
     textTransform: 'uppercase',
     fontWeight: '700' as const,
@@ -349,6 +387,7 @@ const styles = StyleSheet.create({
   verseRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
+    minHeight: 48,
   },
   verseRowHighlighted: {
     backgroundColor: Colors.signalMuted,
@@ -376,28 +415,21 @@ const styles = StyleSheet.create({
     lineHeight: 26,
     flex: 1,
   },
-  verseTextCopied: {
-    color: Colors.success,
-  },
   verseTextHighlighted: {
     color: Colors.signalLight,
   },
   bottomBar: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: Colors.borderGlass,
     backgroundColor: Colors.inkElevated,
-    paddingBottom: 12,
+    paddingBottom: Spacing.md,
   },
   bottomNav: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.md,
+    paddingVertical: Spacing.sm,
     backgroundColor: Colors.inkElevated,
   },
   navBtn: {
@@ -415,7 +447,29 @@ const styles = StyleSheet.create({
     opacity: 0.3,
   },
   translationBadge: {
-    paddingHorizontal: Spacing.md,
+    alignItems: 'center',
+    flexShrink: 1,
+  },
+  savedButton: {
+    minHeight: 48,
+    minWidth: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: Radii.sm,
+    flexShrink: 1,
+  },
+  savedButtonText: {
+    ...Typography.bodyStrong,
+    color: Colors.signalLight,
+    flexShrink: 1,
+    textAlign: 'center',
+  },
+  savedButtonPressed: { backgroundColor: Colors.signalMuted },
+  pressed: {
+    opacity: 0.72,
   },
   translationText: {
     ...Typography.body,
