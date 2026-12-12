@@ -1,7 +1,9 @@
-import { Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { memo, useCallback, type ReactElement } from 'react';
+import { Text, TouchableOpacity, StyleSheet, View } from 'react-native';
+import { FlashList, type ListRenderItem } from '@shopify/flash-list';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { splitBibleText } from '@radio/api';
-import { Colors, Typography } from '@/constants/theme';
+import { Colors, Spacing, Typography } from '@/constants/theme';
 import { Durations, Spring } from '@/constants/motion';
 import type { BibleSearchResult } from '@radio/types';
 
@@ -12,24 +14,37 @@ interface BibleSearchVerseListProps {
   /** Terms to emphasize; omitted for reference and chapter results. */
   highlightTerms?: string[];
   onSelect: (bookName: string, chapterNumber: number) => void;
+  header?: ReactElement;
 }
 
-export function BibleSearchVerseList({ verses, highlightTerms, onSelect }: BibleSearchVerseListProps) {
+function verseKey(verse: BibleSearchResult) {
+  return String(verse.id);
+}
+
+function VerseSeparator() {
+  return <View style={styles.separator} />;
+}
+
+export function BibleSearchVerseList({ verses, highlightTerms, onSelect, header }: BibleSearchVerseListProps) {
+  const renderVerse = useCallback<ListRenderItem<BibleSearchResult>>(({ item }) => (
+    <ResultCard verse={item} highlightTerms={highlightTerms} onSelect={onSelect} />
+  ), [highlightTerms, onSelect]);
+
   return (
-    <>
-      {verses.map((verse) => (
-        <ResultCard
-          key={verse.id}
-          verse={verse}
-          highlightTerms={highlightTerms}
-          onSelect={onSelect}
-        />
-      ))}
-    </>
+    <FlashList
+      data={verses}
+      keyExtractor={verseKey}
+      renderItem={renderVerse}
+      ListHeaderComponent={header}
+      ListHeaderComponentStyle={verses.length > 0 ? styles.header : undefined}
+      ItemSeparatorComponent={VerseSeparator}
+      contentContainerStyle={styles.results}
+      keyboardShouldPersistTaps="handled"
+    />
   );
 }
 
-function ResultCard({
+const ResultCard = memo(function ResultCard({
   verse,
   highlightTerms,
   onSelect,
@@ -71,9 +86,12 @@ function ResultCard({
       </Text>
     </AnimatedPressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
+  results: { padding: Spacing.md },
+  header: { marginBottom: Spacing.md },
+  separator: { height: Spacing.md },
   resultCard: {
     backgroundColor: 'rgba(255,255,255,0.03)',
     borderWidth: 1,

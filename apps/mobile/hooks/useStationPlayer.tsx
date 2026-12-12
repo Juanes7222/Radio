@@ -23,23 +23,48 @@ function useStationPlayback(suspended: boolean, offline: boolean) {
     return () => subscription.remove();
   }, []);
 
-  const { data, isLoading, error, getStreamUrl, refresh } = useAzuraCast({
+  const { data: stationData, isLoading, error, getStreamUrl, refresh } = useAzuraCast({
     apiBaseUrl: BACKEND_URL,
     pollInterval: 5000,
     enabled: !suspended && !offline && (appActive || state === State.Playing || state === State.Buffering || state === State.Loading),
   });
   useEffect(() => {
-    if (data) markNowPlayingEvent();
-  }, [data]);
+    if (stationData) markNowPlayingEvent();
+  }, [stationData]);
 
-  const song = data?.now_playing?.song;
-  const { title, artist, isPreaching } = formatMediaTitle(song?.title ?? '', song?.artist ?? '');
+  const currentSong = stationData?.now_playing?.song;
+  const songId = currentSong?.id;
+  const songTitle = currentSong?.title ?? '';
+  const songArtist = currentSong?.artist ?? '';
+  const songArtwork = currentSong?.art;
+  const song = useMemo(() => songId === undefined ? undefined : {
+    id: songId, title: songTitle, artist: songArtist, art: songArtwork,
+  }, [songId, songTitle, songArtist, songArtwork]);
+  const { title, artist, isPreaching } = useMemo(
+    () => formatMediaTitle(songTitle, songArtist),
+    [songTitle, songArtist],
+  );
   const artworkUri = song?.art || null;
-  const mounts = data?.station.mounts;
+  const hasStationData = stationData !== null;
+  const isLive = stationData?.live?.is_live === true;
+  const streamerName = stationData?.live?.streamer_name ?? null;
+  const presenterArtwork = stationData?.live?.art ?? null;
+  const playedAt = stationData?.now_playing?.played_at;
+  const duration = stationData?.now_playing?.duration;
+  // Listener counts and server elapsed time don't affect either player surface.
+  const data = useMemo(() => hasStationData ? {
+    live: { is_live: isLive, streamer_name: streamerName, art: presenterArtwork },
+    now_playing: playedAt === undefined || duration === undefined ? undefined : { played_at: playedAt, duration },
+  } : null, [hasStationData, isLive, streamerName, presenterArtwork, playedAt, duration]);
+
+  const mounts = stationData?.station.mounts;
+  const has64 = mounts?.some((mount) => mount.bitrate === 64) ?? false;
+  const has128 = mounts?.some((mount) => mount.bitrate === 128) ?? false;
+  const has320 = mounts?.some((mount) => mount.bitrate === 320) ?? false;
   const availableQualities = useMemo(() => {
-    const bitrates = new Set(mounts?.map((mount) => mount.bitrate));
-    return (['64', '128', '320'] as const).filter((quality) => bitrates.has(Number(quality)));
-  }, [mounts]);
+    const supported = { '64': has64, '128': has128, '320': has320 };
+    return (['64', '128', '320'] as const).filter((quality) => supported[quality]);
+  }, [has64, has128, has320]);
   const { quality, setQuality } = useStreamQuality(availableQualities);
   const streamUrl = liveUrl || suspended ? '' : getStreamUrl(quality);
   const audio = useAudioPlayer({ streamUrl, state, title, artist, artwork: artworkUri });
@@ -52,11 +77,15 @@ function useStationPlayback(suspended: boolean, offline: boolean) {
   const sleepTimer = useSleepTimer(pause);
   const { exactAlarmGranted } = useProgramNotify();
 
-  return {
+  return useMemo(() => ({
     data, isLoading, error, refresh, song, title, artist, isPreaching, artworkUri,
     availableQualities, quality, setQuality,
     streamUrl, audio, liveUrl, sleepTimer, exactAlarmGranted, offline,
-  };
+  }), [
+    data, isLoading, error, refresh, song, title, artist, isPreaching, artworkUri,
+    availableQualities, quality, setQuality, streamUrl, audio, liveUrl, sleepTimer,
+    exactAlarmGranted, offline,
+  ]);
 }
 
 const StationPlayerContext = createContext<ReturnType<typeof useStationPlayback> | null>(null);

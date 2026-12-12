@@ -5,7 +5,7 @@
  * out (even when the bubble is not mounted); the countdown itself lives in
  * SleepTimerBubble.
  */
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -145,11 +145,11 @@ export function useSleepTimer(onExpire: () => void): UseSleepTimerReturn {
     };
   }, []);
 
-  return {
+  return useMemo(() => ({
     endTime,
     totalSeconds,
     isActive: endTime !== null,
     start,
     cancel: clear,
-  };
+  }), [endTime, totalSeconds, start, clear]);
 }

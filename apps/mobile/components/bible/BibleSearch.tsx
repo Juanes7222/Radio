@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Modal, TextInput, ActivityIndicator, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -12,7 +12,6 @@ import type {
 import { Colors, Typography, Radii, Spacing } from '@/constants/theme';
 import { Durations, Easings } from '@/constants/motion';
 import { BibleSearchVerseList } from './BibleSearchVerseList';
-import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 
 interface BibleSearchProps {
   isOpen: boolean;
@@ -56,26 +55,21 @@ function PartialMatchNotice() {
 }
 
 /** Verse hits that travel with a book answer, hidden when there are none. */
-function SupplementaryVerses({
+function SupplementaryResultsHeader({
   matchMode,
-  results,
-  highlightTerms,
-  onSelect,
+  count,
 }: {
   matchMode: BibleMatchMode;
-  results: BibleSearchResult[];
-  highlightTerms?: string[];
-  onSelect: (bookName: string, chapterNumber: number) => void;
+  count: number;
 }) {
-  if (results.length === 0) return null;
+  if (count === 0) return null;
 
   return (
     <View style={{ gap: Spacing.md }}>
       {matchMode === 'any' && <PartialMatchNotice />}
       <Text style={styles.supplementaryLabel}>
-        La palabra también aparece en {results.length} versículo{results.length === 1 ? '' : 's'}
+        La palabra también aparece en {count} versículo{count === 1 ? '' : 's'}
       </Text>
-      <BibleSearchVerseList verses={results} highlightTerms={highlightTerms} onSelect={onSelect} />
     </View>
   );
 }
@@ -117,14 +111,12 @@ function ChapterGrid({
   );
 }
 
-function SearchBody({
+function SearchResultsHeader({
   response,
-  highlightTerms,
   onSelect,
 }: {
   response: BibleSearchResponse;
-  highlightTerms?: string[];
-  onSelect: (bookName: string, chapterNumber: number) => void;
+  onSelect: BibleSearchProps['onSelect'];
 }) {
   switch (response.type) {
     case 'book':
@@ -135,12 +127,7 @@ function SearchBody({
             chapters={response.chapters}
             onPick={(chapter) => onSelect(response.book.name, chapter)}
           />
-          <SupplementaryVerses
-            matchMode={response.matchMode}
-            results={response.results}
-            highlightTerms={highlightTerms}
-            onSelect={onSelect}
-          />
+          <SupplementaryResultsHeader matchMode={response.matchMode} count={response.results.length} />
         </View>
       );
     case 'ambiguous':
@@ -159,31 +146,36 @@ function SearchBody({
               onPick={(chapter) => onSelect(candidate.book.name, chapter)}
             />
           ))}
-          <SupplementaryVerses
-            matchMode={response.matchMode}
-            results={response.results}
-            highlightTerms={highlightTerms}
-            onSelect={onSelect}
-          />
+          <SupplementaryResultsHeader matchMode={response.matchMode} count={response.results.length} />
         </View>
       );
     case 'chapter':
-      return <BibleSearchVerseList verses={chapterVersesAsResults(response)} onSelect={onSelect} />;
     case 'reference':
-      return <BibleSearchVerseList verses={response.results} onSelect={onSelect} />;
+      return null;
     case 'fulltext':
-      return (
-        <View style={{ gap: Spacing.md }}>
-          {response.matchMode === 'any' && <PartialMatchNotice />}
-          <BibleSearchVerseList
-            verses={response.results}
-            highlightTerms={highlightTerms}
-            onSelect={onSelect}
-          />
-        </View>
-      );
+      return response.matchMode === 'any' ? <PartialMatchNotice /> : null;
   }
 }
+
+const SearchResults = memo(function SearchResults({ response, highlightTerms, onSelect }: {
+  response: BibleSearchResponse;
+  highlightTerms?: string[];
+  onSelect: BibleSearchProps['onSelect'];
+}) {
+  const verses = useMemo(() => response.type === 'chapter'
+    ? chapterVersesAsResults(response)
+    : response.results, [response]);
+  const showHeader = response.type === 'book' || response.type === 'ambiguous'
+    || (response.type === 'fulltext' && response.matchMode === 'any');
+  return (
+    <BibleSearchVerseList
+      verses={verses}
+      highlightTerms={highlightTerms}
+      onSelect={onSelect}
+      header={showHeader ? <SearchResultsHeader response={response} onSelect={onSelect} /> : undefined}
+    />
+  );
+});
 
 export function BibleSearch({ isOpen, onClose, onSelect, onSearch }: BibleSearchProps) {
   const [query, setQuery] = useState('');
@@ -232,14 +224,21 @@ export function BibleSearch({ isOpen, onClose, onSelect, onSearch }: BibleSearch
     }
   };
 
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
     onClose();
     abortRef.current?.abort();
     abortRef.current = null;
     setQuery('');
+    setSubmittedQuery('');
     setResponse(null);
     setErrorMessage(null);
-  };
+    setStatus('done');
+  }, [onClose]);
+
+  const handleSelect = useCallback<BibleSearchProps['onSelect']>((bookName, chapterNumber) => {
+    onSelect(bookName, chapterNumber);
+    handleClose();
+  }, [onSelect, handleClose]);
 
   const renderBody = () => {
     if (status === 'loading') {
@@ -283,16 +282,7 @@ export function BibleSearch({ isOpen, onClose, onSelect, onSearch }: BibleSearch
     }
 
     return (
-      <BottomSheetScrollView style={{ flex: 1 }} contentContainerStyle={styles.resultsContainer}>
-        <SearchBody
-          response={response}
-          highlightTerms={highlightTerms}
-          onSelect={(bookName, chapterNumber) => {
-            onSelect(bookName, chapterNumber);
-            handleClose();
-          }}
-        />
-      </BottomSheetScrollView>
+      <SearchResults response={response} highlightTerms={highlightTerms} onSelect={handleSelect} />
     );
   };
 
@@ -321,12 +311,10 @@ export function BibleSearch({ isOpen, onClose, onSelect, onSearch }: BibleSearch
             </TouchableOpacity>
           </View>
 
-          {/* Keyed on the query so each new result set fades in as one block. Animating
-              the cards individually would re-fire as the results scroll, since
-              these live inside a scroll view that mounts rows near the
-              viewport. */}
+          {/* Animate each submitted result set as a block so recycled cards
+              keep their position while the reader edits the search field. */}
           <Animated.View
-            key={`results-${query.trim()}`}
+            key={submittedQuery}
             entering={FadeIn.duration(Durations.normal).easing(Easing.bezier(...Easings.enter))}
             style={styles.content}
           >
@@ -397,10 +385,6 @@ const styles = StyleSheet.create({
     color: Colors.textMuted,
     marginTop: Spacing.md,
     textAlign: 'center',
-  },
-  resultsContainer: {
-    padding: Spacing.md,
-    gap: Spacing.md,
   },
   bookHeader: {
     flexDirection: 'row',

@@ -150,11 +150,8 @@ export default function PlayerScreen() {
     await saveFavoriteSongKeys(next);
   }, [currentSongKey, isFavorite, favoriteSongKeys]);
 
-  const currentSongForNotify = song
-    ? { id: song.id, title: song.title, artist: song.artist, art: song.art }
-    : null;
   const { isEnabled: notifyEnabled, enable: enableNotify, disable: disableNotify } =
-    useFavoriteNotify(currentSongForNotify, favoriteSongKeys);
+    useFavoriteNotify(song ?? null, favoriteSongKeys);
 
   // Recordatorios deshabilitados - hook conservado en hooks/useNotificationReminder.ts
   // const { showReminder, dismissReminder, dismissReminderForever } = useNotificationReminder();

@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useRef, useCallback } from 'react';
+﻿import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import TrackPlayer, { Event, State } from 'react-native-track-player';
 import { initTrackPlayer } from '../service';
 
@@ -190,5 +190,7 @@ export function useAudioPlayer({ streamUrl, state, title, artist, artwork }: Use
     return () => clearTimeout(timer);
   }, [restored]);
 
-  return { isPlaying, isBuffering, error, reconnectAttempt, restored, play, pause, toggle };
+  return useMemo(() => (
+    { isPlaying, isBuffering, error, reconnectAttempt, restored, play, pause, toggle }
+  ), [isPlaying, isBuffering, error, reconnectAttempt, restored, play, pause, toggle]);
 }
