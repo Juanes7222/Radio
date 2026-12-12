@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import axios from 'axios';
 import {
   fetchRequestableSongs as fetchRequestableSongsApi,
@@ -62,10 +62,14 @@ export function useAzuraCast({
   const [data, setData] = useState<NowPlayingData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const lastFingerprint = useRef<string | undefined>(undefined);
 
   const updateNowPlaying = useCallback((next: NowPlayingData) => {
     const fingerprint = JSON.stringify(next);
-    setData((previous) => previous && JSON.stringify(previous) === fingerprint ? previous : next);
+    if (fingerprint !== lastFingerprint.current) {
+      lastFingerprint.current = fingerprint;
+      setData(next);
+    }
     setError(null);
     setIsLoading(false);
   }, []);

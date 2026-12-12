@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Pressable, type ListRenderItem } from 'react-native';
 import { ReadingSettingsPanel } from './ReadingSettingsPanel';
 import { Ionicons } from '@expo/vector-icons';
@@ -17,6 +17,7 @@ import { Durations, Easings } from '@/constants/motion';
 import { PressScale } from '@/components/ui/PressScale';
 import { AppBottomSheet } from '@/components/ui/AppBottomSheet';
 import { BottomSheetFlatList } from '@gorhom/bottom-sheet';
+import { startPerfAttempt } from '@/lib/perf';
 
 const chapterEntrance = FadeIn.duration(Durations.fast).easing(Easing.bezier(...Easings.enter));
 
@@ -94,6 +95,22 @@ export const BiblePanel = memo(function BiblePanel({ isOpen, onClose }: BiblePan
     chapterData, isLoading, error, currentBook, currentChapter, currentTranslation,
     actions, books, preferences, updateReadingPreferences,
   } = useBible(isOpen);
+  const openingTiming = useRef<ReturnType<typeof startPerfAttempt> | null>(null);
+  useEffect(() => {
+    if (!isOpen) return;
+    const finish = startPerfAttempt('bible_open');
+    openingTiming.current = finish;
+    return () => {
+      finish('cancelled');
+      openingTiming.current = null;
+    };
+  }, [isOpen]);
+
+  const hasVerses = Boolean(chapterData?.verses.length);
+  useEffect(() => {
+    if (!isOpen || isLoading) return;
+    openingTiming.current?.(hasVerses ? 'ready' : 'failed');
+  }, [hasVerses, isLoading, isOpen]);
   const [isNavOpen, setIsNavOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);

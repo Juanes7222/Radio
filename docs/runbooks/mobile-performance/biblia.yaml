@@ -1,0 +1,20 @@
+appId: com.lavozverdad.radio
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Biblia"
+    timeout: 20000
+- tapOn: "Biblia"
+- extendedWaitUntil:
+    visible: "Versículo [0-9]+.*"
+    timeout: 20000
+- repeat:
+    times: 4
+    commands:
+      - swipe:
+          start: "50%, 75%"
+          end: "50%, 45%"
+          duration: 450
+          waitToSettleTimeoutMs: 400
+- assertVisible: "Versículo [0-9]+.*"
+- assertVisible: "Ajustes de lectura"

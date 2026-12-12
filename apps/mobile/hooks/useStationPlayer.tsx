@@ -12,7 +12,7 @@ import { useProgramNotify } from './useProgramNotify';
 import { useSleepTimer } from './useSleepTimer';
 import { useStreamQuality } from './useStreamQuality';
 
-function useStationPlayback(suspended: boolean, offline: boolean) {
+function useStationPlayback(suspended: boolean, offline: boolean, playerReady: boolean) {
   const [appActive, setAppActive] = useState(AppState.currentState !== 'background');
   const { state } = usePlaybackState();
   const { liveUrl } = useFacebookLive();
@@ -73,8 +73,8 @@ function useStationPlayback(suspended: boolean, offline: boolean) {
   const { pause } = audio;
 
   useEffect(() => {
-    if (liveUrl || suspended) void pause(suspended);
-  }, [liveUrl, pause, suspended]);
+    if (playerReady && (liveUrl || suspended)) void pause(suspended);
+  }, [liveUrl, pause, playerReady, suspended]);
 
   const sleepTimer = useSleepTimer(pause);
   const { exactAlarmGranted } = useProgramNotify();
@@ -92,8 +92,15 @@ function useStationPlayback(suspended: boolean, offline: boolean) {
 
 const StationPlayerContext = createContext<ReturnType<typeof useStationPlayback> | null>(null);
 
-export function StationPlayerProvider({ children, suspended, offline }: { children: ReactNode; suspended: boolean; offline: boolean }) {
-  const player = useStationPlayback(suspended, offline);
+interface StationPlayerProviderProps {
+  children: ReactNode;
+  suspended: boolean;
+  offline: boolean;
+  playerReady: boolean;
+}
+
+export function StationPlayerProvider({ children, suspended, offline, playerReady }: StationPlayerProviderProps) {
+  const player = useStationPlayback(suspended, offline, playerReady);
   return <StationPlayerContext.Provider value={player}>{children}</StationPlayerContext.Provider>;
 }
 

@@ -36,6 +36,7 @@ import { BACKEND_URL } from '@/constants/api';
 import { SERVICE_MESSAGES } from '@radio/types';
 import { PerfOverlay } from '@/components/PerfOverlay';
 import { initPerf, markStartupStage } from '@/lib/perf';
+import { installPerformanceReporting } from '@/lib/performanceReporting';
 import { installErrorReporting, reportAppOpen } from '@/lib/telemetryClient';
 import { StationEventSource } from '@/lib/ssePolyfill';
 
@@ -49,6 +50,7 @@ if (typeof globalThis.EventSource === 'undefined') {
 
 SplashScreen.preventAutoHideAsync();
 initPerf();
+installPerformanceReporting();
 // Installed before the first render so a failure during startup is reported.
 installErrorReporting();
 
@@ -112,7 +114,7 @@ export default function RootLayout() {
     // Android needs the channel before acquiring the push token.
     void ensureNotificationChannels()
       .then(registerDevice)
-      .then(() => markStartupStage('device_registered'))
+      .then(() => markStartupStage('device_registration_finished'))
       .catch((error) => console.warn('[Device] background registration failed:', error));
   }, []);
 
@@ -123,7 +125,12 @@ export default function RootLayout() {
     return () => subscription.remove();
   }, []);
 
-  const readyToRender = playerReady && (fontsLoaded || Boolean(fontError)) && (result !== 'pending' || offline);
+  const availabilityResolved = result !== 'pending' || offline;
+  useEffect(() => {
+    if (availabilityResolved) markStartupStage('maintenance_resolved');
+  }, [availabilityResolved]);
+
+  const readyToRender = playerReady && (fontsLoaded || Boolean(fontError)) && availabilityResolved;
   useEffect(() => {
     if (!readyToRender) return;
     void SplashScreen.hideAsync().then(() => markStartupStage('splash_hidden'));
@@ -146,7 +153,7 @@ export default function RootLayout() {
     return () => sub.remove();
   }, []);
 
-  if (!readyToRender) {
+  if (!availabilityResolved) {
     return null;
   }
 
@@ -158,8 +165,8 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <FacebookLiveProvider>
           <ProgramSubscriptionsProvider>
-            <StationPlayerProvider suspended={blocked} offline={offline}>
-              <PrayerAnswersProvider>
+            <StationPlayerProvider suspended={blocked} offline={offline} playerReady={playerReady}>
+              {readyToRender && <PrayerAnswersProvider>
                 {/* Modal children render in the portal host, so every provider
                     a sheet reads must sit above this one. */}
                 <BottomSheetModalProvider>
@@ -193,7 +200,7 @@ export default function RootLayout() {
                     </View>
                   </Activity>}
                 </BottomSheetModalProvider>
-              </PrayerAnswersProvider>
+              </PrayerAnswersProvider>}
             </StationPlayerProvider>
           </ProgramSubscriptionsProvider>
         </FacebookLiveProvider>

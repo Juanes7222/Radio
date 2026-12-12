@@ -1,0 +1,30 @@
+appId: com.lavozverdad.radio
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      text: "Reproducir"
+      enabled: true
+    timeout: 20000
+- tapOn: "Reproducir"
+- extendedWaitUntil:
+    visible: "Pausar"
+    timeout: 15000
+- tapOn: "Solicitar.*"
+- extendedWaitUntil:
+    visible: "Explora canciones"
+    timeout: 15000
+- assertVisible: "Pausar emisión"
+- repeat:
+    times: 4
+    commands:
+      - swipe:
+          start: "50%, 68%"
+          end: "50%, 32%"
+          duration: 450
+          waitToSettleTimeoutMs: 400
+- assertVisible: "Pausar emisión"
+- tapOn: "Abrir reproductor.*"
+- assertVisible: "Pausar"
+- tapOn: "Pausar"
+- assertVisible: "Reproducir"

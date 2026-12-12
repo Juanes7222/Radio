@@ -25,6 +25,12 @@ function patchMusicService(filePath) {
     '    @MainThread\n    private fun emitList(event: String, data: List<Bundle> = emptyList()) {\n        val payload = Arguments.createArray()\n        data.forEach { payload.pushMap(Arguments.fromBundle(it)) }\n\n        reactNativeHost.reactInstanceManager.currentReactContext\n            ?.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)\n            ?.emit(event, payload)',
     '    @MainThread\n    private fun emitList(event: String, data: List<Bundle> = emptyList()) {\n        val payload = Arguments.createArray()\n        data.forEach { payload.pushMap(Arguments.fromBundle(it)) }\n        val context = try {\n            reactNativeHost.reactInstanceManager.currentReactContext\n        } catch (e: Exception) {\n            try {\n                val method = this::class.java.superclass.getDeclaredMethod("getReactHost")\n                method.isAccessible = true\n                val host = method.invoke(this)\n                val getContext = host::class.java.getMethod("getCurrentReactContext")\n                getContext.invoke(host) as? com.facebook.react.bridge.ReactContext\n            } catch (e2: Exception) {\n                Timber.w(e2, "MusicService.emitList fallback failed: " + event)\n                null\n            }\n        }\n        try {\n            context?.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)?.emit(event, payload)\n        } catch (e: Exception) {\n            Timber.w(e, "MusicService.emitList failed: " + event)\n        }'
   );
+  // The in-memory queue is lost with the process. A sticky restart can only
+  // start an empty foreground service, which Android may reject in background.
+  patched = patched.replace(
+    '        startAndStopEmptyNotificationToAvoidANR()\n        return START_STICKY',
+    '        startAndStopEmptyNotificationToAvoidANR()\n        return START_NOT_STICKY'
+  );
   if (patched !== normalized) {
     fs.writeFileSync(filePath, patched.replace(/\n/g, '\r\n'), 'utf8');
     console.log(`[patch-track-player] patched MusicService ${filePath}`);

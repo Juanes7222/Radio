@@ -25,7 +25,7 @@ import type { StreamQuality } from '@radio/types';
 import { NowPlayingInfo } from '@/components/player/NowPlayingInfo';
 import { SleepTimerBubble } from '@/components/player/SleepTimerBubble';
 import { LiveBadge } from '@/components/LiveBadge';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useBottomTabBarHeight } from 'expo-router/js-tabs';
 // import { useNotificationReminder } from '@/hooks/useNotificationReminder'; // deshabilitado
 import { useAlarmClock } from '@/hooks/useAlarmClock';
@@ -37,7 +37,7 @@ import {
 } from '@/hooks/useFavoriteNotify';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { CONTENT_MAX_WIDTH } from '@/lib/responsive';
-import { incrementPlayerRenders } from '@/lib/perf';
+import { incrementPlayerRenders, markStartupStage } from '@/lib/perf';
 import { useStationPlayer } from '@/hooks/useStationPlayer';
 import { buildPlayStoreUrl } from '@/lib/playStore';
 
@@ -119,7 +119,7 @@ export default function PlayerScreen() {
     }
     if (!streamUrl || autoplayHandledRef.current) return;
     autoplayHandledRef.current = true;
-    void play();
+    void play('alarm');
   }, [autoplay, streamUrl, play]);
 
   const [favoriteSongKeys, setFavoriteSongKeys] = useState<string[]>([]);
@@ -200,6 +200,13 @@ export default function PlayerScreen() {
   const isLoadingEmission = isLoading && !data && !offline;
   const facebookLiveUrl = isLoadingEmission ? null : liveUrl;
   const showDial = !facebookLiveUrl && vinylSize >= 48;
+  const isFocused = useIsFocused();
+
+  useEffect(() => {
+    if (isFocused && streamUrl && !isLoadingEmission && !offline) {
+      markStartupStage('player_controls_ready');
+    }
+  }, [isFocused, isLoadingEmission, offline, streamUrl]);
 
   return (
     <View style={[styles.container, horizontalInsets, { paddingTop: insets.top }]}>
