@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { BackHandler, Pressable, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { Easing, FadeIn, FadeOut } from 'react-native-reanimated';
 import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
@@ -20,6 +20,7 @@ const QUALITY_LABELS: Record<StreamQuality, string> = {
 type OptionsView = 'index' | 'quality' | 'notifications';
 
 const FADE_MS = 180;
+const ARTWORK_LABEL = 'Mostrar carátulas';
 
 interface ListeningOptionsSheetProps {
   visible: boolean;
@@ -32,6 +33,8 @@ interface ListeningOptionsSheetProps {
   quality: StreamQuality | null;
   availableQualities: StreamQuality[];
   onSelectQuality: (q: StreamQuality) => void;
+  showArtwork: boolean | null;
+  onChangeShowArtwork: (enabled: boolean) => void;
   onOpenAlarms: () => void;
   onOpenSleepTimer: () => void;
   sleepTimerActive: boolean;
@@ -82,6 +85,8 @@ export function ListeningOptionsSheet({
   quality,
   availableQualities,
   onSelectQuality,
+  showArtwork,
+  onChangeShowArtwork,
   onOpenAlarms,
   onOpenSleepTimer,
   sleepTimerActive,
@@ -134,6 +139,21 @@ export function ListeningOptionsSheet({
                   onPress={() => setView('quality')}
                 />
               )}
+              <View style={[styles.row, styles.rowDivider]}>
+                <View style={styles.rowText} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                  <Text style={styles.rowLabel}>{ARTWORK_LABEL}</Text>
+                </View>
+                <Switch
+                  style={styles.artworkSwitch}
+                  accessibilityLabel={ARTWORK_LABEL}
+                  value={showArtwork === true}
+                  disabled={showArtwork === null}
+                  onValueChange={onChangeShowArtwork}
+                  trackColor={{ false: Colors.border, true: Colors.signalFill }}
+                  thumbColor={showArtwork ? Colors.text : Colors.textMuted}
+                  ios_backgroundColor={Colors.border}
+                />
+              </View>
               <IndexRow
                 label="Notificaciones"
                 value={notifyEnabled ? 'Activadas' : 'Desactivadas'}
@@ -241,6 +261,10 @@ const styles = StyleSheet.create({
   },
   rowValueActive: {
     color: Colors.signalLight,
+  },
+  artworkSwitch: {
+    minWidth: 48,
+    minHeight: 48,
   },
   detail: {
     flex: 1,

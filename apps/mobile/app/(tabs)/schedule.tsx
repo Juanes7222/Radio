@@ -16,9 +16,11 @@ import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useProgramSubscriptions } from '@/hooks/useProgramSubscriptions';
 import { useScheduleClock } from '@/hooks/useScheduleClock';
 import { useScheduleSnapshot } from '@/hooks/useScheduleSnapshot';
+import { useStoredPreferences } from '@/hooks/useStoredPreferences';
 import { requestProgramNotificationAccess } from '@/lib/device';
 import { normalizeTitle } from '@/lib/formatMedia';
 import { airingKey, buildScheduleGuide, guideDate, guideTime, nextAiring, programKey } from '@/lib/scheduleGuide';
+import { DEFAULT_SCHEDULE_PREFERENCES, decodeSchedulePreferences } from '@/lib/schedulePreferences';
 import { getLocalDayStart, isScheduledNow } from '@/lib/time';
 
 const VIEWS = [
@@ -26,7 +28,6 @@ const VIEWS = [
   { id: 'programs', label: 'Programas' },
 ] as const;
 
-type ViewMode = typeof VIEWS[number]['id'];
 type Detail =
   | { kind: 'airing'; key: string; program: string }
   | { kind: 'program'; key: string; changed?: boolean }
@@ -55,11 +56,17 @@ export default function ScheduleScreen() {
   const today = getLocalDayStart(now);
   const { snapshot, loading, refreshing, failed, stale, refresh } = useScheduleSnapshot(now, today);
   const { subscribedPrograms, notifiablePrograms, isLoading: loadingReminders, toggleSubscription } = useProgramSubscriptions();
-  const [mode, setMode] = useState<ViewMode>('agenda');
+  const { preferences, update: updateSchedulePreferences } = useStoredPreferences(
+    'schedule-view-preferences', DEFAULT_SCHEDULE_PREFERENCES, decodeSchedulePreferences,
+  );
+  const [showLinkedAgenda, setShowLinkedAgenda] = useState(false);
+  const mode = showLinkedAgenda ? 'agenda' : preferences.mode;
+  const setCategoryId = (categoryId: string | null) => {
+    updateSchedulePreferences((saved) => saved.categoryId === categoryId ? saved : { ...saved, categoryId });
+  };
   const [selectedDate, setSelectedDate] = useState<number | null>(null);
   const [showEarlier, setShowEarlier] = useState(false);
   const [query, setQuery] = useState('');
-  const [categoryId, setCategoryId] = useState<string | null>(null);
   const [details, setDetails] = useState<Detail[]>([]);
   const [reminderPending, setReminderPending] = useState(false);
   const [notificationsAllowed, setNotificationsAllowed] = useState<boolean | null>(null);
@@ -100,7 +107,7 @@ export default function ScheduleScreen() {
     }) ?? [];
     return [...ordered, ...represented.values()];
   }, [guide, snapshot?.categories]);
-  const category = categories.find(({ id }) => id === categoryId) ?? null;
+  const category = categories.find(({ id }) => id === preferences.categoryId) ?? null;
   const activeReminders = useMemo(() => new Set(subscribedPrograms.map(normalizeTitle)), [subscribedPrograms]);
   const availableReminders = useMemo(() => new Set(notifiablePrograms.map(normalizeTitle)), [notifiablePrograms]);
   const day = guide?.days.find(({ date }) => date === selectedDate)?.date
@@ -139,7 +146,7 @@ export default function ScheduleScreen() {
       ? airings.find((item) => String(item.start_timestamp) === programStart && (!programSlot || String(item.id) === programSlot))
       : airings.find((item) => isScheduledNow(item, now)) ?? nextAiring(airings, now) ?? airings[0];
     if (found) {
-      setMode('agenda');
+      setShowLinkedAgenda(true);
       setSelectedDate(getLocalDayStart(found.start_timestamp));
       setShowEarlier(false);
       setDetails([{ kind: 'airing', key: airingKey(found), program: programKey(found) }]);
@@ -281,7 +288,11 @@ export default function ScheduleScreen() {
                 label={label}
                 role="tab"
                 state={{ selected }}
-                onPress={() => { Keyboard.dismiss(); setMode(id); }}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setShowLinkedAgenda(false);
+                  updateSchedulePreferences((saved) => saved.mode === id ? saved : { ...saved, mode: id });
+                }}
                 style={[styles.tab, selected && styles.tabActive]}
               >
                 <Text style={[styles.tabText, selected && styles.tabTextActive]}>{label}</Text>

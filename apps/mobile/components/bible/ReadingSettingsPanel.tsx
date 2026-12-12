@@ -5,8 +5,7 @@ import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { PressScale } from '@/components/ui/PressScale';
 import { tick } from '@/lib/haptics';
 import { AppBottomSheet } from '@/components/ui/AppBottomSheet';
-
-type ReadingTheme = 'night' | 'sepia' | 'high-contrast';
+import { FONT_SIZE_MIN, FONT_SIZE_MAX, FONT_SIZE_STEP, type ReadingTheme } from '@/lib/bibleReadingPreferences';
 
 interface ReadingSettingsPanelProps {
   visible: boolean;
@@ -16,10 +15,6 @@ interface ReadingSettingsPanelProps {
   onThemeChange: (theme: ReadingTheme) => void;
   theme: ReadingTheme;
 }
-
-const FONT_SIZE_MIN = 14;
-const FONT_SIZE_MAX = 26;
-const FONT_SIZE_STEP = 2;
 
 const THEMES: Array<{ id: ReadingTheme; label: string; dot: string }> = [
   { id: 'night', label: 'Noche', dot: Colors.surfaceSoft },

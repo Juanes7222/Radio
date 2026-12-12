@@ -5,6 +5,7 @@ import { useAzuraCast } from '@radio/api';
 import { BACKEND_URL } from '@/constants/api';
 import { formatMediaTitle } from '@/lib/formatMedia';
 import { markNowPlayingEvent } from '@/lib/perf';
+import { useArtworkPreference } from './useArtworkPreference';
 import { useAudioPlayer } from './useAudioPlayer';
 import { useFacebookLive } from './useFacebookLive';
 import { useProgramNotify } from './useProgramNotify';
@@ -15,6 +16,7 @@ function useStationPlayback(suspended: boolean, offline: boolean) {
   const [appActive, setAppActive] = useState(AppState.currentState !== 'background');
   const { state } = usePlaybackState();
   const { liveUrl } = useFacebookLive();
+  const { showArtwork, setShowArtwork } = useArtworkPreference();
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -44,11 +46,11 @@ function useStationPlayback(suspended: boolean, offline: boolean) {
     () => formatMediaTitle(songTitle, songArtist),
     [songTitle, songArtist],
   );
-  const artworkUri = song?.art || null;
+  const artworkUri = showArtwork ? song?.art || null : null;
   const hasStationData = stationData !== null;
   const isLive = stationData?.live?.is_live === true;
   const streamerName = stationData?.live?.streamer_name ?? null;
-  const presenterArtwork = stationData?.live?.art ?? null;
+  const presenterArtwork = showArtwork ? stationData?.live?.art || null : null;
   const playedAt = stationData?.now_playing?.played_at;
   const duration = stationData?.now_playing?.duration;
   // Listener counts and server elapsed time don't affect either player surface.
@@ -78,11 +80,11 @@ function useStationPlayback(suspended: boolean, offline: boolean) {
   const { exactAlarmGranted } = useProgramNotify();
 
   return useMemo(() => ({
-    data, isLoading, error, refresh, song, title, artist, isPreaching, artworkUri,
+    data, isLoading, error, refresh, song, title, artist, isPreaching, artworkUri, showArtwork, setShowArtwork,
     availableQualities, quality, setQuality,
     streamUrl, audio, liveUrl, sleepTimer, exactAlarmGranted, offline,
   }), [
-    data, isLoading, error, refresh, song, title, artist, isPreaching, artworkUri,
+    data, isLoading, error, refresh, song, title, artist, isPreaching, artworkUri, showArtwork, setShowArtwork,
     availableQualities, quality, setQuality, streamUrl, audio, liveUrl, sleepTimer,
     exactAlarmGranted, offline,
   ]);

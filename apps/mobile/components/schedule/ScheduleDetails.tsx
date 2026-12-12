@@ -12,6 +12,9 @@ import {
 import { getLocalDayStart } from '@/lib/time';
 import { GuideButton, GuideEmpty, GuideIcon, guideStyles, ProgramMark } from './GuideUI';
 
+const SHEET_MAX_WIDTH = 680;
+const PATTERN_PADDING = Spacing.sm + Spacing.xs;
+
 export function ScheduleSheet({ visible, header, nested, onBack, onClose, children }: {
   visible: boolean;
   header: string;
@@ -143,7 +146,11 @@ export function ProgramDetail({ program, now, today, stale, changed, reminder, o
   const patterns = useMemo(() => groupSchedulePatterns(program.airings), [program.airings]);
   const next = stale ? undefined : nextAiring(program.airings, now);
   const { width, fontScale } = useWindowDimensions();
-  const hasRangeColumns = Math.min(width, 680) - 2 * Spacing.md >= 250 * fontScale;
+  const patternWidth = Math.min(width, SHEET_MAX_WIDTH)
+    - 2 * (Spacing.md + PATTERN_PADDING + StyleSheet.hairlineWidth);
+  const minDayWidth = 36 * fontScale;
+  const dayCapacity = Math.max(1, Math.floor((patternWidth + Spacing.xs) / (minDayWidth + Spacing.xs)));
+  const hasRangeColumns = patternWidth >= 250 * fontScale;
   return (
     <ScrollView contentContainerStyle={styles.detailContent}>
       <DetailIdentity program={program} />
@@ -164,25 +171,56 @@ export function ProgramDetail({ program, now, today, stale, changed, reminder, o
       )}
       {reminder && <ReminderAction {...reminder} />}
       <View style={styles.patterns}>
-        <Text accessibilityRole="header" style={guideStyles.heading}>Horarios de la guía</Text>
-        <Text style={guideStyles.caption}>Hora de tu dispositivo</Text>
-        {patterns.map((pattern) => (
-          <View key={pattern.key} style={[guideStyles.divider, styles.pattern]}>
-            <Text style={styles.dateLabel} accessibilityLabel={pattern.dates.map((day) => guideDayLabel(day, today)).join(', ')}>
-              {pattern.dates.map((day) => day === today ? 'Hoy ' + guideDayNumber(day) : guideWeekday(day) + ' ' + guideDayNumber(day)).join(' · ')}
-            </Text>
-            <View style={styles.ranges}>
-              {pattern.airings.map((item) => (
-                <Text
-                  key={item.id + '-' + item.start_timestamp}
-                  style={[guideStyles.time, styles.range, hasRangeColumns && styles.rangeColumn]}
-                >
-                  {guideTimeRange(item, 'relative')}
-                </Text>
-              ))}
+        <View style={styles.patternHeading}>
+          <Text accessibilityRole="header" style={guideStyles.heading}>Horarios de la guía</Text>
+          <Text style={guideStyles.caption}>Hora de tu dispositivo</Text>
+        </View>
+        {patterns.map((pattern) => {
+          const rowCount = Math.ceil(pattern.dates.length / dayCapacity);
+          const columns = Math.ceil(pattern.dates.length / rowCount);
+          const gaps = (columns - 1) * Spacing.xs;
+          const dayWidth = Math.floor(Math.min(48 * fontScale, (patternWidth - gaps) / columns));
+
+          return (
+            <View key={pattern.key} style={styles.pattern}>
+              <View
+                accessible
+                accessibilityRole="text"
+                accessibilityLabel={pattern.dates.map((day) => guideDayLabel(day, today)).join(', ')}
+                style={[styles.dayTiles, { maxWidth: columns * dayWidth + gaps }]}
+              >
+                {pattern.dates.map((day) => {
+                  const isToday = day === today;
+                  return (
+                    <View
+                      key={day}
+                      style={[styles.dayTile, { width: dayWidth }, isToday && styles.todayTile]}
+                      accessibilityElementsHidden
+                      importantForAccessibility="no-hide-descendants"
+                    >
+                      <Text style={[guideStyles.caption, styles.weekday, isToday && styles.todayText]}>
+                        {isToday ? 'Hoy' : guideWeekday(day)}
+                      </Text>
+                      <Text style={[guideStyles.time, styles.dayNumber, isToday && styles.todayText]}>
+                        {guideDayNumber(day)}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+              <View style={styles.ranges}>
+                {pattern.airings.map((item) => (
+                  <Text
+                    key={item.id + '-' + item.start_timestamp}
+                    style={[guideStyles.time, styles.range, hasRangeColumns && styles.rangeColumn]}
+                  >
+                    {guideTimeRange(item, 'relative')}
+                  </Text>
+                ))}
+              </View>
             </View>
-          </View>
-        ))}
+          );
+        })}
       </View>
     </ScrollView>
   );
@@ -265,7 +303,7 @@ export function UnlistedReminder({ title, reminder }: { title: string; reminder?
 const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end', alignItems: 'center', backgroundColor: Colors.scrimSoft },
   sheet: {
-    width: '100%', maxWidth: 680, maxHeight: '88%', borderTopLeftRadius: Radii.xl, borderTopRightRadius: Radii.xl,
+    width: '100%', maxWidth: SHEET_MAX_WIDTH, maxHeight: '88%', borderTopLeftRadius: Radii.xl, borderTopRightRadius: Radii.xl,
     borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border, backgroundColor: Colors.inkElevated,
   },
   sheetBar: { flexDirection: 'row', alignItems: 'center', paddingLeft: Spacing.md, paddingRight: Spacing.sm },
@@ -282,9 +320,25 @@ const styles = StyleSheet.create({
   reminderAction: { alignSelf: 'flex-start', paddingHorizontal: Spacing.sm, backgroundColor: Colors.signalMuted, borderRadius: Radii.sm },
   reminderMessage: { ...Typography.captionStrong, color: Colors.warning },
   reminderRow: { paddingVertical: Spacing.sm },
-  patterns: { gap: Spacing.xs },
-  pattern: { paddingVertical: Spacing.sm, gap: Spacing.xs },
-  ranges: { flexDirection: 'row', flexWrap: 'wrap', rowGap: Spacing.xs },
-  range: { width: '100%', paddingRight: Spacing.sm },
+  patterns: { gap: Spacing.sm },
+  patternHeading: { gap: Spacing.xs, marginBottom: Spacing.xs },
+  pattern: {
+    padding: PATTERN_PADDING, gap: Spacing.sm, borderRadius: Radii.md,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.borderGlass, backgroundColor: Colors.surfaceDim,
+  },
+  dayTiles: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs },
+  dayTile: {
+    alignItems: 'center', justifyContent: 'center', paddingVertical: Spacing.xs,
+    borderRadius: Radii.xs, backgroundColor: Colors.surfaceGlass,
+  },
+  weekday: { textAlign: 'center' },
+  dayNumber: { fontSize: 17, lineHeight: 22, color: Colors.text, textAlign: 'center' },
+  todayTile: { backgroundColor: Colors.signalMuted },
+  todayText: { color: Colors.signalLight },
+  ranges: {
+    flexDirection: 'row', flexWrap: 'wrap', rowGap: Spacing.xs, paddingTop: Spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.borderGlass,
+  },
+  range: { width: '100%', paddingRight: Spacing.sm, color: Colors.text, fontSize: 16, lineHeight: 22 },
   rangeColumn: { width: '50%' },
 });

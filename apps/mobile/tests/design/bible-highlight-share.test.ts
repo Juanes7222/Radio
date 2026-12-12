@@ -19,4 +19,11 @@ describe('bible highlight and share', () => {
     expect(read('components/bible/BiblePanel.tsx')).toMatch(/verseTextHighlighted/);
   });
 
+  it('announces the saved selection for the chapter actually being displayed', () => {
+    const panel = read('components/bible/BiblePanel.tsx');
+    expect(panel).toMatch(/bibleHighlightKey\(chapterData\.translation\.abbreviation, chapterData\.book\.name, chapterData\.chapter\)/);
+    expect(panel).toMatch(/preferences\.highlights\[chapterKey\]/);
+    expect(panel).toMatch(/accessibilityState=\{\{ selected: isHighlighted \}\}/);
+  });
+
 });

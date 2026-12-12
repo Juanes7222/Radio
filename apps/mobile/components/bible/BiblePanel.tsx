@@ -10,6 +10,7 @@ import Animated, {
   ZoomIn,
 } from 'react-native-reanimated';
 import { useBible } from '@/hooks/useBible';
+import { bibleHighlightKey, toggleBibleHighlight } from '@/lib/bibleReadingPreferences';
 import { BibleChapterNavigator } from './BibleChapterNavigator';
 import { BibleSearch } from './BibleSearch';
 import { Colors, Typography, Radii, Spacing } from '@/constants/theme';
@@ -20,22 +21,25 @@ import { AppBottomSheet } from '@/components/ui/AppBottomSheet';
 import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import type { BibleVerse } from '@radio/types';
 
-const BASE_FONT_SIZE = 18;
-
 interface BiblePanelProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
 export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
-  const { chapterData, isLoading, error, currentBook, currentChapter, currentTranslation, actions, books } = useBible(isOpen);
+  const {
+    chapterData, isLoading, error, currentBook, currentChapter, currentTranslation,
+    actions, books, preferences, updateReadingPreferences,
+  } = useBible(isOpen);
   const [isNavOpen, setIsNavOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [fontSize, setFontSize] = useState(BASE_FONT_SIZE);
-  const [readingTheme, setReadingTheme] = useState<'night' | 'sepia' | 'high-contrast'>('night');
-  const [highlightedVerses, setHighlightedVerses] = useState<Set<number>>(new Set());
   const [copiedVerse, setCopiedVerse] = useState<number | null>(null);
+  const { fontSize, theme: readingTheme } = preferences;
+  const chapterKey = chapterData
+    ? bibleHighlightKey(chapterData.translation.abbreviation, chapterData.book.name, chapterData.chapter)
+    : null;
+  const highlightedVerses = chapterKey ? preferences.highlights[chapterKey] : undefined;
 
   const isFirstBookAndChapter = currentBook === books[0]?.name && currentChapter === 1;
   const isLastBookAndChapter = currentBook === books[books.length - 1]?.name && currentChapter === (books[books.length - 1]?._count?.chapters || 1);
@@ -46,13 +50,9 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
   };
 
   const toggleHighlight = (verseNumber: number) => {
+    if (!chapterKey) return;
     tick();
-    setHighlightedVerses((prev) => {
-      const next = new Set(prev);
-      if (next.has(verseNumber)) next.delete(verseNumber);
-      else next.add(verseNumber);
-      return next;
-    });
+    updateReadingPreferences((saved) => toggleBibleHighlight(saved, chapterKey, verseNumber));
   };
 
   const handlePrevChapter = () => {
@@ -150,14 +150,16 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
               <View style={styles.readingArea}>
                 {chapterData.verses.map((verse) => {
                   const isCopied = copiedVerse === verse.number;
+                  const isHighlighted = highlightedVerses?.includes(verse.number) ?? false;
                   return (
                     <TouchableOpacity
                       key={verse.id}
-                      style={[styles.verseRow, highlightedVerses.has(verse.number) && styles.verseRowHighlighted]}
+                      style={[styles.verseRow, isHighlighted && styles.verseRowHighlighted]}
                       activeOpacity={0.6}
                       onPress={() => handleCopyVerse(verse)}
                       onLongPress={() => toggleHighlight(verse.number)}
                       accessibilityLabel={`Versículo ${verse.number}`}
+                      accessibilityState={{ selected: isHighlighted }}
                     >
                       <View style={styles.verseNumberColumn}>
                         <Text style={styles.verseNumber}>{verse.number}</Text>
@@ -174,7 +176,7 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
                         style={[
                           styles.verseText,
                           { fontSize, color: themeText },
-                          highlightedVerses.has(verse.number) && styles.verseTextHighlighted,
+                          isHighlighted && styles.verseTextHighlighted,
                           isCopied && styles.verseTextCopied,
                         ]}
                       >
@@ -221,8 +223,8 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
           </View>
         </View>
 
-        <BibleChapterNavigator isOpen={isNavOpen} onClose={() => setIsNavOpen(false)} books={books} currentBook={currentBook} onSelect={(bookName, chapterNum) => { actions.setBook(bookName); actions.setChapter(chapterNum); }} />
-        <BibleSearch isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} onSearch={actions.searchBible} onSelect={(bookName, chapterNum) => { actions.setBook(bookName); actions.setChapter(chapterNum); }} />
+        <BibleChapterNavigator isOpen={isNavOpen} onClose={() => setIsNavOpen(false)} books={books} currentBook={currentBook} onSelect={actions.setPosition} />
+        <BibleSearch isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} onSearch={actions.searchBible} onSelect={actions.setPosition} />
       </View>
     </AppBottomSheet>
 
@@ -230,9 +232,9 @@ export function BiblePanel({ isOpen, onClose }: BiblePanelProps) {
       visible={isSettingsOpen}
       onClose={() => setIsSettingsOpen(false)}
       fontSize={fontSize}
-      onFontSizeChange={setFontSize}
+      onFontSizeChange={(fontSize) => updateReadingPreferences((saved) => ({ ...saved, fontSize }))}
       theme={readingTheme}
-      onThemeChange={setReadingTheme}
+      onThemeChange={(theme) => updateReadingPreferences((saved) => ({ ...saved, theme }))}
     />
     </>
   );

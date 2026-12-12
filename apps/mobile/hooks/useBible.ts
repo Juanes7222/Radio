@@ -1,8 +1,10 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { BibleQueryResponse, BibleTranslation, BibleBook, BibleSearchResponse } from '@radio/types';
 import { fetchBibleSearch } from '@radio/api';
 import { BACKEND_URL } from '@/constants/api';
+import { DEFAULT_BIBLE_READING_PREFERENCES, decodeBibleReadingPreferences } from '@/lib/bibleReadingPreferences';
+import { useStoredPreferences } from './useStoredPreferences';
 
 const API_BASE = `${BACKEND_URL}/api/bible`;
 const READING_KEY = 'bible-reading-position';
@@ -42,56 +44,26 @@ async function setCachedData<T>(key: string, data: T): Promise<void> {
   }
 }
 
-interface SavedReadingPosition {
-  book?: string;
-  chapter?: number;
-}
-
 export function useBible(isOpen: boolean) {
+  const { preferences, ready: readingReady, update: updateReadingPreferences } = useStoredPreferences(
+    READING_KEY, DEFAULT_BIBLE_READING_PREFERENCES, decodeBibleReadingPreferences,
+  );
+  const { book: currentBook, chapter: currentChapter } = preferences;
   const [translations, setTranslations] = useState<BibleTranslation[]>([]);
   const [books, setBooks] = useState<BibleBook[]>([]);
 
   // Empty until the server says which translation the station uses.
   const [currentTranslation, setCurrentTranslation] = useState('');
-  const [currentBook, setCurrentBook] = useState<string>('Génesis');
-  const [currentChapter, setCurrentChapter] = useState<number>(1);
 
   const [chapterData, setChapterData] = useState<BibleQueryResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const hydratedRef = useRef(false);
-
-  // Restore the last reading position so the user keeps their place.
-  useEffect(() => {
-    let mounted = true;
-    AsyncStorage.getItem(READING_KEY).then((raw) => {
-      if (!mounted || !raw) {
-        hydratedRef.current = true;
-        return;
-      }
-      try {
-        const saved = JSON.parse(raw) as SavedReadingPosition;
-        if (typeof saved.book === 'string') setCurrentBook(saved.book);
-        if (typeof saved.chapter === 'number') setCurrentChapter(saved.chapter);
-      } catch {
-        // Ignore corrupted storage
-      }
-      hydratedRef.current = true;
-    });
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  // Persist the position on every change (once hydration finished).
-  useEffect(() => {
-    if (!hydratedRef.current) return;
-    AsyncStorage.setItem(
-      READING_KEY,
-      JSON.stringify({ book: currentBook, chapter: currentChapter } as SavedReadingPosition),
-    ).catch(() => {});
-  }, [currentBook, currentChapter]);
+  const setPosition = (book: string, chapter: number): void => {
+    updateReadingPreferences((saved) => saved.book === book && saved.chapter === chapter
+      ? saved
+      : { ...saved, book, chapter });
+  };
 
   const searchBible = async (query: string, signal?: AbortSignal): Promise<BibleSearchResponse> =>
     fetchBibleSearch(API_BASE, currentTranslation, query, signal);
@@ -128,7 +100,7 @@ export function useBible(isOpen: boolean) {
   }, [isOpen, currentTranslation]);
 
   useEffect(() => {
-    if (!isOpen || !currentTranslation) return;
+    if (!isOpen || !currentTranslation || !readingReady) return;
     const controller = new AbortController();
     setIsLoading(true);
     setError(null);
@@ -166,7 +138,7 @@ export function useBible(isOpen: boolean) {
     
     loadData();
     return () => controller.abort();
-  }, [isOpen, currentTranslation, currentBook, currentChapter]);
+  }, [isOpen, currentTranslation, currentBook, currentChapter, readingReady]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -223,32 +195,31 @@ export function useBible(isOpen: boolean) {
     currentBook,
     currentChapter,
     chapterData,
-    isLoading,
+    isLoading: !readingReady || isLoading,
     error,
+    preferences,
+    updateReadingPreferences,
     actions: {
       setTranslation: setCurrentTranslation,
-      setBook: setCurrentBook,
-      setChapter: setCurrentChapter,
+      setPosition,
       nextChapter: () => {
         const bookIndex = books.findIndex(b => b.name === currentBook);
         if (bookIndex === -1) return;
         const maxChapters = books[bookIndex]._count?.chapters || 1;
         if (currentChapter < maxChapters) {
-          setCurrentChapter(currentChapter + 1);
+          setPosition(currentBook, currentChapter + 1);
         } else if (bookIndex < books.length - 1) {
-          setCurrentBook(books[bookIndex + 1].name);
-          setCurrentChapter(1);
+          setPosition(books[bookIndex + 1].name, 1);
         }
       },
       prevChapter: () => {
         if (currentChapter > 1) {
-          setCurrentChapter(currentChapter - 1);
+          setPosition(currentBook, currentChapter - 1);
         } else {
           const bookIndex = books.findIndex(b => b.name === currentBook);
           if (bookIndex > 0) {
             const prevBook = books[bookIndex - 1];
-            setCurrentBook(prevBook.name);
-            setCurrentChapter(prevBook._count?.chapters || 1);
+            setPosition(prevBook.name, prevBook._count?.chapters || 1);
           }
         }
       },

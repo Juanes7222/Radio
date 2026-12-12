@@ -13,13 +13,21 @@ const detail = read('components/schedule/ScheduleDetails.tsx');
 const ui = read('components/schedule/GuideUI.tsx');
 
 describe('schedule navigation', () => {
-  it('opens the agenda and exposes both views and selected days without horizontal scrolling', () => {
-    expect(screen).toMatch(/useState<ViewMode>\('agenda'\)/);
+  it('defaults to the agenda and exposes both views and selected days without horizontal scrolling', () => {
+    expect(read('lib/schedulePreferences.ts')).toMatch(/DEFAULT_SCHEDULE_PREFERENCES[^=]*= \{ mode: 'agenda', categoryId: null \}/);
     expect(screen).toMatch(/role="tab"[\s\S]*?state=\{\{ selected \}\}/);
     expect(agenda).toMatch(/role="tab"[\s\S]*?state=\{\{ selected \}\}/);
     expect(agenda).toMatch(/flexWrap: 'wrap'/);
     expect(agenda).not.toMatch(/horizontal=|numberOfLines=/);
     expect(ui).toMatch(/minWidth: 48, minHeight: 48/);
+  });
+
+  it('restores the selected view and category while keeping notification navigation temporary', () => {
+    expect(screen).toMatch(/useStoredPreferences\(\s*'schedule-view-preferences'/);
+    expect(screen).toMatch(/showLinkedAgenda \? 'agenda' : preferences\.mode/);
+    expect(screen).toMatch(/categories\.find\(\(\{ id \}\) => id === preferences\.categoryId\)/);
+    expect(screen).toMatch(/setShowLinkedAgenda\(false\);\s*updateSchedulePreferences\(/);
+    expect(screen).toMatch(/if \(found\) \{\s*setShowLinkedAgenda\(true\)/);
   });
 
   it('keeps earlier airings accessible and never claims the timetable confirms a live broadcast', () => {
@@ -50,6 +58,15 @@ describe('schedule navigation', () => {
     expect(detail).toMatch(/onRequestClose=\{onBack\}/);
     expect(detail).toMatch(/animationType=\{reduceMotion \? 'none' : 'fade'\}/);
     expect(detail).toMatch(/accessibilityViewIsModal/);
+  });
+
+  it('groups separate calendar dates with their shared time ranges in the program detail', () => {
+    expect(detail).toMatch(/groupSchedulePatterns\(program\.airings\)/);
+    expect(detail).toMatch(/accessibilityLabel=\{pattern\.dates\.map\(\(day\) => guideDayLabel\(day, today\)\)\.join/);
+    expect(detail).toMatch(/styles\.dayTile[^\n]*isToday && styles\.todayTile/);
+    expect(detail).toMatch(/styles\.dayTile[\s\S]*?guideWeekday\(day\)[\s\S]*?guideDayNumber\(day\)[\s\S]*?styles\.ranges[\s\S]*?guideTimeRange\(item, 'relative'\)/);
+    expect(detail).toMatch(/dayTiles: \{[^}]*flexWrap: 'wrap'/);
+    expect(detail).toMatch(/const hasRangeColumns = patternWidth >= 250 \* fontScale/);
   });
 
   it('uses the same font family for headings and aligned schedule numerals', () => {

@@ -35,7 +35,7 @@ import {
   loadFavoriteSongKeys,
   saveFavoriteSongKeys,
 } from '@/hooks/useFavoriteNotify';
-import { Colors, Fonts, Spacing, Typography } from '@/constants/theme';
+import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { CONTENT_MAX_WIDTH } from '@/lib/responsive';
 import { incrementPlayerRenders } from '@/lib/perf';
 import { useStationPlayer } from '@/hooks/useStationPlayer';
@@ -55,26 +55,23 @@ export default function PlayerScreen() {
   const { width, height, fontScale } = useWindowDimensions();
   const tabBarHeight = useBottomTabBarHeight();
   const usableWidth = width - insets.left - insets.right;
-  const usableHeight = height - insets.top - tabBarHeight;
+  const availableHeight = height - insets.top - tabBarHeight;
   const horizontalInsets = { paddingLeft: insets.left, paddingRight: insets.right };
-  const [viewportHeight, setViewportHeight] = useState(0);
-  const [headerHeight, setHeaderHeight] = useState(0);
-  const [trackDetailsHeight, setTrackDetailsHeight] = useState(0);
-  const [controlsHeight, setControlsHeight] = useState(0);
-  const availableHeight = Math.min(viewportHeight || usableHeight, usableHeight);
   const compact = availableHeight < 620;
   const sectionGap = compact ? Spacing.sm + Spacing.xs : Spacing.lg;
   const sectionPadding = compact ? Spacing.sm : Spacing.md;
-  const reservedHeight = (headerHeight || 60) + (trackDetailsHeight || 96 * fontScale)
-    + (controlsHeight || 84) + Spacing.sm + Spacing.md + sectionPadding + 2 * sectionGap;
+  // Budget space for the header, track details and controls before the track loads.
+  const reservedHeight = 60 + 96 * fontScale + 84
+    + Spacing.sm + Spacing.md + sectionPadding + 2 * sectionGap;
   const vinylSize = Math.min(
     usableWidth * 0.75,
     288,
     Math.max(112, availableHeight - reservedHeight),
   );
+  const dialTopMargin = Math.max(0, Math.floor((availableHeight - reservedHeight - vinylSize) / 2));
 
   const {
-    data, isLoading, error, refresh, song, title, artist, isPreaching, artworkUri,
+    data, isLoading, error, refresh, song, title, artist, isPreaching, artworkUri, showArtwork, setShowArtwork,
     availableQualities, quality, setQuality, streamUrl, audio, liveUrl, sleepTimer, exactAlarmGranted, offline,
   } = useStationPlayer();
   const { isPlaying, isBuffering, error: audioError, reconnectAttempt, restored, toggle, play, pause } = audio;
@@ -202,28 +199,9 @@ export default function PlayerScreen() {
       : isPlaying ? 'playing'
         : streamUrl ? 'paused' : 'inactive';
   const playbackLabel = !offline && isBuffering ? 'Conectando…' : null;
-  const showDial = !liveUrl && vinylSize >= 48;
-
-  if (isLoading && !data && !offline) {
-    return (
-      <View style={[styles.container, horizontalInsets, { paddingTop: insets.top }]}>
-        <LinearGradient colors={[Colors.ink, Colors.backgroundAlt, Colors.ink]} style={StyleSheet.absoluteFill} />
-        <ScrollView contentContainerStyle={styles.center}>
-          <View
-            style={styles.loadingStatus}
-            accessible
-            accessibilityRole="progressbar"
-            accessibilityLabel={EMISSION_LOADING_LABEL}
-            accessibilityState={{ busy: true }}
-            accessibilityLiveRegion="polite"
-          >
-            <DialVivo size={Math.min(vinylSize, 224)} visualizerState="connecting" />
-            <Text importantForAccessibility="no" style={styles.loadingText}>{EMISSION_LOADING_LABEL}</Text>
-          </View>
-        </ScrollView>
-      </View>
-    );
-  }
+  const isLoadingEmission = isLoading && !data && !offline;
+  const facebookLiveUrl = isLoadingEmission ? null : liveUrl;
+  const showDial = !facebookLiveUrl && vinylSize >= 48;
 
   return (
     <View style={[styles.container, horizontalInsets, { paddingTop: insets.top }]}>
@@ -236,34 +214,42 @@ export default function PlayerScreen() {
       <ScrollView
         style={styles.scrollContainer}
         contentContainerStyle={styles.scrollContent}
-        onLayout={(event) => setViewportHeight(Math.floor(event.nativeEvent.layout.height))}
       >
-        <View style={styles.header} onLayout={(event) => setHeaderHeight(Math.ceil(event.nativeEvent.layout.height))}>
+        <View style={styles.header}>
           <PlayerTopBar
             onOpenBible={() => setShowBible(true)}
             onOpenOptions={() => setShowOptions(true)}
           />
         </View>
 
-        <View style={[styles.centerSection, { gap: sectionGap, paddingTop: sectionPadding }]}>
-          {liveUrl ? (
-            <FacebookLivePlayer liveUrl={liveUrl} />
+        <View style={[
+          styles.centerSection,
+          { gap: sectionGap, paddingTop: sectionPadding + (facebookLiveUrl ? 0 : dialTopMargin) },
+          facebookLiveUrl && styles.videoSection,
+        ]}>
+          {facebookLiveUrl ? (
+            <FacebookLivePlayer liveUrl={facebookLiveUrl} />
           ) : showDial ? (
-            <DialVivo
-              artworkUri={artworkUri}
-              presenterArtworkUri={presenterArtworkUri}
-              size={vinylSize}
-              isLive={isLiveBroadcast}
-              visualizerState={visualizerState}
-              track={!error ? data?.now_playing : undefined}
-            />
+            <View
+              accessible={isLoadingEmission}
+              accessibilityRole={isLoadingEmission ? 'progressbar' : undefined}
+              accessibilityLabel={isLoadingEmission ? EMISSION_LOADING_LABEL : undefined}
+              accessibilityState={isLoadingEmission ? { busy: true } : undefined}
+              accessibilityLiveRegion={isLoadingEmission ? 'polite' : undefined}
+            >
+              <DialVivo
+                artworkUri={artworkUri}
+                presenterArtworkUri={presenterArtworkUri}
+                size={vinylSize}
+                isLive={isLiveBroadcast}
+                visualizerState={isLoadingEmission ? 'connecting' : visualizerState}
+                track={!error ? data?.now_playing : undefined}
+              />
+            </View>
           ) : null}
 
-          {!liveUrl && (
-            <View
-              style={styles.trackDetails}
-              onLayout={(event) => setTrackDetailsHeight(Math.ceil(event.nativeEvent.layout.height))}
-            >
+          {!isLoadingEmission && !facebookLiveUrl && (
+            <View style={styles.trackDetails}>
               {(isLiveBroadcast || isPreaching) && (
                 <LiveBadge isLive={isLiveBroadcast} isPreaching={isPreaching} />
               )}
@@ -271,42 +257,41 @@ export default function PlayerScreen() {
             </View>
           )}
 
-          <View
-            style={styles.controlsSection}
-            onLayout={(event) => setControlsHeight(Math.ceil(event.nativeEvent.layout.height))}
-          >
-            <PlayerControls
-              isPlaying={isPlaying}
-              isBuffering={isConnecting}
-              showBufferingArc={!showDial}
-              canPlay={Boolean(streamUrl)}
-              isFavorite={isFavorite}
-              onTogglePlay={toggle}
-              onToggleFavorite={toggleFavorite}
-              onShare={handleShare}
-            />
-            {!liveUrl && !hasPlaybackAlert && playbackLabel && (
-              <Text accessibilityLiveRegion="polite" style={styles.playbackStatus}>{playbackLabel}</Text>
-            )}
-            {!offline && <ConnectionBanner
-              reconnectAttempt={reconnectAttempt}
-              error={audioError}
-              restored={restored}
-              metadataUnavailable={Boolean(error || (!isLoading && !streamUrl && !liveUrl))}
-              checkingMetadata={checkingMetadata}
-              onCheckMetadata={() => void checkMetadata()}
-              onRetry={() => void play()}
-              onCancel={() => void pause()}
-            />}
-            {sleepTimer.endTime !== null && (
-              <SleepTimerBubble
-                endTime={sleepTimer.endTime}
-                totalSeconds={sleepTimer.totalSeconds}
-                onPress={() => setShowSleepMenu(true)}
-                onCancel={sleepTimer.cancel}
+          {!isLoadingEmission && (
+            <View style={styles.controlsSection}>
+              <PlayerControls
+                isPlaying={isPlaying}
+                isBuffering={isConnecting}
+                showBufferingArc={!showDial}
+                canPlay={Boolean(streamUrl)}
+                isFavorite={isFavorite}
+                onTogglePlay={toggle}
+                onToggleFavorite={toggleFavorite}
+                onShare={handleShare}
               />
-            )}
-          </View>
+              {!liveUrl && !hasPlaybackAlert && playbackLabel && (
+                <Text accessibilityLiveRegion="polite" style={styles.playbackStatus}>{playbackLabel}</Text>
+              )}
+              {!offline && <ConnectionBanner
+                reconnectAttempt={reconnectAttempt}
+                error={audioError}
+                restored={restored}
+                metadataUnavailable={Boolean(error || (!isLoading && !streamUrl && !liveUrl))}
+                checkingMetadata={checkingMetadata}
+                onCheckMetadata={() => void checkMetadata()}
+                onRetry={() => void play()}
+                onCancel={() => void pause()}
+              />}
+              {sleepTimer.endTime !== null && (
+                <SleepTimerBubble
+                  endTime={sleepTimer.endTime}
+                  totalSeconds={sleepTimer.totalSeconds}
+                  onPress={() => setShowSleepMenu(true)}
+                  onCancel={sleepTimer.cancel}
+                />
+              )}
+            </View>
+          )}
         </View>
       </ScrollView>
 
@@ -321,6 +306,8 @@ export default function PlayerScreen() {
         quality={quality}
         availableQualities={availableQualities.length > 0 ? availableQualities : ['128']}
         onSelectQuality={handleQualitySelect}
+        showArtwork={showArtwork}
+        onChangeShowArtwork={setShowArtwork}
         sleepTimerActive={sleepTimer.isActive}
         onOpenSleepTimer={() => {
           setShowOptions(false);
@@ -377,22 +364,13 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.md,
   },
 
-  center: {
-    flexGrow: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: Spacing.md,
-  },
-  loadingStatus: { alignItems: 'center', gap: Spacing.lg },
-  loadingText: { ...Typography.bodyStrong, color: Colors.textSoft, textAlign: 'center' },
-
   centerSection: {
     flexGrow: 1,
     alignItems: 'center',
-    justifyContent: 'center',
     width: '100%',
     maxWidth: CONTENT_MAX_WIDTH,
   },
+  videoSection: { justifyContent: 'center' },
   trackDetails: {
     width: '100%',
     alignItems: 'center',

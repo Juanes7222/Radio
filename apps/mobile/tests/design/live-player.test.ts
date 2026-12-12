@@ -30,7 +30,7 @@ describe('live player layout', () => {
     const live = read('app/(tabs)/index.tsx');
     expect(live).toMatch(/isConnecting = isBuffering \|\| reconnectAttempt > 0/);
     expect(live).toMatch(/visualizerState = isConnecting \? 'connecting'/);
-    expect(live).toMatch(/<DialVivo [^\n]*visualizerState="connecting"/);
+    expect(live).toMatch(/visualizerState=\{isLoadingEmission \? 'connecting' : visualizerState\}/);
     expect(live).toMatch(/hasPlaybackAlert \? 'inactive'\s*: isPlaying \? 'playing'\s*: streamUrl \? 'paused' : 'inactive'/);
     expect(live).toMatch(/showBufferingArc=\{!showDial\}/);
     expect(read('components/PlayerControls.tsx')).toMatch(/isBuffering && showBufferingArc && <BufferingArc/);
@@ -45,13 +45,22 @@ describe('live player layout', () => {
     expect(live).toMatch(/<ScrollView\s+style=\{styles\.scrollContainer\}[\s\S]*<NowPlayingInfo[\s\S]*<PlayerControls[\s\S]*<\/ScrollView>/);
   });
 
-  it('shrinks the vinyl before the text and keeps the group centered', () => {
+  it('keeps one dial at the same size and position while loading and after the emission is ready', () => {
+    const live = read('app/(tabs)/index.tsx');
+
+    expect(live.match(/<DialVivo\b/g)).toHaveLength(1);
+    expect(live).toMatch(/<DialVivo[^>]*size=\{vinylSize\}/);
+    expect(live).toMatch(/const dialTopMargin = [^;]*availableHeight - reservedHeight - vinylSize/);
+    expect(live).toMatch(/paddingTop: sectionPadding \+ \(facebookLiveUrl \? 0 : dialTopMargin\)/);
+    expect(live.match(/centerSection: \{[^}]*\}/)?.[0]).not.toContain('justifyContent');
+  });
+
+  it('shrinks the vinyl using the available height and the system text scale', () => {
     const live = read('app/(tabs)/index.tsx');
     expect(live).toMatch(/height - insets.top - tabBarHeight/);
-    expect(live).toMatch(/setViewportHeight\(Math.floor\(event.nativeEvent.layout.height\)\)/);
+    expect(live).toMatch(/const reservedHeight = [^;]*\* fontScale/);
+    expect(live).toMatch(/usableWidth \* 0\.75/);
     expect(live).toMatch(/Math.max\(1\d{2}, availableHeight - reservedHeight\)/);
-    expect(live).toMatch(/setTrackDetailsHeight\(Math.ceil\(event.nativeEvent.layout.height\)\)/);
-    expect(live).toMatch(/setControlsHeight\(Math.ceil\(event.nativeEvent.layout.height\)\)/);
     expect(read('components/player/NowPlayingInfo.tsx')).toMatch(/textAlign: 'center'/);
   });
 

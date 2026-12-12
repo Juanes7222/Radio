@@ -27,4 +27,14 @@ describe('bible reading settings', () => {
     expect(src).toMatch(/sepia/);
     expect(src).toMatch(/high-contrast/);
   });
+
+  it('loads saved typography before the chapter and persists changes from the reading controls', () => {
+    const panel = read('components/bible/BiblePanel.tsx');
+    const hook = read('hooks/useBible.ts');
+
+    expect(hook).toMatch(/useStoredPreferences\(\s*READING_KEY, DEFAULT_BIBLE_READING_PREFERENCES/);
+    expect(hook).toMatch(/!isOpen \|\| !currentTranslation \|\| !readingReady/);
+    expect(panel).toMatch(/fontSize=\{fontSize\}\s+onFontSizeChange=\{[^\n]*updateReadingPreferences/);
+    expect(panel).toMatch(/theme=\{readingTheme\}\s+onThemeChange=\{[^\n]*updateReadingPreferences/);
+  });
 });
