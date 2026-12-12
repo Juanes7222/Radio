@@ -133,7 +133,9 @@ export function AlarmModal({
     <AppBottomSheet
       visible={visible}
       onClose={onClose}
-      snapPoints={showEditor ? ['88%', '96%'] : ['72%', '86%']}
+      // The sheet lays out its content at the tallest snap point, so a lower
+      // stop would put the bottom action below the visible area.
+      snapPoints={showEditor ? ['96%'] : ['86%']}
       // The editor hosts the time wheel, whose columns scroll on their own. The
       // sheet pan gesture would swallow those drags and the hour would never move.
       enableContentPanningGesture={!showEditor}

@@ -80,7 +80,7 @@ export default function RootLayout() {
     InstrumentSans_700Bold,
     IBMPlexMono_500Medium,
   });
-  const [appIsReady, setAppIsReady] = useState(false);
+  const [playerReady, setPlayerReady] = useState(false);
   const [foreground, setForeground] = useState(AppState.currentState !== 'background');
   const offline = useOffline();
   const availability = useServiceAvailability(BACKEND_URL, foreground, offline);
@@ -90,34 +90,31 @@ export default function RootLayout() {
   useNotificationNavigation();
 
   useEffect(() => {
-    async function prepareApp() {
+    async function preparePlayer() {
       try {
-        if (fontsLoaded) markStartupStage('fonts_loaded');
         await initTrackPlayer();
         markStartupStage('trackplayer_ready');
-        // Android needs the channel before the push token is fetched and before
-        // the permission prompt can appear.
-        await ensureNotificationChannels();
-        // Telemetry is independent of the first frame and the audio: it runs in
-        // the background and never delays the splash.
-        void reportAppOpen();
-        // Device registration is not required for first frame or audio.
-        // It runs in the background so slow networks or missing push
-        // services never delay the splash. Failures retry on next cold
-        // start and on push-token updates.
-        registerDevice()
-          .then(() => markStartupStage('device_registered'))
-          .catch((e) => console.warn('[Device] background registration failed:', e));
       } catch (e) {
         console.warn('Error durante la inicializacion:', e);
       } finally {
-        setAppIsReady(true);
+        setPlayerReady(true);
       }
     }
-    if (fontsLoaded || fontError) {
-      void prepareApp();
-    }
-  }, [fontsLoaded, fontError]);
+    void preparePlayer();
+  }, []);
+
+  useEffect(() => {
+    if (fontsLoaded) markStartupStage('fonts_loaded');
+  }, [fontsLoaded]);
+
+  useEffect(() => {
+    void reportAppOpen();
+    // Android needs the channel before acquiring the push token.
+    void ensureNotificationChannels()
+      .then(registerDevice)
+      .then(() => markStartupStage('device_registered'))
+      .catch((error) => console.warn('[Device] background registration failed:', error));
+  }, []);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -126,7 +123,7 @@ export default function RootLayout() {
     return () => subscription.remove();
   }, []);
 
-  const readyToRender = appIsReady && (result !== 'pending' || offline);
+  const readyToRender = playerReady && (fontsLoaded || Boolean(fontError)) && (result !== 'pending' || offline);
   useEffect(() => {
     if (!readyToRender) return;
     void SplashScreen.hideAsync().then(() => markStartupStage('splash_hidden'));
