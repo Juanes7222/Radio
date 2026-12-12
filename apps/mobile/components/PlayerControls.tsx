@@ -150,6 +150,7 @@ function PlayPauseIcon({ isPlaying, glyphSize }: { isPlaying: boolean; glyphSize
 interface PlayerControlsProps {
   isPlaying: boolean;
   isBuffering: boolean;
+  showBufferingArc: boolean;
   canPlay: boolean;
   isFavorite: boolean;
   onTogglePlay: () => void;
@@ -160,6 +161,7 @@ interface PlayerControlsProps {
 function PlayerControlsImpl({
   isPlaying,
   isBuffering,
+  showBufferingArc,
   canPlay,
   isFavorite,
   onTogglePlay,
@@ -249,7 +251,7 @@ function PlayerControlsImpl({
         accessibilityState={{ busy: isBuffering, disabled: !canPlay }}
         hitSlop={12}
       >
-        {isBuffering && <BufferingArc playSize={metrics.playSize} />}
+        {isBuffering && showBufferingArc && <BufferingArc playSize={metrics.playSize} />}
         <PlayPauseIcon isPlaying={isPlaying || isBuffering} glyphSize={metrics.playGlyphSize} />
       </AnimatedPressable>
 

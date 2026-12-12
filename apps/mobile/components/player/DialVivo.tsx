@@ -17,6 +17,7 @@ import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { getTrackProgress } from '@/lib/trackProgress';
 import type { AudioVisualizerState } from './AudioVisualizer';
 import { StationCover } from './StationCover';
+import { TuningSweep } from './TuningSweep';
 
 interface DialVivoProps {
   size: number;
@@ -138,6 +139,7 @@ export function DialVivo({
 }: DialVivoProps) {
   const isFocused = useIsFocused();
   const isSignalActive = visualizerState === 'playing';
+  const isTuning = visualizerState === 'connecting';
   const reduceMotion = useReducedMotion();
   const cycle = useSharedValue(0);
   const rotationStyle = useAnimatedStyle(() => ({
@@ -205,7 +207,7 @@ export function DialVivo({
           </Animated.View>
         )}
       </View>
-      {!isLive && (
+      {!isLive && !isTuning && (
         <VinylProgress
           key={`${track?.played_at}-${track?.duration}`}
           size={size}
@@ -213,6 +215,7 @@ export function DialVivo({
           duration={track?.duration}
         />
       )}
+      {isTuning && <TuningSweep size={size} animate={isFocused && !reduceMotion} />}
       <Animated.View
         pointerEvents="none"
         accessibilityElementsHidden

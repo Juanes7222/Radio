@@ -31,7 +31,8 @@ export const Motion = {
   // Vinyl / Dial rotation
   vinylRotationMs: 9000,
   haloPulseMs: 2800,
-  // Indeterminate "working" rotation (loading dial, buffering arc)
+  tuningSweepMs: 1800,
+  // Indeterminate rotation around the play button when the dial is unavailable.
   spinMs: 1400,
   // Entry choreography
   entryStaggerMs: 40,

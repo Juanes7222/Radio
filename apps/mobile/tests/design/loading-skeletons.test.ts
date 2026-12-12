@@ -7,6 +7,15 @@ const appRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (file: string) => readFileSync(join(appRoot, file), 'utf8');
 
 describe('loading states', () => {
+  it('exposes the initial emission load as indeterminate progress', () => {
+    const player = read('app/(tabs)/index.tsx');
+    const initialLoad = player.match(/if \(isLoading && !data && !offline\) \{[\s\S]*?\n {2}\}/)?.[0] ?? '';
+
+    expect(initialLoad).toMatch(/accessibilityRole="progressbar"/);
+    expect(initialLoad).toMatch(/accessibilityLabel=\{EMISSION_LOADING_LABEL\}/);
+    expect(initialLoad).toMatch(/accessibilityState=\{\{ busy: true \}\}/);
+    expect(initialLoad).not.toMatch(/accessibilityValue=|ShimmerBox/);
+  });
   it('paints a skeleton while the catalogue loads', () => {
     const request = read('app/(tabs)/request.tsx');
     const initialLoad = request.match(/ListEmptyComponent=\{\s*isInitialLoading \? \([\s\S]*?\) : !normalizedQuery/)?.[0] ?? '';

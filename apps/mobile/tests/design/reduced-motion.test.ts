@@ -33,6 +33,13 @@ describe('reduced motion', () => {
     expect(dial).toMatch(/return \(\) => \{\s*cancelAnimation\(cycle\)/);
   });
 
+  it('pauses the tuning sweep when the app is backgrounded or the dial unmounts', () => {
+    const sweep = read('components/player/TuningSweep.tsx');
+    expect(sweep).toMatch(/if \(!animate\) return/);
+    expect(sweep).toMatch(/if \(state !== 'active'\) \{\s*cancelAnimation\(turn\)/);
+    expect(sweep).toMatch(/return \(\) => \{\s*cancelAnimation\(turn\)\s*;\s*subscription\.remove/);
+  });
+
   it('wakes the live moment up instead of showing a static circle', () => {
     expect(read('components/FacebookLivePlayer.tsx')).toMatch(/withRepeat/);
   });

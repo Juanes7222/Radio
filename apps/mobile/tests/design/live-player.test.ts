@@ -26,12 +26,17 @@ describe('live player layout', () => {
     expect(live).toMatch(/Cargando la emisión…/);
   });
 
-  it('shows the same connecting waveform for initial load, buffering and reconnection', () => {
+  it('shows the same tuning indicator for initial load, buffering and reconnection', () => {
     const live = read('app/(tabs)/index.tsx');
     expect(live).toMatch(/isConnecting = isBuffering \|\| reconnectAttempt > 0/);
     expect(live).toMatch(/visualizerState = isConnecting \? 'connecting'/);
     expect(live).toMatch(/<DialVivo [^\n]*visualizerState="connecting"/);
     expect(live).toMatch(/hasPlaybackAlert \? 'inactive'\s*: isPlaying \? 'playing'\s*: streamUrl \? 'paused' : 'inactive'/);
+    expect(live).toMatch(/showBufferingArc=\{!showDial\}/);
+    expect(read('components/PlayerControls.tsx')).toMatch(/isBuffering && showBufferingArc && <BufferingArc/);
+    const dial = read('components/player/DialVivo.tsx');
+    expect(dial).toMatch(/isTuning = visualizerState === 'connecting'/);
+    expect(dial).toMatch(/isTuning && <TuningSweep size=\{size\} animate=\{isFocused && !reduceMotion\}/);
   });
 
   it('lets the track details and playback controls scroll together', () => {
@@ -59,7 +64,7 @@ describe('live player layout', () => {
 
   it('replaces the progress indicator with visible broadcast waves even when the player is paused', () => {
     const dial = read('components/player/DialVivo.tsx');
-    expect(dial).toMatch(/\{!isLive && \(\s*<VinylProgress/);
+    expect(dial).toMatch(/\{!isLive && !isTuning && \(\s*<VinylProgress/);
     expect(dial).toMatch(/\{isLive && \([\s\S]*?\{BROADCAST_WAVES\.map/);
     expect(dial).toMatch(/opacity: isSignalActive && !reduceMotion \? [^:]+ : 1/);
   });

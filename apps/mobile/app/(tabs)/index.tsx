@@ -11,8 +11,6 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { FadeIn } from 'react-native-reanimated';
-import { ShimmerBox } from '@/components/ui/Shimmer';
 import { DialVivo } from '@/components/player/DialVivo';
 import { PlayerControls } from '@/components/PlayerControls';
 import { FacebookLivePlayer } from '@/components/FacebookLivePlayer';
@@ -37,7 +35,7 @@ import {
   loadFavoriteSongKeys,
   saveFavoriteSongKeys,
 } from '@/hooks/useFavoriteNotify';
-import { Colors, Fonts, Spacing } from '@/constants/theme';
+import { Colors, Fonts, Spacing, Typography } from '@/constants/theme';
 import { CONTENT_MAX_WIDTH } from '@/lib/responsive';
 import { incrementPlayerRenders } from '@/lib/perf';
 import { useStationPlayer } from '@/hooks/useStationPlayer';
@@ -49,6 +47,7 @@ const PLAY_STORE_SHARE_URL = buildPlayStoreUrl({
   medium: 'share',
   campaign: 'player_share',
 });
+const EMISSION_LOADING_LABEL = 'Cargando la emisión…';
 
 export default function PlayerScreen() {
   const insets = useSafeAreaInsets();
@@ -203,18 +202,24 @@ export default function PlayerScreen() {
       : isPlaying ? 'playing'
         : streamUrl ? 'paused' : 'inactive';
   const playbackLabel = !offline && isBuffering ? 'Conectando…' : null;
+  const showDial = !liveUrl && vinylSize >= 48;
 
   if (isLoading && !data && !offline) {
     return (
       <View style={[styles.container, horizontalInsets, { paddingTop: insets.top }]}>
         <LinearGradient colors={[Colors.ink, Colors.backgroundAlt, Colors.ink]} style={StyleSheet.absoluteFill} />
         <ScrollView contentContainerStyle={styles.center}>
-          <DialVivo size={Math.min(usableWidth * 0.75, 224)} visualizerState="connecting" />
-          <Text accessibilityLiveRegion="polite" style={styles.loadingText}>Cargando la emisión…</Text>
-          <Animated.View entering={FadeIn.delay(120).duration(260)} style={styles.skeletonRow}>
-            <ShimmerBox style={styles.skeletonLine} borderRadius={6} />
-            <ShimmerBox style={[styles.skeletonLine, styles.skeletonLineShort]} borderRadius={6} />
-          </Animated.View>
+          <View
+            style={styles.loadingStatus}
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel={EMISSION_LOADING_LABEL}
+            accessibilityState={{ busy: true }}
+            accessibilityLiveRegion="polite"
+          >
+            <DialVivo size={Math.min(vinylSize, 224)} visualizerState="connecting" />
+            <Text importantForAccessibility="no" style={styles.loadingText}>{EMISSION_LOADING_LABEL}</Text>
+          </View>
         </ScrollView>
       </View>
     );
@@ -243,7 +248,7 @@ export default function PlayerScreen() {
         <View style={[styles.centerSection, { gap: sectionGap, paddingTop: sectionPadding }]}>
           {liveUrl ? (
             <FacebookLivePlayer liveUrl={liveUrl} />
-          ) : vinylSize >= 48 ? (
+          ) : showDial ? (
             <DialVivo
               artworkUri={artworkUri}
               presenterArtworkUri={presenterArtworkUri}
@@ -273,6 +278,7 @@ export default function PlayerScreen() {
             <PlayerControls
               isPlaying={isPlaying}
               isBuffering={isConnecting}
+              showBufferingArc={!showDial}
               canPlay={Boolean(streamUrl)}
               isFavorite={isFavorite}
               onTogglePlay={toggle}
@@ -375,13 +381,10 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.md,
     padding: Spacing.md,
   },
-  skeletonRow: { gap: 8, alignItems: 'center', marginTop: Spacing.md },
-  skeletonLine: { width: 160, height: 10, borderRadius: 6, backgroundColor: Colors.surfaceGlass, opacity: 0.9 },
-  skeletonLineShort: { width: 110, opacity: 0.6 },
-  loadingText: { fontFamily: Fonts.bodyMedium, fontSize: 16, lineHeight: 22, color: Colors.textMuted, textAlign: 'center' },
+  loadingStatus: { alignItems: 'center', gap: Spacing.lg },
+  loadingText: { ...Typography.bodyStrong, color: Colors.textSoft, textAlign: 'center' },
 
   centerSection: {
     flexGrow: 1,
