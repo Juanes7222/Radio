@@ -1,3 +1,10 @@
+x-backup-environment: &backup-environment
+  BACKUP_DIR: /staging/backups
+  BACKUP_LOG_FILE: /staging/backups/backup.log
+  BACKUP_BACKEND_DIR: /staging
+  BACKUP_ENV_FILE: /staging/no-backup-env
+  BACKUP_SCRIPT_PATH: /app/scripts/radio-backup.sh
+
 services:
   recovery:
     profiles: [recovery]
@@ -13,28 +20,46 @@ services:
     network_mode: none
     volumes:
       - radio-data:/staging
+      - backup-credentials:/run/staging-credentials
     command: ["bash", "/app/scripts/staging/permissions.sh"]
+
+  storage:
+    image: dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013
+    networks: [objects]
+    entrypoint: ["/garage"]
+    command: ["server", "--single-node", "--default-bucket"]
+    environment:
+      GARAGE_DEFAULT_ACCESS_KEY: ${RADIO_STAGING_ACCESS_KEY:-}
+      GARAGE_DEFAULT_SECRET_KEY: ${RADIO_STAGING_SECRET_KEY:-}
+      GARAGE_DEFAULT_BUCKET: radio-staging-backups
+    volumes:
+      - ./scripts/staging/garage.toml:/etc/garage.toml:ro
+    healthcheck:
+      test: ["CMD", "/garage", "bucket", "info", "radio-staging-backups"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
 
   backup:
     image: radio-staging-runtime:local
     user: radio-backup
     working_dir: /app/backend
-    network_mode: none
-    environment: &backup-environment
-      BACKUP_DIR: /staging/backups
-      BACKUP_LOG_FILE: /staging/backups/backup.log
-      BACKUP_BACKEND_DIR: /staging
-      BACKUP_ENV_FILE: /staging/no-backup-env
-      BACKUP_UPLOAD_ENABLED: "false"
-      BACKUP_SCRIPT_PATH: /app/scripts/radio-backup.sh
+    networks: [objects]
     volumes:
       - radio-data:/staging
+      - backup-credentials:/run/staging-credentials:ro
+    environment:
+      <<: *backup-environment
+      BACKUP_UPLOAD_ENABLED: "true"
+      CREDENTIALS_DIRECTORY: /run/staging-credentials
     depends_on:
       permissions:
         condition: service_completed_successfully
+      storage:
+        condition: service_healthy
     command: ["node", "/app/scripts/staging/backup-control.ts", "serve"]
     healthcheck:
-      test: ["CMD-SHELL", "test -S /staging/control/backup.sock"]
+      test: ["CMD-SHELL", "test -S /staging/control/backup.sock && test -S /staging/control/restore.sock"]
       interval: 2s
       timeout: 2s
       retries: 10
@@ -75,6 +100,7 @@ services:
       WS_PORT: "3001"
       PUBLIC_URL: http://127.0.0.1:${RADIO_STAGING_PORT:-18765}
       DATABASE_URL: file:/staging/prisma/dev.db
+      RADIO_STAGING_BACKUP_RESTORE: "true"
       RADIO_STORAGE_DIR: /staging/storage
       RADIO_DATA_DIR: /staging/data
       AZURACAST_URL: http://azuracast
@@ -127,6 +153,9 @@ networks:
   ingress:
   services:
     internal: true
+  objects:
+    internal: true
 
 volumes:
   radio-data:
+  backup-credentials:

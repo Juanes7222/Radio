@@ -11,6 +11,7 @@ import {
   triggerBackup,
 } from "./backups.service";
 import { logger } from "../../shared/logger/logger";
+import { canRestoreInStaging, restoreInStaging } from "./stagingRestore.service";
 
 const router = Router();
 
@@ -26,7 +27,7 @@ router.get(
   "/",
   asyncHandler(async (_req: Request, res: Response) => {
     const [status, backups] = await Promise.all([getBackupStatus(), listBackups()]);
-    res.json({ status, run: getRunState(), backups });
+    res.json({ status, run: getRunState(), backups, ...(canRestoreInStaging() && { stagingRestore: true }) });
   })
 );
 
@@ -60,6 +61,23 @@ router.post(
       throw new AppError(503, "El script de backup no está disponible en este servidor");
     }
     res.status(202).json({ ok: true, status: "running" });
+  })
+);
+
+router.post(
+  "/restore",
+  asyncHandler(async (req: Request, res: Response) => {
+    if (!canRestoreInStaging()) {
+      res.sendStatus(404);
+      return;
+    }
+    const archive: unknown = req.body?.archive;
+    const match = typeof archive === "string" && /^radio-(\d{8}-\d{6})\.tar\.gz$/.exec(archive);
+    if (!match) throw new AppError(400, "El nombre del respaldo no es válido.");
+    const result = await restoreInStaging(match[1]);
+    if (result === "busy") throw new AppError(409, "Ya hay una restauración en curso.");
+    if (result !== "restored") throw new AppError(502, "No se pudo verificar y restaurar la copia remota.");
+    res.json({ status: "restored", archive });
   })
 );
 

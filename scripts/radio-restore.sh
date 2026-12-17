@@ -7,12 +7,13 @@
 # media back in, and restarts the backend with a health check.
 #
 # USAGE:
-#   sudo bash radio-restore.sh [--from auto|local|r2] [--date YYYYMMDD[-HHMMSS]] [--yes]
+#   sudo bash radio-restore.sh [--from=auto|local|r2] [--date=YYYYMMDD[-HHMMSS]] [--yes]
+#   bash radio-restore.sh --from=r2 --date=YYYYMMDD-HHMMSS --into=/empty/directory
 #
 # EXAMPLES:
 #   sudo bash radio-restore.sh                        # latest available backup
-#   sudo bash radio-restore.sh --from r2              # latest bundle stored in R2
-#   sudo bash radio-restore.sh --date 20260911        # latest bundle of that day
+#   sudo bash radio-restore.sh --from=r2              # latest bundle stored in R2
+#   sudo bash radio-restore.sh --date=20260911        # latest bundle of that day
 # ==============================================================================
 
 set -Eeuo pipefail
@@ -21,14 +22,12 @@ IFS=$'\n\t'
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/lib.sh"
+source "$SCRIPT_DIR/radio-backup-r2.sh"
 
 ENV_FILE="${BACKUP_ENV_FILE:-/etc/radio/backup.env}"
 if [[ -f "$ENV_FILE" ]]; then
-  # Same precedence as radio-backup.sh: the environment (Infisical) wins,
-  # the file only fills keys missing or empty in the environment.
+  # Explicit runtime settings take precedence over the configuration file.
   _fallback_keys=(
-    R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET
-    R2_ENDPOINT R2_PREFIX
     BACKUP_DIR BACKUP_BACKEND_DIR HEALTH_URL
   )
   declare -A _env_snapshot=()
@@ -51,11 +50,11 @@ if [[ -f "$ENV_FILE" ]]; then
 fi
 
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/radio}"
-R2_PREFIX="${R2_PREFIX:-radio}"
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:3000/health}"
 
 FROM="auto"
 DATE_FILTER=""
+RESTORE_DIR=""
 ASSUME_YES="false"
 
 usage() {
@@ -67,6 +66,7 @@ for arg in "$@"; do
   case "$arg" in
     --from=*)     FROM="${arg#*=}" ;;
     --date=*)     DATE_FILTER="${arg#*=}" ;;
+    --into=*)     RESTORE_DIR="${arg#*=}" ;;
     --yes)        ASSUME_YES="true" ;;
     -h|--help)    usage ;;
     *) echo "Unknown option: $arg"; exit 1 ;;
@@ -78,12 +78,24 @@ case "$FROM" in
   *) echo "Invalid --from: $FROM (auto|local|r2)"; exit 1 ;;
 esac
 
-require_root
-command -v flock >/dev/null || { error "flock not found"; exit 1; }
+if [[ -n "$DATE_FILTER" && ! "$DATE_FILTER" =~ ^[0-9]{8}(-[0-9]{6})?$ ]]; then
+  error "Invalid backup date."
+  exit 1
+fi
+if [[ -n "$RESTORE_DIR" ]]; then
+  if [[ "$FROM" != r2 || ! "$RESTORE_DIR" = /* || -L "$RESTORE_DIR" || ! -d "$RESTORE_DIR" || -n "$(ls -A -- "$RESTORE_DIR")" ]]; then
+    error "Isolated restore requires R2 and an empty destination directory."
+    exit 1
+  fi
+  umask 0077
+else
+  require_root
+  command -v flock >/dev/null || { error "flock not found"; exit 1; }
+  acquire_deployment_lock
+  backup_source_paths
+  mkdir -p "$BACKUP_DIR"
+fi
 command -v sqlite3 >/dev/null || { error "sqlite3 not found"; exit 1; }
-acquire_deployment_lock
-backup_source_paths
-mkdir -p "$BACKUP_DIR"
 
 WORK="$(mktemp -d)"
 REPLACEMENT_DB=""
@@ -105,7 +117,7 @@ trap 'exit 143' TERM
 
 pick_local() {
   local pattern="radio-"
-  [[ -n "$DATE_FILTER" ]] && pattern="radio-${DATE_FILTER//-/}"
+  [[ -n "$DATE_FILTER" ]] && pattern="radio-$DATE_FILTER"
   local candidate=""
   for dir in "$BACKUP_DIR/daily" "$BACKUP_DIR/weekly"; do
     [[ -d "$dir" ]] || continue
@@ -119,25 +131,18 @@ pick_local() {
 }
 
 pick_r2() {
-  command -v aws >/dev/null || { echo "aws CLI not found (install AWS CLI v2 from https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)" >&2; exit 1; }
-  [[ -n "${R2_ACCOUNT_ID:-}" && -n "${R2_ACCESS_KEY_ID:-}" \
-    && -n "${R2_SECRET_ACCESS_KEY:-}" && -n "${R2_BUCKET:-}" ]] \
-    || { echo "R2 credentials missing (checked environment/Infisical and $ENV_FILE)" >&2; exit 1; }
-  R2_ENDPOINT="${R2_ENDPOINT:-https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com}"
-  export AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID"
-  export AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
-  export AWS_DEFAULT_REGION="auto"
-  export AWS_EC2_METADATA_DISABLED="true"
   local pattern="radio-"
-  [[ -n "$DATE_FILTER" ]] && pattern="radio-${DATE_FILTER//-/}"
-  local latest=""
-  for prefix in "${R2_PREFIX}/daily" "${R2_PREFIX}/weekly"; do
-    local keys
-    keys="$(aws --endpoint-url "$R2_ENDPOINT" --region auto s3 ls \
-      "s3://${R2_BUCKET}/${prefix}/" 2>/dev/null \
-      | awk -v pat="^${pattern}.*\\.tar\\.gz$" '$4 ~ pat {print $4}' | sort || true)"
+  [[ -n "$DATE_FILTER" ]] && pattern="radio-$DATE_FILTER"
+  local latest="" scope key keys
+  for scope in daily weekly; do
+    keys=$(backup_r2_aws s3api list-objects-v2 --bucket "$R2_BUCKET" \
+      --prefix "$R2_PREFIX/$scope/$pattern" --query 'Contents[].Key' --output text \
+      | tr '\t' '\n') || return 1
     while IFS= read -r key; do
-      [[ -n "$key" ]] && latest="$prefix/$key"
+      key="${key##*/}"
+      if [[ "$key" =~ ^radio-[0-9]{8}-[0-9]{6}\.tar\.gz$ && "$key" > "${latest##*/}" ]]; then
+        latest="$R2_PREFIX/$scope/$key"
+      fi
     done <<< "$keys"
   done
   echo "$latest"
@@ -148,12 +153,14 @@ if [[ "$FROM" == "local" || "$FROM" == "auto" ]]; then
   ARCHIVE_PATH="$(pick_local)"
 fi
 if [[ -z "$ARCHIVE_PATH" && "$FROM" != "local" ]]; then
+  command -v aws >/dev/null || { error "aws CLI not found."; exit 1; }
+  load_backup_r2 || { error "A valid dedicated R2 credential is required."; exit 1; }
   R2_KEY="$(pick_r2)"
   [[ -n "$R2_KEY" ]] || { echo "No backup found (local or R2)."; exit 1; }
   echo "Downloading s3://${R2_BUCKET}/${R2_KEY} ..."
-  aws --endpoint-url "$R2_ENDPOINT" --region auto s3 cp \
+  backup_r2_aws s3 cp \
     "s3://${R2_BUCKET}/${R2_KEY}" "$WORK/bundle.tar.gz" --only-show-errors
-  aws --endpoint-url "$R2_ENDPOINT" --region auto s3 cp \
+  backup_r2_aws s3 cp \
     "s3://${R2_BUCKET}/${R2_KEY}.sha256" "$WORK/bundle.tar.gz.sha256" --only-show-errors
   ARCHIVE_PATH="$WORK/bundle.tar.gz"
 fi
@@ -162,19 +169,31 @@ fi
 echo "Bundle: $ARCHIVE_PATH"
 SHA_FILE="$ARCHIVE_PATH.sha256"
 if [[ -f "$SHA_FILE" ]]; then
-  echo -n "$(cat "$SHA_FILE")  $ARCHIVE_PATH" | sha256sum -c - \
+  expected_checksum=$(cat "$SHA_FILE")
+  checksum=$(sha256sum "$ARCHIVE_PATH")
+  [[ "$expected_checksum" =~ ^[a-f0-9]{64}$ && "${checksum%% *}" == "$expected_checksum" ]] \
     || { echo "sha256 mismatch — refusing to restore."; exit 1; }
   echo "sha256 OK"
 else
   echo "WARN: no .sha256 sidecar for this bundle, skipping hash check"
 fi
 
-tar -xzf "$ARCHIVE_PATH" -C "$WORK"
-[[ -f "$WORK/dev.db" ]] || { echo "Bundle has no dev.db — refusing to restore."; exit 1; }
-[[ "$(sqlite3 "$WORK/dev.db" 'PRAGMA integrity_check;')" == "ok" ]] \
+mkdir "$WORK/payload"
+tar_options=()
+if [[ -n "$RESTORE_DIR" ]]; then
+  tar_options=(--no-same-owner --no-same-permissions)
+fi
+tar "${tar_options[@]}" -xzf "$ARCHIVE_PATH" -C "$WORK/payload"
+[[ -f "$WORK/payload/dev.db" && ! -L "$WORK/payload/dev.db" ]] || { echo "Bundle has no dev.db — refusing to restore."; exit 1; }
+[[ "$(sqlite3 -readonly "$WORK/payload/dev.db" 'PRAGMA integrity_check;')" == "ok" ]] \
   || { echo "integrity_check failed on the bundle — refusing to restore."; exit 1; }
 echo "SQLite integrity OK"
-[[ -f "$WORK/manifest.txt" ]] && cat "$WORK/manifest.txt"
+if [[ -n "$RESTORE_DIR" ]]; then
+  cp -a -- "$WORK/payload/." "$RESTORE_DIR/"
+  echo "Restore complete in the isolated directory."
+  exit 0
+fi
+[[ -f "$WORK/payload/manifest.txt" ]] && cat "$WORK/payload/manifest.txt"
 
 if [[ "$ASSUME_YES" != "true" ]]; then
   echo
@@ -184,7 +203,7 @@ if [[ "$ASSUME_YES" != "true" ]]; then
 fi
 
 REPLACEMENT_DB="$(mktemp "$(dirname "$DB_FILE")/.restore.XXXXXX")"
-cat "$WORK/dev.db" > "$REPLACEMENT_DB"
+cat "$WORK/payload/dev.db" > "$REPLACEMENT_DB"
 
 MANAGED_BY_SYSTEMD=false
 if command -v systemctl >/dev/null \
@@ -224,18 +243,18 @@ RESTART_PREVIOUS=false
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-if [[ -d "$WORK/worker-releases" ]]; then
+if [[ -d "$WORK/payload/worker-releases" ]]; then
   mkdir -p "$RELEASES_DIR"
-  cp -a "$WORK/worker-releases/." "$RELEASES_DIR/"
+  cp -a "$WORK/payload/worker-releases/." "$RELEASES_DIR/"
 fi
 
-if [[ -d "$WORK/storage" ]]; then
+if [[ -d "$WORK/payload/storage" ]]; then
   for sub in notice-images notice-videos; do
-    if [[ -d "$WORK/storage/$sub" ]]; then
+    if [[ -d "$WORK/payload/storage/$sub" ]]; then
       for base in "${STORAGE_DIRS[@]}"; do
         if [[ -d "$base" || "$base" == "${STORAGE_DIRS[0]}" ]]; then
           mkdir -p "$base/$sub"
-          cp -a "$WORK/storage/$sub/." "$base/$sub/"
+          cp -a "$WORK/payload/storage/$sub/." "$base/$sub/"
           break
         fi
       done

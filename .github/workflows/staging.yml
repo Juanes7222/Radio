@@ -14,6 +14,7 @@ on:
       - "scripts/lib.sh"
       - "scripts/nginx/**"
       - "scripts/radio-backup.sh"
+      - "scripts/radio-backup-r2.sh"
       - "scripts/radio-backup.service"
       - "scripts/radio-backup.rules"
       - "scripts/radio-backend.service"

@@ -52,7 +52,7 @@ The listener surfaces are the visible product. The operational surface — worke
 
 - Distributed worker nodes over WebSocket: job queue, heartbeats, retries, per-node concurrency limits, binary auto-update with SHA-256 verification and an idle-only apply policy.
 - Health watchdog: seven checks (AzuraCast, AutoDJ, workers, YouTube jobs, disk, backup, listener sampling) on a cron, alert de-duplication with retry backoff, and a single automatic remediation — restarting AutoDJ, guarded so it can never interrupt a live streamer.
-- Nightly SQLite backups (WAL-safe) bundled with worker releases and notice media, uploaded to Cloudflare R2 with size verification and daily/weekly retention pruning; restore script with checksum and `integrity_check` verification.
+- Nightly SQLite backups (WAL-safe) with worker releases and notice media, uploaded to Cloudflare R2 with SHA-256 verification and daily and weekly retention. The restore script validates the archive and SQLite integrity.
 - `setup.sh` provisions a fresh Debian server end to end; `deploy.sh` ships releases with an audit gate, health check and automatic rollback.
 
 ## Architecture
@@ -229,7 +229,7 @@ sudo bash scripts/deploy.sh [--backend] [--frontend] [--force]
 
 On an existing installation, apply the service permissions once with `sudo bash scripts/install-service-permissions.sh` after the persistent data handoff. The installer requires `acl` and `polkitd` and restarts a running backend with the new identity. The API runs as `radio`, dependency installation and builds run as `radio-deploy`, and backups run as `radio-backup`. The deployment operator manages activation, rollback, restore and Nginx.
 
-The panel and timer start `radio-backup.service`. PolicyKit grants the API account permission to start that exact unit. The panel can read backup status, logs and file metadata, while archive contents are private to the backup worker and administrators. Put the backup-specific Infisical identity or R2 credentials in `/etc/radio/backup.env`. The installer seeds missing values from the legacy configuration. Use a dedicated Infisical identity and path to isolate remote backup credentials from the API. The default AzuraCast media directories get scoped write ACLs. Custom media paths need matching write permissions and a systemd drop-in. Docker container logs require separately managed log access.
+The panel and timer start `radio-backup.service`. PolicyKit grants the API account permission to start that exact unit. The panel reads status, logs and file metadata. Archive contents stay private to the backup worker and administrators. Install the dedicated bucket token in `/etc/radio/backup-r2.env` using the [R2 credential template](scripts/radio-backup-r2.env.example). The file belongs to root with mode 0600. Systemd supplies the credential only to the backup worker. Keep non-secret settings such as retention in `/etc/radio/backup.env`. The default AzuraCast media directories get scoped write ACLs. Custom media paths need matching write permissions and a systemd drop-in. Docker container logs require separately managed log access.
 
 Backend releases are built under `/var/www/radio/backend-releases/releases/` from the selected commit with a frozen pnpm lockfile and their own dependencies and generated Prisma client. The existing PM2 and backup service paths resolve through the active `backend/dist` link. A release is confirmed after the local backend reports its release ID and reads SQLite. Radio retains the active release and its predecessor.
 

@@ -1188,6 +1188,7 @@ export interface BackupOverview {
   status: BackupStatus | null;
   run: BackupRunState;
   backups: BackupBundle[];
+  stagingRestore?: true;
 }
 
 // ── Health watchdog (centro de salud) ─────────────────────────

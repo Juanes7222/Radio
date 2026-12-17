@@ -11,9 +11,9 @@ Group=radio-backup-view
 SupplementaryGroups=radio-data
 UMask=0027
 WorkingDirectory=/var/www/radio/backend
-# Secrets (including R2 credentials) come from Infisical via dist/run-backup.js.
-# Bootstrap and any backup-specific settings are read from this service's file.
+# Non-secret backup settings are separate from the service credential.
 EnvironmentFile=-/etc/radio/backup.env
+LoadCredential=radio-backup-r2.env:/etc/radio/backup-r2.env
 ExecStart=/usr/bin/node /var/www/radio/backend/dist/run-backup.js
 StandardOutput=journal
 StandardError=journal

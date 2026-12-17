@@ -40,13 +40,15 @@ function scopeBadge(scope: BackupBundle["scope"]) {
 
 export default function AdminBackups() {
   const { isSuperAdmin } = useAdminAuth();
-  const { getBackups, getBackupLog, runBackup } = useAdminApi();
+  const { getBackups, getBackupLog, runBackup, restoreStagingBackup } = useAdminApi();
   const [overview, setOverview] = useState<BackupOverview | null>(null);
   const [logLines, setLogLines] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [confirmRun, setConfirmRun] = useState(false);
+  const [restoreArchive, setRestoreArchive] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(false);
 
   const load = useCallback(() => {
     getBackups().then(
@@ -96,6 +98,20 @@ export default function AdminBackups() {
       }
     ).finally(() => setStarting(false));
   }, [runBackup, load]);
+
+  async function handleConfirmRestore(): Promise<void> {
+    if (!restoreArchive || restoring) return;
+    setRestoring(true);
+    try {
+      await restoreStagingBackup(restoreArchive);
+      toast.success("Copia remota verificada y restaurada en staging");
+      setRestoreArchive(null);
+    } catch {
+      toast.error("No se pudo verificar y restaurar la copia remota");
+    } finally {
+      setRestoring(false);
+    }
+  }
 
   if (!isSuperAdmin) {
     return (
@@ -240,6 +256,18 @@ export default function AdminBackups() {
                       {!bundle.hasSha256 && (
                         <Badge variant="outline" className="border-warning/25 text-warning">sin sha256</Badge>
                       )}
+                      {overview.stagingRestore && bundle.hasSha256 && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-11"
+                          disabled={restoring}
+                          aria-label={`Restaurar ${bundle.name} en staging`}
+                          onClick={() => setRestoreArchive(bundle.name)}
+                        >
+                          Restaurar en staging
+                        </Button>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -278,6 +306,16 @@ export default function AdminBackups() {
         description="Se ejecuta scripts/radio-backup.sh en segundo plano: snapshot de la base de datos, subida a R2 y poda de bundles viejos."
         confirmLabel="Respaldar"
         onConfirm={handleConfirmRun}
+      />
+      <ConfirmDialog
+        open={restoreArchive !== null}
+        onOpenChange={(open) => { if (!open && !restoring) setRestoreArchive(null); }}
+        title="¿Restaurar esta copia en staging?"
+        description={`Se descargará ${restoreArchive ?? ""}, se verificará su SHA-256 y se recuperarán los datos en un directorio aislado.`}
+        confirmLabel="Restaurar copia"
+        destructive={false}
+        loading={restoring}
+        onConfirm={handleConfirmRestore}
       />
     </div>
   );

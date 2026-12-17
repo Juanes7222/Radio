@@ -1392,6 +1392,17 @@ export function useAdminApi() {
     [request]
   );
 
+  const restoreStagingBackup = useCallback(
+    (archive: string) =>
+      request<{ status: 'restored'; archive: string }>({
+        method: 'POST',
+        url: '/admin-api/backups/restore',
+        data: { archive },
+        timeout: 130000,
+      }),
+    [request]
+  );
+
   // ── Usuarios del panel (solo superadmin) ────────────────────
   const getAdminUsers = useCallback(
     () => request<{ rows: ManagedAdminUser[]; total: number }>({ url: '/admin-api/users' }),
@@ -1620,6 +1631,7 @@ export function useAdminApi() {
     getBackups,
     getBackupLog,
     runBackup,
+    restoreStagingBackup,
     getHealthOverview,
     runHealthCycle,
     getSettings,

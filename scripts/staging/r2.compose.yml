@@ -1,0 +1,6 @@
+services:
+  backup:
+    networks: [objects, r2-egress]
+
+networks:
+  r2-egress:

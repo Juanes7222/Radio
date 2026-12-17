@@ -16,7 +16,13 @@ Para probar solo despliegue y recuperación, ejecuta `node scripts/staging/run.t
 
 El ensayo del backend usa procesos HTTP locales de prueba y SQLite real. Comprueba la adopción de una instalación anterior, el arranque desde dos releases distintas, la conservación de una escritura y de los medios tras revertir el binario y el rechazo de un rollback con un esquema diferente. La verificación completa también arranca el backend compilado a través de un enlace y usa el volumen de staging para SQLite y los archivos subidos.
 
-La verificación completa arranca la API como `radio` y el servicio de copias como `radio-backup`. Comprueba la autorización de superadministrador, el estado, la bitácora, el checksum y la integridad del SQLite extraído. El usuario de la API recibe los metadatos de la copia y el archivo queda protegido por permisos de Unix. Docker usa un socket local para sustituir la llamada a systemd. La regla de PolicyKit se comprueba por separado en Vitest. Las copias del ensayo permanecen en el volumen descartable de staging.
+La verificación completa arranca la API como `radio` y el servicio de copias como `radio-backup`. Crea una credencial descartable para el bucket de backups en Garage, un almacén S3 local en una red interna. La credencial se monta solo en el servicio de copias. El ensayo comprueba que el token no puede leer un segundo bucket y que la API carece del archivo de credenciales.
+
+El superadministrador inicia el respaldo mediante el endpoint del panel. El servicio sube el archivo y su SHA-256, los vuelve a leer y comprueba el contenido remoto. El panel muestra la verificación en la bitácora y ofrece **Restaurar en staging**. La restauración descarga el archivo, valida el SHA-256 y ejecuta `PRAGMA integrity_check` antes de recuperar SQLite y los medios en un directorio aislado. El ensayo compara una fila recuperada con la que conserva el SQLite activo. Docker sustituye systemd por un socket local y Vitest comprueba la regla de PolicyKit por separado.
+
+La prueba automática usa Garage por defecto. Para probar Cloudflare R2, crea un bucket con `staging` en el nombre y un token **Object Read & Write** limitado a ese bucket. Exporta únicamente esa credencial desde la carpeta de staging de Infisical o prepara un archivo privado con [la plantilla de credenciales](../../scripts/radio-backup-r2.env.example). Pasa su ruta en `RADIO_STAGING_R2_CREDENTIAL_FILE` al ejecutar `pnpm staging:check`. Solo el servicio de copias recibe los valores y acceso de red al endpoint externo. Cada ejecución deja el respaldo bajo un prefijo propio del bucket de staging.
+
+Para un host con systemd, instala ese archivo como `/etc/radio/backup-r2.env`, con propietario `root:root` y modo `0600`. Configura `BACKUP_UPLOAD_ENABLED=true` en `/etc/radio/backup.env` para exigir la verificación remota.
 
 ## Inspección local
 
@@ -26,6 +32,8 @@ pnpm staging:down
 ```
 
 El gateway escucha en `http://127.0.0.1:18765`. Con `RADIO_STAGING_PORT` se puede elegir otro puerto local. El entorno se conserva entre inspecciones y `staging:down` elimina su base y sus archivos ficticios.
+
+Para inspeccionar el panel web, arranca el frontend con `VITE_API_PROXY_TARGET` apuntando al gateway de staging y entra en `/admin/backups` con una sesión de superadministrador de ese entorno.
 
 ## Qué comprueba
 

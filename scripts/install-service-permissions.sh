@@ -59,31 +59,11 @@ if [[ -f "$BACKEND_DIR/.env" ]]; then
 fi
 prepare_backend_data_permissions
 
-# Preserve the existing backup bootstrap while keeping its configuration private.
-backup_env=/etc/radio/backup.env
-tmp_env="$(mktemp /etc/radio/.backup-env.XXXXXXXX)"
-trap 'rm -f -- "$tmp_env"' EXIT
-if [[ -f "$backup_env" ]]; then
-  cat "$backup_env" > "$tmp_env"
+if [[ ! -e /etc/radio/backup-r2.env ]]; then
+  install -o root -g root -m 600 /dev/null /etc/radio/backup-r2.env
 fi
-node - "$BACKEND_ENV_FILE" "$BACKEND_DIR/.env" "$backup_env" >> "$tmp_env" <<'NODE'
-const { existsSync, readFileSync } = require('node:fs');
-const { parseEnv } = require('node:util');
-const [persistent, legacy, backup] = process.argv.slice(2);
-const read = (file) => existsSync(file) ? parseEnv(readFileSync(file, 'utf8')) : {};
-const source = existsSync(persistent) ? read(persistent) : read(legacy);
-const configured = read(backup);
-for (const [key, value] of Object.entries(source)) {
-  if (/^(INFISICAL_|R2_)/.test(key) && value && !Object.hasOwn(configured, key)) {
-    if (/[\r\n']/.test(value)) throw new Error(`Configure ${key} in the backup environment file`);
-    process.stdout.write(`\n${key}='${value}'\n`);
-  }
-}
-NODE
-# The systemd service loads this file as root. The API must not read it.
-chown root:root "$tmp_env"
-chmod 600 "$tmp_env"
-mv -Tf -- "$tmp_env" "$backup_env"
+chown root:root /etc/radio/backup-r2.env
+chmod 600 /etc/radio/backup-r2.env
 
 install -d -o radio-backup -g radio-backup-view -m 2750 /var/backups/radio{,/daily,/weekly}
 find /var/backups/radio -maxdepth 2 -type f \( -name 'radio-*.tar.gz' -o -name 'radio-*.tar.gz.sha256' \) \
@@ -130,7 +110,6 @@ recover_service_user() {
     systemctl daemon-reload && systemctl start "$BACKEND_SERVICE" || true
   fi
   rm -rf -- "$old_unit"
-  rm -f -- "$tmp_env"
   exit "$code"
 }
 trap recover_service_user EXIT

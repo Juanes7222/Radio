@@ -20,6 +20,7 @@
 !scripts/nginx/
 !scripts/nginx/**
 !scripts/radio-backup.sh
+!scripts/radio-backup-r2.sh
 !scripts/radio-restore.sh
 !scripts/staging/
 !scripts/staging/recovery.sh

@@ -38,13 +38,18 @@ function adminToken(id: string, version: number): Record<string, string> {
 
 async function backupFromPanel(supervisor: Record<string, string>, dj: Record<string, string>): Promise<void> {
   const endpoint = "/admin-api/backups";
+  await prisma.$executeRaw`CREATE TABLE staging_backup_probe (value TEXT NOT NULL)`;
+  await prisma.$executeRaw`INSERT INTO staging_backup_probe (value) VALUES ('before-backup')`;
+  assert.equal(process.env.CREDENTIALS_DIRECTORY, undefined);
+  await assert.rejects(readFile("/run/staging-credentials/radio-backup-r2.env"), { code: "ENOENT" });
   await request(endpoint + "/run", 401, { method: "POST" });
   await request(endpoint + "/run", 403, { method: "POST", headers: dj });
   await request(endpoint + "/run", 202, { method: "POST", headers: supervisor });
-  for (let attempt = 0; attempt < 30; attempt++) {
+  for (let attempt = 0; attempt < 90; attempt++) {
     const panel = await (await request(endpoint, 200, { headers: supervisor })).json() as {
       run: { running: boolean; lastError: string | null };
       status: { status: string; archive: string } | null;
+      stagingRestore?: true;
       backups: Array<{ scope: string; name: string; hasSha256: boolean }>;
     };
     if (panel.run.running) {
@@ -58,7 +63,16 @@ async function backupFromPanel(supervisor: Record<string, string>, dj: Record<st
     await assert.rejects(readFile(path.join("/staging/backups/daily", bundle.name)), { code: "EACCES" });
     const log = await (await request(endpoint + "/log", 200, { headers: supervisor })).json() as { lines: string[] };
     assert(log.lines.some((line) => line.includes("Backup complete")));
-    console.log("OK Backup / superadmin, copia y checksum, bitácora y archivo protegido");
+    assert(log.lines.some((line) => line.includes("R2 upload verified: s3://") && line.endsWith("/" + panel.status.archive)));
+    assert.equal(panel.stagingRestore, true);
+    await prisma.$executeRaw`UPDATE staging_backup_probe SET value = 'after-backup'`;
+    await request(endpoint + "/restore", 401, json({ archive: bundle.name }));
+    await request(endpoint + "/restore", 403, json({ archive: bundle.name }, dj));
+    await request(endpoint + "/restore", 400, json({ archive: "../dev.db" }, supervisor));
+    const restored = await request(endpoint + "/restore", 200, json({ archive: bundle.name }, supervisor));
+    assert.deepEqual(await restored.json(), { status: "restored", archive: bundle.name });
+    assert.deepEqual(await prisma.$queryRaw`SELECT value FROM staging_backup_probe`, [{ value: "after-backup" }]);
+    console.log("OK Backup / subida y SHA-256 remoto, restauración desde el panel y SQLite activo intacto");
     return;
   }
   throw new Error("The backup triggered from the panel did not finish.");

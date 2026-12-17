@@ -136,7 +136,7 @@ BASH
 printf '#!/usr/bin/env bash\nexit 0\n' | tee "$fixture/bin/nginx" "$fixture/bin/journalctl" >/dev/null
 chmod +x "$fixture/bin/"*
 
-for script in deploy backend-release frontend-release install-service-permissions lib radio-backup radio-restore; do
+for script in deploy backend-release frontend-release install-service-permissions lib radio-backup radio-backup-r2 radio-restore; do
   sed 's/\r$//' "/app/scripts/$script.sh" > "$source_repo/scripts/$script.sh"
 done
 printf '%s\n' '{"dependencies":{"@radio/infisical-config":"workspace:*"}}' > "$source_repo/backend/package.json"

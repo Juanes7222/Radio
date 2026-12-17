@@ -112,7 +112,7 @@ Run on the server as root.
 | `sudo bash scripts/setup.sh --panel-pass <password> --certbot-email <email>` | Provisions a fresh Debian host once |
 | `sudo bash scripts/deploy.sh [--backend] [--frontend] [--skip-audit] [--force]` | Release with audit gate, health check and rollback |
 | `bash scripts/radio-backup.sh` | Backup now |
-| `sudo bash scripts/radio-restore.sh --from r2 --date 20260911` | Verified restore |
+| `sudo bash scripts/radio-restore.sh --from=r2 --date=20260911` | Verified restore |
 | `bash scripts/restart.sh` / `start.sh` / `stop.sh` | Backend service control |
 
 `deploy.sh` environment knobs: `HEALTH_URL` (default

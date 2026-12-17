@@ -11,13 +11,8 @@
 #   systemctl start radio-backup.service
 #
 # CONFIG:
-#   Environment variables. The primary source is Infisical: the systemd timer
-#   runs backend/dist/run-backup.js, which loads Infisical into the environment
-#   before executing this script, and the backend does the same on boot for
-#   manual runs from the superadmin panel. /etc/radio/backup.env below is only
-#   a fallback for values missing from the environment.
-#   (see scripts/radio-backup.env.example). When R2 credentials are missing
-#   the script still completes in local-only mode and prunes old files.
+#   The panel and timer start the same service. Only its dedicated credential
+#   supplies R2 values. The backup environment holds non-secret settings.
 #
 # EXIT CODES:
 #   0 — backup complete (remote copy included when R2 is configured)
@@ -30,6 +25,7 @@ IFS=$'\n\t'
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/lib.sh"
+source "$SCRIPT_DIR/radio-backup-r2.sh"
 
 # Keep the installed root timer working until the one-time permissions upgrade.
 if [[ $(id -un) != radio-backup ]] && { [[ "$EUID" != 0 ]] || [[ -f /etc/tmpfiles.d/radio-permissions.conf ]]; }; then
@@ -39,13 +35,8 @@ umask 0027
 
 ENV_FILE="${BACKUP_ENV_FILE:-/etc/radio/backup.env}"
 if [[ -f "$ENV_FILE" ]]; then
-  # The environment (Infisical via run-backup.js or the backend) is the
-  # primary source. This file only fills keys missing or empty in the
-  # environment: a plain `source` would overwrite Infisical values with
-  # the empty placeholders copied from radio-backup.env.example.
+  # Explicit runtime settings take precedence over the configuration file.
   _fallback_keys=(
-    R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET
-    R2_ENDPOINT R2_PREFIX
     BACKUP_DIR BACKUP_KEEP_DAILY BACKUP_KEEP_WEEKLY BACKUP_UPLOAD_ENABLED
     BACKUP_BACKEND_DIR BACKUP_LOG_FILE
   )
@@ -72,8 +63,7 @@ BACKUP_DIR="${BACKUP_DIR:-/var/backups/radio}"
 LOG_FILE="${BACKUP_LOG_FILE:-/var/log/radio-backup.log}"
 KEEP_DAILY="${BACKUP_KEEP_DAILY:-7}"
 KEEP_WEEKLY="${BACKUP_KEEP_WEEKLY:-4}"
-R2_PREFIX="${R2_PREFIX:-radio}"
-UPLOAD_ENABLED="${BACKUP_UPLOAD_ENABLED:-true}"
+UPLOAD_ENABLED="${BACKUP_UPLOAD_ENABLED:-auto}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 DOW="$(date +%u)" # 1..7, 7 is Sunday
 
@@ -177,17 +167,12 @@ fi
 ARCHIVE_SIZE="$(stat -c%s "$BACKUP_DIR/daily/$ARCHIVE")"
 log "Bundle ready: daily/$ARCHIVE (${ARCHIVE_SIZE} bytes, weekly=$IS_WEEKLY)"
 
-r2_configured() {
-  [[ -n "${R2_ACCOUNT_ID:-}" && -n "${R2_ACCESS_KEY_ID:-}" \
-    && -n "${R2_SECRET_ACCESS_KEY:-}" && -n "${R2_BUCKET:-}" ]]
-}
-
 # Deletes remote bundles beyond retention. Names sort chronologically
 # (radio-YYYYMMDD-HHMMSS.tar.gz), so the oldest come first.
 prune_r2_prefix() {
   local prefix="$1" keep="$2"
   local keys
-  keys="$(aws "${AWS_ENDPOINT_ARGS[@]}" s3 ls "s3://${R2_BUCKET}/${prefix}/" 2>/dev/null \
+  keys="$(backup_r2_aws s3 ls "s3://${R2_BUCKET}/${prefix}/" 2>/dev/null \
     | awk '$4 ~ /^radio-.*\.tar\.gz$/ {print $4}' | sort || true)"
   [[ -z "$keys" ]] && return 0
   local -a arr=()
@@ -196,58 +181,49 @@ prune_r2_prefix() {
   if (( total > keep )); then
     local drop=$((total - keep))
     for ((i = 0; i < drop; i++)); do
-      aws "${AWS_ENDPOINT_ARGS[@]}" s3 rm "s3://${R2_BUCKET}/${prefix}/${arr[$i]}" >/dev/null
-      aws "${AWS_ENDPOINT_ARGS[@]}" s3 rm "s3://${R2_BUCKET}/${prefix}/${arr[$i]}.sha256" >/dev/null || true
+      backup_r2_aws s3 rm "s3://${R2_BUCKET}/${prefix}/${arr[$i]}" >/dev/null
+      backup_r2_aws s3 rm "s3://${R2_BUCKET}/${prefix}/${arr[$i]}.sha256" >/dev/null || true
       log "Pruned remote backup: $prefix/${arr[$i]}"
     done
   fi
 }
 
-if [[ "$UPLOAD_ENABLED" == "true" ]]; then
-  if r2_configured; then
-    command -v aws >/dev/null || fail "aws CLI not found (install AWS CLI v2 from https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)"
-    R2_ENDPOINT="${R2_ENDPOINT:-https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com}"
-    # Must be an array, not a string: the script sets IFS=$'\n\t' (no spaces),
-    # so unquoted string expansion would pass the whole value as ONE argument.
-    # Region comes from the exported AWS_DEFAULT_REGION below.
-    AWS_ENDPOINT_ARGS=(--endpoint-url "$R2_ENDPOINT")
-    export AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID"
-    export AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
-    export AWS_DEFAULT_REGION="auto"
-    export AWS_EC2_METADATA_DISABLED="true"
+upload_backup_bundle() {
+  local file="$1" key="$2" uri="s3://${R2_BUCKET}/$2" expected remote_checksum remote_size remote_digest
+  expected=$(cat "$file.sha256")
+  backup_r2_aws s3 cp "$file" "$uri" --only-show-errors || fail "R2 upload failed: $key"
+  backup_r2_aws s3 cp "$file.sha256" "$uri.sha256" --only-show-errors || fail "R2 checksum upload failed: $key"
+  remote_size=$(backup_r2_aws s3api head-object --bucket "$R2_BUCKET" --key "$key" --query ContentLength --output text) \
+    || fail "R2 could not confirm the uploaded object: $key"
+  [[ "$remote_size" == "$(stat -c%s "$file")" ]] || fail "R2 size mismatch: $key"
+  remote_checksum=$(backup_r2_aws s3 cp "$uri.sha256" - --only-show-errors) || fail "R2 checksum download failed: $key"
+  [[ "$remote_checksum" == "$expected" ]] || fail "R2 checksum sidecar mismatch: $key"
+  remote_digest=$(backup_r2_aws s3 cp "$uri" - --only-show-errors | sha256sum) || fail "R2 verification download failed: $key"
+  [[ "${remote_digest%% *}" == "$expected" ]] || fail "R2 archive checksum mismatch: $key"
+  log "R2 upload verified: $uri"
+}
 
-    aws "${AWS_ENDPOINT_ARGS[@]}" s3 cp "$BACKUP_DIR/daily/$ARCHIVE" \
-      "s3://${R2_BUCKET}/${R2_PREFIX}/daily/$ARCHIVE" --only-show-errors \
-      || fail "R2 upload failed: daily/$ARCHIVE"
-    aws "${AWS_ENDPOINT_ARGS[@]}" s3 cp "$BACKUP_DIR/daily/$ARCHIVE.sha256" \
-      "s3://${R2_BUCKET}/${R2_PREFIX}/daily/$ARCHIVE.sha256" --only-show-errors \
-      || fail "R2 upload failed: daily/$ARCHIVE.sha256"
-
-    if [[ "$IS_WEEKLY" == "true" ]]; then
-      aws "${AWS_ENDPOINT_ARGS[@]}" s3 cp "$BACKUP_DIR/weekly/$ARCHIVE" \
-        "s3://${R2_BUCKET}/${R2_PREFIX}/weekly/$ARCHIVE" --only-show-errors \
-        || fail "R2 upload failed: weekly/$ARCHIVE"
-      aws "${AWS_ENDPOINT_ARGS[@]}" s3 cp "$BACKUP_DIR/weekly/$ARCHIVE.sha256" \
-        "s3://${R2_BUCKET}/${R2_PREFIX}/weekly/$ARCHIVE.sha256" --only-show-errors \
-        || fail "R2 upload failed: weekly/$ARCHIVE.sha256"
+case "$UPLOAD_ENABLED" in
+  true|auto)
+    credential_status=0
+    load_backup_r2 || credential_status=$?
+    if [[ "$credential_status" == 0 ]]; then
+      command -v aws >/dev/null || fail "aws CLI not found."
+      upload_backup_bundle "$BACKUP_DIR/daily/$ARCHIVE" "$R2_PREFIX/daily/$ARCHIVE"
+      if [[ "$IS_WEEKLY" == true ]]; then
+        upload_backup_bundle "$BACKUP_DIR/weekly/$ARCHIVE" "$R2_PREFIX/weekly/$ARCHIVE"
+      fi
+      prune_r2_prefix "$R2_PREFIX/daily" "$KEEP_DAILY"
+      prune_r2_prefix "$R2_PREFIX/weekly" "$KEEP_WEEKLY"
+    elif [[ "$credential_status" == 2 && "$UPLOAD_ENABLED" == auto ]]; then
+      log "WARN: No dedicated R2 credential configured. Local-only backup."
+    else
+      fail "A valid dedicated R2 credential is required."
     fi
-
-    # Verify the remote object size matches before pruning anything.
-    REMOTE_SIZE="$(aws "${AWS_ENDPOINT_ARGS[@]}" s3api head-object \
-      --bucket "$R2_BUCKET" --key "${R2_PREFIX}/daily/$ARCHIVE" \
-      --query ContentLength --output text 2>/dev/null || echo "")"
-    [[ "$REMOTE_SIZE" == "$ARCHIVE_SIZE" ]] \
-      || fail "R2 size mismatch for daily/$ARCHIVE (local $ARCHIVE_SIZE, remote ${REMOTE_SIZE:-unknown})"
-
-    log "R2 upload verified: s3://${R2_BUCKET}/${R2_PREFIX}/daily/$ARCHIVE"
-    prune_r2_prefix "${R2_PREFIX}/daily" "$KEEP_DAILY"
-    prune_r2_prefix "${R2_PREFIX}/weekly" "$KEEP_WEEKLY"
-  else
-    log "WARN: R2 credentials missing (checked environment/Infisical and $ENV_FILE) — local-only backup, no upload"
-  fi
-else
-  log "WARN: upload disabled (BACKUP_UPLOAD_ENABLED=false) — local-only backup"
-fi
+    ;;
+  false) log "WARN: upload disabled (BACKUP_UPLOAD_ENABLED=false) — local-only backup" ;;
+  *) fail "Invalid BACKUP_UPLOAD_ENABLED setting." ;;
+esac
 
 # Local retention: keep the newest bundles, delete the rest with sidecars.
 prune_local_dir() {

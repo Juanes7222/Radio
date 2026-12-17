@@ -493,7 +493,7 @@ node dist/index.js   # then curl http://localhost:18888/health
 - `scripts/radio-restore.sh` — restore with sha256 + `integrity_check`
   verification, a safety copy under `/var/backups/radio/pre-restore-*`,
   backend stop/start and health check. Dry usage:
-  `sudo bash scripts/radio-restore.sh --from r2 --date 20260911`.
+  `sudo bash scripts/radio-restore.sh --from=r2 --date=20260911`.
 - Server config lives in Infisical (R2 keys, retention knobs), see
   `scripts/radio-backup.env.example` for the full list. The timer runs
   `backend/dist/run-backup.js`, which loads Infisical and then executes the
