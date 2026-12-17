@@ -59,11 +59,13 @@ if [[ -f "$BACKEND_DIR/.env" ]]; then
 fi
 prepare_backend_data_permissions
 
-if [[ ! -e /etc/radio/backup-r2.env ]]; then
-  install -o root -g root -m 600 /dev/null /etc/radio/backup-r2.env
-fi
-chown root:root /etc/radio/backup-r2.env
-chmod 600 /etc/radio/backup-r2.env
+for credential in /etc/radio/backup-{r2,infisical}.env; do
+  if [[ ! -e "$credential" ]]; then
+    install -o root -g root -m 600 /dev/null "$credential"
+  fi
+  chown root:root "$credential"
+  chmod 600 "$credential"
+done
 
 install -d -o radio-backup -g radio-backup-view -m 2750 /var/backups/radio{,/daily,/weekly}
 find /var/backups/radio -maxdepth 2 -type f \( -name 'radio-*.tar.gz' -o -name 'radio-*.tar.gz.sha256' \) \

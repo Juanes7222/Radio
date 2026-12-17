@@ -30,9 +30,17 @@ const disposable = action === "check" || action === "recovery";
 const project = disposable ? "radio-staging-check-" + randomBytes(4).toString("hex") : "radio-staging";
 const port = process.env.RADIO_STAGING_PORT ?? (action === "check" ? "18766" : "18765");
 const remoteCredentialFile = process.env.RADIO_STAGING_R2_CREDENTIAL_FILE;
+const infisicalCredentialFile = process.env.RADIO_STAGING_INFISICAL_CREDENTIAL_FILE;
+if (action === "check" && remoteCredentialFile && infisicalCredentialFile) {
+  throw new Error("Choose either the staging Infisical identity or a direct R2 credential.");
+}
 const remoteCredentials = action === "check" && remoteCredentialFile
   ? readStagingR2Credential(remoteCredentialFile)
   : null;
+const infisicalCredentials = action === "check" && infisicalCredentialFile
+  ? readStagingInfisicalCredential(infisicalCredentialFile)
+  : null;
+const useRemoteStorage = remoteCredentials !== null || infisicalCredentials !== null;
 const accessKey = "GK" + randomBytes(16).toString("hex");
 const secretKey = randomBytes(32).toString("hex");
 if (!/^\d{4,5}$/.test(port) || Number(port) < 1024 || Number(port) > 65535) {
@@ -66,14 +74,51 @@ function readStagingR2Credential(file: string): string[] {
   ];
 }
 
+function readStagingInfisicalCredential(file: string): string[] {
+  const {
+    INFISICAL_CLIENT_ID,
+    INFISICAL_CLIENT_SECRET,
+    INFISICAL_PROJECT_ID,
+    INFISICAL_ENVIRONMENT,
+    BACKUP_R2_EXPECTED_ACCOUNT_ID,
+    BACKUP_R2_EXPECTED_BUCKET,
+  } = parseEnv(readFileSync(file, "utf8"));
+  const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+  if (
+    !INFISICAL_CLIENT_ID || !uuid.test(INFISICAL_CLIENT_ID) ||
+    !INFISICAL_PROJECT_ID || !uuid.test(INFISICAL_PROJECT_ID) ||
+    !INFISICAL_CLIENT_SECRET || !/^[A-Za-z0-9._~-]+$/.test(INFISICAL_CLIENT_SECRET) ||
+    INFISICAL_ENVIRONMENT !== "staging" ||
+    !BACKUP_R2_EXPECTED_ACCOUNT_ID || !/^[a-f0-9]{32}$/.test(BACKUP_R2_EXPECTED_ACCOUNT_ID) ||
+    !BACKUP_R2_EXPECTED_BUCKET || !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(BACKUP_R2_EXPECTED_BUCKET) ||
+    !BACKUP_R2_EXPECTED_BUCKET.split("-").includes("staging")
+  ) {
+    throw new Error("Use a dedicated Infisical identity for the staging environment and a staging R2 bucket.");
+  }
+  return [
+    `INFISICAL_CLIENT_ID=${INFISICAL_CLIENT_ID}`,
+    `INFISICAL_CLIENT_SECRET=${INFISICAL_CLIENT_SECRET}`,
+    `INFISICAL_PROJECT_ID=${INFISICAL_PROJECT_ID}`,
+    `INFISICAL_ENVIRONMENT=${INFISICAL_ENVIRONMENT}`,
+    `BACKUP_R2_EXPECTED_ACCOUNT_ID=${BACKUP_R2_EXPECTED_ACCOUNT_ID}`,
+    `BACKUP_R2_EXPECTED_BUCKET=${BACKUP_R2_EXPECTED_BUCKET}`,
+  ];
+}
+
 function compose(args: string[], input?: string): void {
   const result = spawnSync("docker", [
     "--context", dockerContext, "compose", "--env-file", "scripts/staging/compose.env",
     "-p", project, "-f", "docker-compose.staging.yml",
-    ...(remoteCredentials ? ["-f", "scripts/staging/r2.compose.yml"] : []), ...args,
+    ...(useRemoteStorage ? ["-f", "scripts/staging/r2.compose.yml"] : []), ...args,
   ], {
     cwd: root,
-    env: { ...process.env, RADIO_STAGING_PORT: port, RADIO_STAGING_ACCESS_KEY: accessKey, RADIO_STAGING_SECRET_KEY: secretKey },
+    env: {
+      ...process.env,
+      RADIO_STAGING_PORT: port,
+      RADIO_STAGING_ACCESS_KEY: accessKey,
+      RADIO_STAGING_SECRET_KEY: secretKey,
+      RADIO_STAGING_BACKUP_PREFIX: useRemoteStorage ? project : "",
+    },
     stdio: [input === undefined ? "ignore" : "pipe", "inherit", "inherit"],
     input,
     timeout: 600_000,
@@ -93,21 +138,22 @@ if (action === "down") {
       const fixture = readFileSync(new URL("azuracast-init.sh", import.meta.url), "utf8").replace(/\r\n/g, "\n");
       compose(["exec", "-T", "azuracast", "sh", "-s"], fixture);
       compose(["build", "radio"]);
-      const credentials = remoteCredentials ?? [
+      const credentials = infisicalCredentials ?? remoteCredentials ?? [
         "R2_ACCESS_KEY_ID=" + accessKey,
         "R2_SECRET_ACCESS_KEY=" + secretKey,
         "R2_BUCKET=radio-staging-backups",
         "R2_ENDPOINT=http://storage:3900",
         "R2_PREFIX=staging",
       ];
-      compose(["run", "--rm", "--no-deps", "-T", "permissions", "bash", "/app/scripts/staging/permissions.sh", "--load-credentials"], credentials.join("\n") + "\n");
+      const loadMode = infisicalCredentials ? "--load-infisical" : "--load-credentials";
+      compose(["run", "--rm", "--no-deps", "-T", "permissions", "bash", "/app/scripts/staging/permissions.sh", loadMode], credentials.join("\n") + "\n");
       compose(["up", "-d", "--wait", "--wait-timeout", "150", "radio", "gateway"]);
       if (action === "check") {
-        if (!remoteCredentials) compose(["exec", "-T", "storage", "/garage", "bucket", "create", "radio-staging-outside"]);
+        if (!useRemoteStorage) compose(["exec", "-T", "storage", "/garage", "bucket", "create", "radio-staging-outside"]);
         compose(["exec", "-T", "radio", "node", "--disable-warning=ExperimentalWarning", "staging-check.ts"]);
         compose(["exec", "-T", "backup", "bash", "-euc", [
           'source /app/scripts/lib.sh; source /app/scripts/radio-backup-r2.sh; load_backup_r2',
-          ...(!remoteCredentials ? [
+          ...(!useRemoteStorage ? [
             'if result=$(backup_r2_aws s3api list-objects-v2 --bucket radio-staging-outside 2>&1); then exit 1; fi',
             'grep -Eq "AccessDenied|Forbidden" <<< "$result"',
           ] : []),

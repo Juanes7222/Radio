@@ -42,6 +42,7 @@ async function backupFromPanel(supervisor: Record<string, string>, dj: Record<st
   await prisma.$executeRaw`INSERT INTO staging_backup_probe (value) VALUES ('before-backup')`;
   assert.equal(process.env.CREDENTIALS_DIRECTORY, undefined);
   await assert.rejects(readFile("/run/staging-credentials/radio-backup-r2.env"), { code: "ENOENT" });
+  await assert.rejects(readFile("/run/staging-credentials/radio-backup-infisical.env"), { code: "ENOENT" });
   await request(endpoint + "/run", 401, { method: "POST" });
   await request(endpoint + "/run", 403, { method: "POST", headers: dj });
   await request(endpoint + "/run", 202, { method: "POST", headers: supervisor });

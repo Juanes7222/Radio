@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
 
 load_backup_r2() {
-  local file=/etc/radio/backup-r2.env key value
+  local file=/etc/radio/backup-r2.env identity=/etc/radio/backup-infisical.env credentials key value
   if [[ -n ${CREDENTIALS_DIRECTORY:-} ]]; then
     file="$CREDENTIALS_DIRECTORY/radio-backup-r2.env"
+    identity="$CREDENTIALS_DIRECTORY/radio-backup-infisical.env"
   fi
   unset R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET R2_ENDPOINT R2_PREFIX
-  [[ -s "$file" ]] || return 2
+  if [[ -s "$identity" ]]; then
+    credentials=$(node "${BACKUP_R2_RESOLVER:-$BACKEND_DIR/dist/run-backup.js}" --r2-credentials "$identity") || return 1
+  else
+    [[ -s "$file" ]] || return 2
+    credentials=$(cat -- "$file") || return 1
+  fi
   while IFS='=' read -r key value || [[ -n "$key" ]]; do
     key=${key%$'\r'}
     case "$key" in
@@ -20,7 +26,7 @@ load_backup_r2() {
       return 1
     fi
     printf -v "$key" '%s' "$value"
-  done < "$file"
+  done <<< "$credentials"
 
   if [[ ! ${R2_ACCESS_KEY_ID:-} || ! ${R2_SECRET_ACCESS_KEY:-} ||
         ! ${R2_BUCKET:-} =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$ ||
@@ -29,7 +35,7 @@ load_backup_r2() {
     return 1
   fi
   R2_ENDPOINT=${R2_ENDPOINT:-https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com}
-  R2_PREFIX=${R2_PREFIX:-radio}
+  R2_PREFIX=${BACKUP_R2_PREFIX:-${R2_PREFIX:-radio}}
   if [[ ! "$R2_ENDPOINT" =~ ^https?://[a-zA-Z0-9.-]+(:[0-9]+)?$ ||
         ! "$R2_PREFIX" =~ ^[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$ ]]; then
     error "Invalid R2 endpoint or object prefix."

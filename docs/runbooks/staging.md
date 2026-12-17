@@ -24,6 +24,12 @@ La prueba automática usa Garage por defecto. Para probar Cloudflare R2, crea un
 
 Para un host con systemd, instala ese archivo como `/etc/radio/backup-r2.env`, con propietario `root:root` y modo `0600`. Configura `BACKUP_UPLOAD_ENABLED=true` en `/etc/radio/backup.env` para exigir la verificación remota.
 
+Para leer la credencial directamente desde Infisical, guarda los cuatro campos `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` y `R2_BUCKET` en la raíz de **Staging** de un proyecto exclusivo para backups. Crea una identidad de máquina de solo lectura en ese proyecto y configura [su archivo de arranque](../../scripts/radio-backup-infisical.env.example) fuera del checkout. Pasa su ruta mediante `RADIO_STAGING_INFISICAL_CREDENTIAL_FILE` a `pnpm staging:check`. Para systemd, instala ese archivo en `/etc/radio/backup-infisical.env` con modo `0600` y aplica la unidad actualizada. Cuando hay una identidad dedicada, cada backup y restauración remota consulta Infisical y un error de autenticación detiene la operación.
+
+Para rotar la clave R2, emite un token nuevo con el mismo alcance, actualiza `R2_ACCESS_KEY_ID` y `R2_SECRET_ACCESS_KEY` juntos en Infisical y comprueba una subida y restauración desde el panel antes de revocar el token anterior.
+
+Fija el ID de cuenta de Cloudflare y el nombre del bucket en el archivo de arranque. El servicio rechaza credenciales de otra cuenta aunque el bucket tenga el mismo nombre.
+
 ## Inspección local
 
 ```sh

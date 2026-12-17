@@ -14,6 +14,7 @@ WorkingDirectory=/var/www/radio/backend
 # Non-secret backup settings are separate from the service credential.
 EnvironmentFile=-/etc/radio/backup.env
 LoadCredential=radio-backup-r2.env:/etc/radio/backup-r2.env
+LoadCredential=radio-backup-infisical.env:/etc/radio/backup-infisical.env
 ExecStart=/usr/bin/node /var/www/radio/backend/dist/run-backup.js
 StandardOutput=journal
 StandardError=journal

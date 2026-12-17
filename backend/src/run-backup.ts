@@ -21,6 +21,17 @@ function resolveScriptPath(): string {
 }
 
 async function main(): Promise<void> {
+  if (process.argv[2] === "--r2-credentials") {
+    try {
+      const { resolveBackupR2Credentials } = await import("./config/backupR2Credentials");
+      process.stdout.write(await resolveBackupR2Credentials(process.argv[3]));
+    } catch {
+      console.error("[run-backup] Could not load the dedicated R2 credential from Infisical.");
+      process.exitCode = 1;
+    }
+    return;
+  }
+
   const script = resolveScriptPath();
   if (!fs.existsSync(script)) {
     console.error(`[run-backup] Backup script not found: ${script}`);

@@ -51,6 +51,8 @@ services:
     environment:
       <<: *backup-environment
       BACKUP_UPLOAD_ENABLED: "true"
+      BACKUP_R2_RESOLVER: /app/backend/dist/run-backup.js
+      BACKUP_R2_PREFIX: ${RADIO_STAGING_BACKUP_PREFIX:-}
       CREDENTIALS_DIRECTORY: /run/staging-credentials
     depends_on:
       permissions:
