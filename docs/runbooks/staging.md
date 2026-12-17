@@ -10,7 +10,9 @@ pnpm staging:check
 
 Cada ejecución crea un proyecto de Compose independiente y utiliza el puerto local 18766. Los contenedores y su volumen se eliminan al terminar. Si falla una comprobación, el comando devuelve un código de error y muestra los últimos mensajes de los servicios.
 
-El mismo comando corre en GitHub Actions cuando una PR modifica el backend o el entorno. También se puede ejecutar manualmente desde el workflow **Radio staging**.
+El mismo comando corre en GitHub Actions cuando una PR modifica el backend, el despliegue o el entorno. También se puede ejecutar manualmente desde el workflow **Radio staging**.
+
+Para probar solo despliegue y recuperación, ejecuta `node scripts/staging/run.ts recovery`. Usa un contenedor descartable con un repositorio Git local y una base SQLite ficticia. Simula la compilación, systemd, Nginx y las respuestas HTTP. Prueba dos despliegues parciales del mismo commit, un fallo temprano de instalación, la recuperación tras fallar la comprobación del backend y la restauración de una copia con escrituras confirmadas en el WAL.
 
 ## Inspección local
 

@@ -50,7 +50,6 @@ function withGoogleServices(config) {
   }
   const out = path.join(__dirname, '..', 'google-services.json');
   fs.writeFileSync(out, JSON.stringify(parsed, null, 2));
-  console.log(`[withGoogleServices] google-services.json written to ${out}`);
   return config;
 }
 

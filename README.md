@@ -225,7 +225,9 @@ sudo bash scripts/setup.sh --panel-pass <password> --certbot-email <email>   # o
 sudo bash scripts/deploy.sh [--backend] [--frontend] [--force]
 ```
 
-`setup.sh` installs system packages, Node, Nginx with TLS for both station domains, the systemd units and the backup timer. `deploy.sh` pulls, audits changed dependencies, builds, migrates, restarts, polls `/health` and restores the previous build if anything fails.
+`setup.sh` installs system packages, Node, Nginx with TLS for both station domains, the systemd units and the backup timer. `deploy.sh` records the last successful commit for the backend, frontend and Nginx in `/var/lib/radio/deploy/commits`. Deployment and restore share a lock that stays held through recovery. After a failed deployment, the script restores the affected build and Nginx files and checks the backend if it has a previous build. Database migrations, the checkout and installed dependencies may already have changed.
+
+Backend deploys seed the published Bible translation after migrations. Frontend deploys read the published translation during catalog export. If the translation is missing, run a backend deployment or `pnpm --filter @radio/backend run seed:bible:published` from the server checkout before publishing the frontend. Use `--frontend --force` to refresh the catalog from the same commit.
 
 ### Health and backups
 

@@ -11,6 +11,13 @@
 !packages/types/**
 !packages/infisical-config/
 !packages/infisical-config/**
+!scripts/
+!scripts/deploy.sh
+!scripts/lib.sh
+!scripts/radio-backup.sh
+!scripts/radio-restore.sh
+!scripts/staging/
+!scripts/staging/recovery.sh
 **/node_modules
 **/dist
 **/.env*

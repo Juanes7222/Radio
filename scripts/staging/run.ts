@@ -5,7 +5,9 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const action = process.argv[2] ?? "check";
-if (!["check", "up", "down"].includes(action)) throw new Error("Use check, up or down.");
+if (!["check", "recovery", "up", "down"].includes(action)) {
+  throw new Error("Use check, recovery, up or down.");
+}
 
 const context = spawnSync("docker", ["context", "show"], { encoding: "utf8" });
 if (context.status !== 0) throw new Error("Docker is required.");
@@ -23,7 +25,8 @@ if (
   throw new Error("This staging command requires a local Docker context.");
 }
 
-const project = action === "check" ? "radio-staging-check-" + randomBytes(4).toString("hex") : "radio-staging";
+const disposable = action === "check" || action === "recovery";
+const project = disposable ? "radio-staging-check-" + randomBytes(4).toString("hex") : "radio-staging";
 const port = process.env.RADIO_STAGING_PORT ?? (action === "check" ? "18766" : "18765");
 if (!/^\d{4,5}$/.test(port) || Number(port) < 1024 || Number(port) > 65535) {
   throw new Error("RADIO_STAGING_PORT must be a local port from 1024 to 65535.");
@@ -47,19 +50,24 @@ if (action === "down") {
   compose(["down", "--volumes"]);
 } else {
   try {
-    compose(["up", "-d", "--wait", "--wait-timeout", "150", "azuracast"]);
-    const fixture = readFileSync(new URL("azuracast-init.sh", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-    compose(["exec", "-T", "azuracast", "sh", "-s"], fixture);
-    compose(["up", "-d", "--build", "--wait", "--wait-timeout", "150", "radio", "gateway"]);
-    if (action === "check") {
-      compose(["exec", "-T", "radio", "node", "--disable-warning=ExperimentalWarning", "staging-check.ts"]);
-    } else {
-      console.log("Preproducción de Radio disponible en http://127.0.0.1:" + port);
+    if (disposable) {
+      compose(["run", "--rm", "--no-deps", "--build", "recovery"]);
+    }
+    if (action !== "recovery") {
+      compose(["up", "-d", "--wait", "--wait-timeout", "150", "azuracast"]);
+      const fixture = readFileSync(new URL("azuracast-init.sh", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+      compose(["exec", "-T", "azuracast", "sh", "-s"], fixture);
+      compose(["up", "-d", "--build", "--wait", "--wait-timeout", "150", "radio", "gateway"]);
+      if (action === "check") {
+        compose(["exec", "-T", "radio", "node", "--disable-warning=ExperimentalWarning", "staging-check.ts"]);
+      } else {
+        console.log("Preproducción de Radio disponible en http://127.0.0.1:" + port);
+      }
     }
   } catch (error) {
     try { compose(["logs", "--tail", "40"]); } catch {}
     throw error;
   } finally {
-    if (action === "check") compose(["down", "--volumes"]);
+    if (disposable) compose(["down", "--volumes"]);
   }
 }

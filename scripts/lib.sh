@@ -45,6 +45,14 @@ require_root() {
   fi
 }
 
+acquire_deployment_lock() {
+  exec 9>/run/lock/radio-deploy.lock
+  if ! flock -n 9; then
+    error "Another deployment or restore is running."
+    exit 1
+  fi
+}
+
 apply_permissions() {
   local deploy_backend="${1:-false}"
   local deploy_frontend="${2:-false}"

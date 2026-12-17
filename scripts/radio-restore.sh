@@ -82,10 +82,28 @@ case "$FROM" in
 esac
 
 require_root
+command -v flock >/dev/null || { error "flock not found"; exit 1; }
+command -v sqlite3 >/dev/null || { error "sqlite3 not found"; exit 1; }
+acquire_deployment_lock
 mkdir -p "$BACKUP_DIR"
 
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+REPLACEMENT_DB=""
+RESTART_PREVIOUS=false
+cleanup() {
+  local status=$?
+  trap - EXIT
+  trap '' INT TERM
+  if [[ "$RESTART_PREVIOUS" == "true" ]]; then
+    systemctl start "$BACKEND_SERVICE" || error "Could not restart the original backend."
+  fi
+  [[ -z "$REPLACEMENT_DB" ]] || rm -f -- "$REPLACEMENT_DB"
+  rm -rf -- "$WORK"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 pick_local() {
   local pattern="radio-"
@@ -167,29 +185,46 @@ if [[ "$ASSUME_YES" != "true" ]]; then
   [[ "$confirm" == "RESTORE" ]] || { echo "Aborted."; exit 1; }
 fi
 
-SAFETY="$BACKUP_DIR/pre-restore-$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$SAFETY"
-[[ -f "$DB_FILE" ]] && cp -a "$DB_FILE" "$SAFETY/dev.db"
+REPLACEMENT_DB="$(mktemp "$(dirname "$DB_FILE")/.restore.XXXXXX")"
+cat "$WORK/dev.db" > "$REPLACEMENT_DB"
+
+MANAGED_BY_SYSTEMD=false
+if command -v systemctl >/dev/null \
+  && systemctl list-unit-files "$BACKEND_SERVICE.service" --no-legend | grep -q "^$BACKEND_SERVICE\.service"; then
+  MANAGED_BY_SYSTEMD=true
+  if systemctl is-active --quiet "$BACKEND_SERVICE"; then
+    RESTART_PREVIOUS=true
+  fi
+  echo "Stopping radio-backend..."
+  systemctl stop "$BACKEND_SERVICE"
+fi
+
+SAFETY="$(mktemp -d "$BACKUP_DIR/pre-restore-$(date +%Y%m%d-%H%M%S).XXXXXX")"
+if [[ -f "$DB_FILE" ]]; then
+  # Include committed WAL frames even if the previous process did not checkpoint.
+  sqlite3 "$DB_FILE" ".backup '$SAFETY/dev.db'"
+  [[ "$(sqlite3 "$SAFETY/dev.db" 'PRAGMA integrity_check;')" == "ok" ]] \
+    || { error "Integrity check failed on the pre-restore snapshot."; exit 1; }
+  [[ "$(sqlite3 "$DB_FILE" 'PRAGMA wal_checkpoint(TRUNCATE);')" == '0|'* ]] \
+    || { error "Could not checkpoint the current database. Stop all SQLite writers before restoring."; exit 1; }
+  chmod --reference="$DB_FILE" "$REPLACEMENT_DB"
+  chown --reference="$DB_FILE" "$REPLACEMENT_DB"
+fi
 [[ -d "$RELEASES_DIR" ]] && cp -a "$RELEASES_DIR" "$SAFETY/worker-releases"
 for sub in notice-images notice-videos; do
   for base in "$BACKEND_DIR/storage" "$BACKEND_DIR/backend/storage"; do
     [[ -d "$base/$sub" ]] && cp -a "$base/$sub" "$SAFETY/$sub"
   done
 done
-chmod -R 600 "$SAFETY"
 echo "Safety copy: $SAFETY"
 
-MANAGED_BY_SYSTEMD="false"
-if command -v systemctl >/dev/null \
-  && systemctl list-unit-files 2>/dev/null | grep -q "^radio-backend"; then
-  MANAGED_BY_SYSTEMD="true"
-  echo "Stopping radio-backend..."
-  systemctl stop "$BACKEND_SERVICE"
-fi
-
-# cat > keeps the existing inode, owner and permissions of dev.db.
-cat "$WORK/dev.db" > "$DB_FILE"
+# Remove the checkpointed sidecars before replacing the file they belonged to.
+trap '' INT TERM
 rm -f "$DB_FILE-shm" "$DB_FILE-wal"
+mv -f -- "$REPLACEMENT_DB" "$DB_FILE"
+RESTART_PREVIOUS=false
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 if [[ -d "$WORK/worker-releases" ]]; then
   mkdir -p "$RELEASES_DIR"

@@ -9,6 +9,7 @@ const lines = readFileSync(join(__dirname, "..", "..", "..", "scripts", "deploy.
 const TYPES_BUILD = '--filter "$TYPES_PACKAGE" run build';
 const INFISICAL_BUILD = '--filter "$INFISICAL_PACKAGE" run build';
 const PRISMA_GENERATE = "run prisma:generate";
+const PUBLISHED_SEED = "run seed:bible:published";
 const CATALOG_EXPORT = "run catalog:export";
 const WEB_BUILD = '--filter "$WEB_PACKAGE" run build';
 
@@ -106,6 +107,15 @@ describe("the deploy wiring of the catalog export", () => {
     expect(exportLine).toBeLessThan(lineOf(WEB_BUILD));
     expect(blocksAround(exportLine).some((block) => block.includes("DEPLOY_FRONTEND"))).toBe(true);
     expect(blocksAround(exportLine).some((block) => block.includes("DEPLOY_BACKEND"))).toBe(false);
+  });
+
+  it("seeds the published translation only in the backend path after migrations", () => {
+    const seedLine = lineOf(PUBLISHED_SEED);
+
+    expect(seedLine).toBeGreaterThan(lineOf("run prisma:migrate:deploy"));
+    expect(seedLine).toBeLessThan(lineOf(CATALOG_EXPORT));
+    expect(blocksAround(seedLine)).toContain('if [[ "$DEPLOY_BACKEND" == "true" ]]; then');
+    expect(blocksAround(seedLine).some((block) => block.includes("DEPLOY_FRONTEND"))).toBe(false);
   });
 
   it("builds what the export imports outside the backend-only block", () => {

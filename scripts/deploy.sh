@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# deploy.sh — Zero-downtime release deployment
+# deploy.sh — In-place deployment with build recovery
 #
 # Pulls the latest code, builds the targets, applies DB migrations, reloads
 # Nginx if its config changed, restarts the backend, and verifies liveness.
-# On any failure the previous build is restored automatically.
+# Restores the previous build on failure after deployment changes begin.
 #
 # USAGE:
 #   bash deploy.sh [--backend] [--frontend] [--skip-audit] [--force]
@@ -25,7 +25,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib.sh"
 
 DEPLOY_LOG="/var/log/radio-deploy.log"
-LOCK_FILE="/tmp/radio-deploy.lock"
+DEPLOY_STATE_DIR="/var/lib/radio/deploy"
+DEPLOY_STATE="$DEPLOY_STATE_DIR/commits"
+LEGACY_NGINX_SITE="/etc/nginx/sites-enabled/radio.conf"
 
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:3000/health}"
 HEALTH_RETRIES="${HEALTH_RETRIES:-15}"
@@ -62,6 +64,7 @@ SKIP_AUDIT=false
 FORCE_DEPLOY=false
 DEPLOY_BACKEND=false
 DEPLOY_FRONTEND=false
+DEPLOY_NGINX=false
 
 usage() {
   cat <<'EOF'
@@ -98,6 +101,7 @@ command -v "$PNPM_BIN" >/dev/null || { error "pnpm not found"; exit 1; }
 command -v git >/dev/null || { error "git not found"; exit 1; }
 command -v curl >/dev/null || { error "curl not found"; exit 1; }
 command -v systemctl >/dev/null || { error "systemctl not found"; exit 1; }
+command -v flock >/dev/null || { error "flock not found"; exit 1; }
 
 # The web build uses react-router 8, which requires Node >=22.22.0. Fail early
 # with a clear message instead of a confusing build error mid-deploy.
@@ -108,24 +112,24 @@ if [[ "$DEPLOY_FRONTEND" == "true" ]]; then
   fi
 fi
 
-# Simple lock with stale-file cleanup
-if [[ -f "$LOCK_FILE" ]]; then
-  LOCK_PID="$(cat "$LOCK_FILE" 2>/dev/null || echo '?')"
-  error "Another deploy is already running (PID: $LOCK_PID). Aborting."
-  exit 1
-fi
-echo "$$" > "$LOCK_FILE"
+acquire_deployment_lock
 
 DEPLOY_START="$(date '+%Y-%m-%d %H:%M:%S')"
 BACKUP_BACKEND=""
 BACKUP_WEB=""
-NGINX_RELOADED=false
 NGINX_BACKUP_DIR=""
+PENDING_STATE=""
+BACKEND_BUILD_STARTED=false
+BACKEND_RESTART_ATTEMPTED=false
+WEB_BUILD_STARTED=false
+NGINX_UPDATE_STARTED=false
+MIGRATION_STARTED=false
 
 target_label() {
   local labels=()
   [[ "$DEPLOY_BACKEND" == "true" ]] && labels+=("backend")
   [[ "$DEPLOY_FRONTEND" == "true" ]] && labels+=("frontend")
+  [[ "$DEPLOY_NGINX" == "true" ]] && labels+=("nginx")
   echo "${labels[*]}"
 }
 
@@ -151,61 +155,104 @@ dump_backend_debug() {
   journalctl -u "$BACKEND_SERVICE" -n 100 --no-pager || true
 }
 
+wait_for_backend() {
+  local attempt
+  for ((attempt = 1; attempt <= HEALTH_RETRIES; attempt++)); do
+    if curl -fsS --max-time 3 "$HEALTH_URL" >/dev/null; then
+      info "Health check OK (attempt $attempt)."
+      return 0
+    fi
+    if ((attempt < HEALTH_RETRIES)); then
+      info "Attempt $attempt/$HEALTH_RETRIES — waiting ${HEALTH_INTERVAL}s..."
+      sleep "$HEALTH_INTERVAL"
+    fi
+  done
+  dump_backend_debug
+  return 1
+}
+
+restore_path() {
+  local backup="$1" target="$2"
+  rm -rf -- "$target" || return 1
+  if [[ -e "$backup" || -L "$backup" ]]; then
+    cp -a -- "$backup" "$target" || return 1
+  fi
+}
+
+save_path() {
+  if [[ -e "$1" || -L "$1" ]]; then
+    cp -a -- "$1" "$2"
+  fi
+}
+
 rollback() {
+  local failed=false
   warn "══ ROLLBACK STARTED ═════════════════════════════"
 
-  if [[ -n "$BACKUP_BACKEND" ]] && [[ -d "$BACKUP_BACKEND" ]]; then
+  if [[ "$MIGRATION_STARTED" == "true" ]]; then
+    warn "  Database changes may have been applied. Check migration status and schema compatibility."
+  fi
+
+  if [[ "$BACKEND_BUILD_STARTED" == "true" ]]; then
     warn "  Restoring backend build..."
-    rm -rf "$BACKEND_DIR/dist"
-    mv "$BACKUP_BACKEND" "$BACKEND_DIR/dist" \
-      || { warn "  mv failed; removing orphaned backup..."; rm -rf "$BACKUP_BACKEND" || true; }
+    if [[ "$BACKEND_RESTART_ATTEMPTED" == "true" && -z "$BACKUP_BACKEND" ]]; then
+      systemctl stop "$BACKEND_SERVICE" || failed=true
+    fi
+    if restore_path "${BACKUP_BACKEND:+$BACKUP_BACKEND/dist}" "$BACKEND_DIR/dist"; then
+      if [[ -n "$BACKUP_BACKEND" ]]; then
+        warn "  Restarting backend with previous build..."
+        systemctl restart "$BACKEND_SERVICE" && wait_for_backend || failed=true
+      fi
+    else
+      failed=true
+    fi
   fi
 
-  if [[ -n "$BACKUP_WEB" ]] && [[ -d "$BACKUP_WEB" ]]; then
+  if [[ "$WEB_BUILD_STARTED" == "true" ]]; then
     warn "  Restoring web build..."
-    rm -rf "$FRONTEND_DIR/dist"
-    mv "$BACKUP_WEB" "$FRONTEND_DIR/dist" \
-      || { warn "  mv failed; removing orphaned backup..."; rm -rf "$BACKUP_WEB" || true; }
+    restore_path "${BACKUP_WEB:+$BACKUP_WEB/dist}" "$FRONTEND_DIR/dist" || failed=true
   fi
 
-  if [[ -n "$NGINX_BACKUP_DIR" ]] && [[ -d "$NGINX_BACKUP_DIR" ]]; then
+  if [[ "$NGINX_UPDATE_STARTED" == "true" ]]; then
     warn "  Restoring Nginx configuration..."
-    if [[ -f "${NGINX_CONF}.bak" ]]; then
-      cp "${NGINX_CONF}.bak" "$NGINX_CONF"
-    fi
-    if [[ -d "$NGINX_BACKUP_DIR/radio" ]]; then
-      rm -rf "$NGINX_RADIO_DIR"
-      cp -r "$NGINX_BACKUP_DIR/radio" "$NGINX_RADIO_DIR"
-    fi
-    if [[ -f "$NGINX_BACKUP_DIR/radio-global.conf" ]]; then
-      cp "$NGINX_BACKUP_DIR/radio-global.conf" "$NGINX_GLOBAL_CONF"
-    fi
-    rm -rf "$NGINX_BACKUP_DIR"
-    nginx -t 2>/dev/null && systemctl reload nginx || true
+    restore_path "$NGINX_BACKUP_DIR/site" "$NGINX_CONF" || failed=true
+    restore_path "$NGINX_BACKUP_DIR/radio" "$NGINX_RADIO_DIR" || failed=true
+    restore_path "$NGINX_BACKUP_DIR/global" "$NGINX_GLOBAL_CONF" || failed=true
+    restore_path "$NGINX_BACKUP_DIR/legacy" "$LEGACY_NGINX_SITE" || failed=true
+    nginx -t && systemctl reload nginx || failed=true
   fi
 
-  if [[ "$DEPLOY_BACKEND" == "true" ]]; then
-    warn "  Restarting backend with previous version..."
-    systemctl restart "$BACKEND_SERVICE" || true
+  if [[ "$failed" == "true" ]]; then
+    error "Rollback could not be verified. Backups kept: ${BACKUP_BACKEND:-none}, ${BACKUP_WEB:-none}, ${NGINX_BACKUP_DIR:-none}."
+    return 1
   fi
-
-  apply_permissions "$DEPLOY_BACKEND" "$DEPLOY_FRONTEND"
-
-  warn "Rollback completed. Manual verification recommended."
-  warn "  journalctl -u $BACKEND_SERVICE -n 50"
-  warn "═════════════════════════════════════════════════"
+  warn "Previous deploy files restored."
 }
 
 cleanup() {
   local exit_code=$?
-  rm -f "$LOCK_FILE"
+  trap - EXIT
+  trap '' INT TERM
   if [[ $exit_code -ne 0 ]]; then
-    error "Deploy failed (exit code: $exit_code). Starting rollback..."
-    echo "[$DEPLOY_START → $(date '+%Y-%m-%d %H:%M:%S')] FAILED (exit: $exit_code)" >> "$DEPLOY_LOG"
-    rollback
+    error "Deploy failed (exit code: $exit_code)." || true
+    echo "[$DEPLOY_START → $(date '+%Y-%m-%d %H:%M:%S')] FAILED (exit: $exit_code)" >> "$DEPLOY_LOG" || true
+    if [[ "$BACKEND_BUILD_STARTED" == "true" || "$WEB_BUILD_STARTED" == "true" || "$NGINX_UPDATE_STARTED" == "true" ]]; then
+      if ! rollback; then
+        rm -f -- "$DEPLOY_STATE"
+        [[ -z "$PENDING_STATE" ]] || rm -f -- "$PENDING_STATE"
+        exit "$exit_code"
+      fi
+    fi
   fi
+  [[ -z "$PENDING_STATE" ]] || rm -f -- "$PENDING_STATE"
+  [[ -z "$BACKUP_BACKEND" ]] || rm -rf -- "$BACKUP_BACKEND"
+  [[ -z "$BACKUP_WEB" ]] || rm -rf -- "$BACKUP_WEB"
+  [[ -z "$NGINX_BACKUP_DIR" ]] || rm -rf -- "$NGINX_BACKUP_DIR"
+  exit "$exit_code"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 echo "" >> "$DEPLOY_LOG"
 echo "═══════════════════════════════════════════" >> "$DEPLOY_LOG"
@@ -231,13 +278,37 @@ BEFORE_HASH="$(git rev-parse HEAD)"
 git fetch --quiet origin
 REMOTE_HASH="$(git rev-parse @{u})"
 
-if [[ "$BEFORE_HASH" == "$REMOTE_HASH" && "$FORCE_DEPLOY" == "false" ]]; then
-  info "No new commits detected (${BEFORE_HASH:0:8})."
+DEPLOYED_COMMITS=()
+if [[ -f "$DEPLOY_STATE" ]]; then
+  mapfile -t DEPLOYED_COMMITS < "$DEPLOY_STATE"
+fi
+BACKEND_HASH="${DEPLOYED_COMMITS[0]:-}"
+WEB_HASH="${DEPLOYED_COMMITS[1]:-}"
+NGINX_HASH="${DEPLOYED_COMMITS[2]:-}"
+DEPLOY_NGINX=true
+
+if [[ "$FORCE_DEPLOY" == "false" ]]; then
+  if [[ "$BACKEND_HASH" == "$REMOTE_HASH" ]]; then
+    DEPLOY_BACKEND=false
+  fi
+  if [[ "$WEB_HASH" == "$REMOTE_HASH" ]]; then
+    DEPLOY_FRONTEND=false
+  fi
+  if [[ -n "$NGINX_HASH" && ! -e "$LEGACY_NGINX_SITE" && ! -L "$LEGACY_NGINX_SITE" ]] &&
+     git diff --quiet "$NGINX_HASH" "$REMOTE_HASH" -- scripts/nginx/
+  then
+    DEPLOY_NGINX=false
+  fi
+fi
+
+if [[ "$DEPLOY_BACKEND" == "false" && "$DEPLOY_FRONTEND" == "false" && "$DEPLOY_NGINX" == "false" ]]; then
+  info "Requested targets already deployed (${REMOTE_HASH:0:8})."
   info "Use --force to deploy anyway."
   exit 0
 fi
 
-git reset --hard "@{u}"
+mkdir -p "$DEPLOY_STATE_DIR"
+git reset --hard "$REMOTE_HASH"
 git submodule update --init --recursive
 AFTER_HASH="$(git rev-parse HEAD)"
 info "Updated: ${BEFORE_HASH:0:8} → ${AFTER_HASH:0:8}"
@@ -251,11 +322,21 @@ done
 # ------------------------------------------------------------------------------
 step "3/8 — Dependency audit"
 
+deployment_dependencies_changed() {
+  local deployed_hash="$1" changed_files
+  if [[ -z "$deployed_hash" ]] || ! changed_files="$(git diff --name-only "$deployed_hash" "$AFTER_HASH")"; then
+    return 0
+  fi
+  grep -qE '(^|/)(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$' <<< "$changed_files"
+}
+
 if [[ "$SKIP_AUDIT" == "true" ]]; then
   warn "Audit skipped via --skip-audit. Proceed with caution."
 else
-  if git diff --name-only "$BEFORE_HASH" "$AFTER_HASH" | grep -qE '(^|/)(package\.json|pnpm-lock\.yaml)$'; then
-    info "Dependency files changed — running pnpm audit..."
+  if { [[ "$DEPLOY_BACKEND" == "true" ]] && deployment_dependencies_changed "$BACKEND_HASH"; } ||
+     { [[ "$DEPLOY_FRONTEND" == "true" ]] && deployment_dependencies_changed "$WEB_HASH"; }
+  then
+    info "Dependency files changed or first deploy — running pnpm audit..."
     AUDIT_FILE="$(mktemp)"
     "$PNPM_BIN" audit --json >"$AUDIT_FILE" 2>/dev/null || true
     export DEPLOY_BACKEND DEPLOY_FRONTEND
@@ -320,7 +401,11 @@ fi
 # Step 4 — Install dependencies
 # ------------------------------------------------------------------------------
 step "4/8 — Installing dependencies"
-"$PNPM_BIN" install --frozen-lockfile
+DEPLOY_APPS=false
+if [[ "$DEPLOY_BACKEND" == "true" || "$DEPLOY_FRONTEND" == "true" ]]; then
+  DEPLOY_APPS=true
+  "$PNPM_BIN" install --frozen-lockfile
+fi
 
 # ------------------------------------------------------------------------------
 # Step 5 — Build
@@ -331,33 +416,25 @@ if [[ "$DEPLOY_BACKEND" == "true" ]]; then
   ensure_backend_dependency_declared
 fi
 
-# @radio/types ships compiled output (exports.default -> dist/index.js).
-# The web build resolves that entry with Vite, and the backend imports the
-# runtime constant PRAYER_STATUS from it, so it must be built for both targets.
-info "Building shared package @radio/types..."
-"$PNPM_BIN" --filter "$TYPES_PACKAGE" run build
+if [[ "$DEPLOY_APPS" == "true" ]]; then
+  # The web build and backend both use the compiled workspace types. The
+  # catalog export also needs compiled Infisical config and the Prisma client.
+  info "Building shared package @radio/types..."
+  "$PNPM_BIN" --filter "$TYPES_PACKAGE" run build
 
-# @radio/infisical-config ships compiled output too, and the catalog export
-# imports it. The export runs with the web build, so this package has to be
-# built for both targets as well.
-info "Building shared package @radio/infisical-config..."
-"$PNPM_BIN" --filter "$INFISICAL_PACKAGE" run build
+  info "Building shared package @radio/infisical-config..."
+  "$PNPM_BIN" --filter "$INFISICAL_PACKAGE" run build
 
-# The catalog export reads the database, so it needs the Prisma client too.
-info "Generating Prisma client..."
-"$PNPM_BIN" --filter "$BACKEND_PACKAGE" run prisma:generate
-
-if [[ "$DEPLOY_BACKEND" == "true" ]] && [[ -d "$BACKEND_DIR/dist" ]]; then
-  BACKUP_BACKEND="$(mktemp -d)"
-  cp -r "$BACKEND_DIR/dist/." "$BACKUP_BACKEND"
-fi
-
-if [[ "$DEPLOY_FRONTEND" == "true" ]] && [[ -d "$FRONTEND_DIR/dist" ]]; then
-  BACKUP_WEB="$(mktemp -d)"
-  cp -r "$FRONTEND_DIR/dist/." "$BACKUP_WEB"
+  info "Generating Prisma client..."
+  "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run prisma:generate
 fi
 
 if [[ "$DEPLOY_BACKEND" == "true" ]]; then
+  if [[ -d "$BACKEND_DIR/dist" ]]; then
+    BACKUP_BACKEND="$(mktemp -d)"
+    save_path "$BACKEND_DIR/dist" "$BACKUP_BACKEND/dist"
+  fi
+  BACKEND_BUILD_STARTED=true
   info "Building backend..."
   "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run build
 
@@ -367,6 +444,7 @@ if [[ "$DEPLOY_BACKEND" == "true" ]]; then
   fi
 
   info "Applying database migrations..."
+  MIGRATION_STARTED=true
   "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run prisma:migrate:deploy
 
   BIBLE_DB="$BACKEND_DIR/prisma/dev.db"
@@ -376,22 +454,21 @@ if [[ "$DEPLOY_BACKEND" == "true" ]]; then
   else
     info "Bible database already exists. Skipping seed."
   fi
+
+  info "Seeding the published Bible translation..."
+  "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run seed:bible:published
 fi
 
 if [[ "$DEPLOY_FRONTEND" == "true" ]]; then
-  # The published pages carry the free-to-redistribute translation and the
-  # export reads it from the database, so the seed travels with the export
-  # that needs it. The seed skips the write when the translation is already
-  # there, so it costs a parse and not 31.000 verses.
-  info "Seeding the published Bible translation..."
-  "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run seed:bible:published
-
-  # The web build reads the artifact this writes. The export runs here, right
-  # before its consumer, so a frontend-only deploy ships a fresh artifact
-  # instead of the one the last backend deploy left behind.
+  # The export reads the seeded translation and writes only the web artifact.
   info "Exporting the catalog..."
   "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run catalog:export
 
+  if [[ -d "$FRONTEND_DIR/dist" ]]; then
+    BACKUP_WEB="$(mktemp -d)"
+    save_path "$FRONTEND_DIR/dist" "$BACKUP_WEB/dist"
+  fi
+  WEB_BUILD_STARTED=true
   info "Building frontend..."
   "$PNPM_BIN" --filter "$WEB_PACKAGE" run build
 
@@ -406,46 +483,16 @@ fi
 # ------------------------------------------------------------------------------
 step "6/8 — Updating Nginx configuration"
 
-NGINX_CHANGED=false
-if git diff --name-only "$BEFORE_HASH" "$AFTER_HASH" | grep -qE "scripts/nginx/"; then
-  NGINX_CHANGED=true
-fi
-
-# sites-enabled can still carry radio.conf, the monolithic config from before
-# the modular refactor, on any server provisioned by an older setup.sh. Its
-# server blocks are already ignored as duplicates of the modular ones, but its
-# limit_conn directives name zones radio-global.conf no longer defines, and an
-# unresolved zone is registered with size 0, which aborts nginx -t with "zero
-# size shared memory zone" and leaves the running master unreloadable. The file
-# is server state rather than repo state, so drop it on every deploy instead of
-# only when scripts/nginx/ changed: that condition can be false on the very
-# deploy where nginx is still broken.
-prune_legacy_nginx_sites() {
-  local legacy="/etc/nginx/sites-enabled/radio.conf"
-  if [[ -e "$legacy" || -L "$legacy" ]]; then
-    rm -f "$legacy"
-    warn "  Removed legacy Nginx site $(basename "$legacy")"
-    return 0
-  fi
-  return 1
-}
-
-# Dropping the legacy site changes the effective config, so it has to go through
-# the same nginx -t and reload as a repo change instead of waiting for one.
-if prune_legacy_nginx_sites; then
-  NGINX_CHANGED=true
-fi
-
-if [[ "$NGINX_CHANGED" == "true" || "$FORCE_DEPLOY" == "true" ]]; then
-  cp "$NGINX_CONF" "${NGINX_CONF}.bak"
-
-  # The entry point, the global conf and the whole domain/snippet tree are three
-  # separate targets, so nginx -t failing after this point would otherwise leave
-  # the two newer ones installed with no way back. Back all three up.
+if [[ "$DEPLOY_NGINX" == "true" ]]; then
   NGINX_BACKUP_DIR="$(mktemp -d)"
-  cp -r "$NGINX_RADIO_DIR" "$NGINX_BACKUP_DIR/radio" 2>/dev/null || true
-  [[ -f "$NGINX_GLOBAL_CONF" ]] && cp "$NGINX_GLOBAL_CONF" "$NGINX_BACKUP_DIR/radio-global.conf"
+  save_path "$NGINX_CONF" "$NGINX_BACKUP_DIR/site"
+  save_path "$NGINX_RADIO_DIR" "$NGINX_BACKUP_DIR/radio"
+  save_path "$NGINX_GLOBAL_CONF" "$NGINX_BACKUP_DIR/global"
+  save_path "$LEGACY_NGINX_SITE" "$NGINX_BACKUP_DIR/legacy"
+  NGINX_UPDATE_STARTED=true
 
+  # The old monolithic site references zones absent from the modular config.
+  rm -f "$LEGACY_NGINX_SITE"
   [[ -f "$SCRIPTS_DIR/nginx/radio-global.conf" ]] && cp "$SCRIPTS_DIR/nginx/radio-global.conf" "$NGINX_GLOBAL_CONF"
   mkdir -p "$NGINX_RADIO_DIR"
   # cp -r only overwrites: a snippet or domain dropped from scripts/nginx/ would
@@ -454,7 +501,7 @@ if [[ "$NGINX_CHANGED" == "true" || "$FORCE_DEPLOY" == "true" ]]; then
   cp -r "$SCRIPTS_DIR/nginx/domains" "$SCRIPTS_DIR/nginx/snippets" "$NGINX_RADIO_DIR/"
   cp "$SCRIPTS_DIR/nginx/radio-site.conf" "$NGINX_CONF"
 
-  nginx -t && systemctl reload nginx && NGINX_RELOADED=true || {
+  nginx -t && systemctl reload nginx || {
     error "Invalid Nginx configuration. Rolling back."
     exit 1
   }
@@ -474,25 +521,12 @@ apply_permissions "$DEPLOY_BACKEND" "$DEPLOY_FRONTEND"
 step "8/8 — Restarting backend and running health check"
 
 if [[ "$DEPLOY_BACKEND" == "true" ]]; then
+  BACKEND_RESTART_ATTEMPTED=true
   systemctl restart "$BACKEND_SERVICE"
 
   info "Waiting for health check..."
-  HEALTHY=false
-
-  for i in $(seq 1 "$HEALTH_RETRIES"); do
-    if curl -fsS --max-time 3 "$HEALTH_URL" >/dev/null; then
-      HEALTHY=true
-      info "Health check OK (attempt $i)."
-      break
-    fi
-
-    info "Attempt $i/$HEALTH_RETRIES — waiting ${HEALTH_INTERVAL}s..."
-    sleep "$HEALTH_INTERVAL"
-  done
-
-  if [[ "$HEALTHY" == "false" ]]; then
-    error "Health check failed after $((HEALTH_RETRIES * HEALTH_INTERVAL)) seconds."
-    dump_backend_debug
+  if ! wait_for_backend; then
+    error "Backend health check failed."
     exit 1
   fi
 else
@@ -506,8 +540,24 @@ if command -v aide &>/dev/null && [[ -f /var/lib/aide/aide.db ]]; then
     || warn "AIDE update failed. Next report may show file changes."
 fi
 
-[[ -n "$BACKUP_BACKEND" ]] && rm -rf "$BACKUP_BACKEND"
-[[ -n "$BACKUP_WEB" ]] && rm -rf "$BACKUP_WEB"
+if [[ "$DEPLOY_BACKEND" == "true" ]]; then
+  BACKEND_HASH="$AFTER_HASH"
+fi
+if [[ "$DEPLOY_FRONTEND" == "true" ]]; then
+  WEB_HASH="$AFTER_HASH"
+fi
+if [[ "$DEPLOY_NGINX" == "true" ]]; then
+  NGINX_HASH="$AFTER_HASH"
+fi
+
+PENDING_STATE="$(mktemp "$DEPLOY_STATE_DIR/.commits.XXXXXX")"
+printf '%s\n' "$BACKEND_HASH" "$WEB_HASH" "$NGINX_HASH" > "$PENDING_STATE"
+# Once the verified commits are recorded, an interrupt must not restore old files.
+trap '' INT TERM
+mv -f -- "$PENDING_STATE" "$DEPLOY_STATE"
+BACKEND_BUILD_STARTED=false
+WEB_BUILD_STARTED=false
+NGINX_UPDATE_STARTED=false
 
 DEPLOY_END="$(date '+%Y-%m-%d %H:%M:%S')"
 echo "[$DEPLOY_START → $DEPLOY_END] SUCCESS (${BEFORE_HASH:0:8} → ${AFTER_HASH:0:8}) [targets: $(target_label)]" >> "$DEPLOY_LOG"

@@ -1,5 +1,5 @@
 # Root .easignore - reduce EAS archive (monorepo)
-# Sincronizado con apps/mobile/.easignore
+# EAS packages the repository from this directory.
 
 .git
 node_modules
@@ -12,21 +12,28 @@ node_modules
 .ultra.cache
 coverage
 
-# Native - regenerados por prebuildCommand (expo prebuild --clean)
-# IMPORTANTE: ignorar directorios completos para que EAS use app.json y no detecte android/ existente
-# Cuando el build se ejecuta desde la raiz del monorepo, estos patrones aseguran que no se suba android/ios
-apps/mobile/android
-apps/mobile/ios
-android
-ios
-**/android
-**/ios
+# EAS Prebuild regenerates the app projects. Keep the native Expo modules.
+/apps/mobile/android/
+/apps/mobile/ios/
+/android/
+/ios/
 **/android/build
 **/android/.gradle
 **/android/app/build
 **/android/app/.cxx
 **/ios/build
 **/ios/Pods
+
+# EAS production uses remotely managed environment variables and credentials.
+.env
+.env.*
+!.env.example
+!.env.infisical.example
+secrets/
+credentials.json
+google-services.json
+*.jks
+*.keystore
 
 # Pesados no-workspace
 .venv
@@ -43,6 +50,7 @@ scraping
 **/backend/dist
 **/apps/web/.next
 **/apps/web/dist
+**/apps/mobile/dist
 **/packages/*/dist
 
 # Logs / temp
@@ -50,3 +58,5 @@ scraping
 *.tgz
 *.tar.gz
 *.zip
+*.aab
+*.apk

@@ -1,4 +1,13 @@
 services:
+  recovery:
+    profiles: [recovery]
+    image: radio-staging-recovery:local
+    build:
+      context: .
+      dockerfile: scripts/staging/Dockerfile
+      target: recovery
+    network_mode: none
+
   azuracast:
     image: ghcr.io/azuracast/azuracast:stable@sha256:c43e0c3c7d1efcc2466a5ba5aec4676f39d7e8813ba8de1f06c5204106290c8e
     networks: [services]
@@ -23,6 +32,7 @@ services:
     build:
       context: .
       dockerfile: scripts/staging/Dockerfile
+      target: runtime
     networks: [services]
     working_dir: /app/backend
     environment:
