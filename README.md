@@ -229,6 +229,14 @@ sudo bash scripts/deploy.sh [--backend] [--frontend] [--force]
 
 Backend deploys seed the published Bible translation after migrations. Frontend deploys read the published translation during catalog export. If the translation is missing, run a backend deployment or `pnpm --filter @radio/backend run seed:bible:published` from the server checkout before publishing the frontend. Use `--frontend --force` to refresh the catalog from the same commit.
 
+Frontend builds go to `/var/www/radio/frontend/releases/`. Nginx reads the active site through `frontend/current` and can serve Vite assets under `/assets/` from the previous release. The first deployment copies any existing `apps/web/dist` into a release so pages already open can keep loading its assets. After a verified activation, Radio keeps the active and previous releases.
+
+```sh
+sudo bash scripts/deploy.sh --rollback-frontend
+```
+
+Frontend rollback swaps the two releases under the deployment lock, keeps `/assets/` available for both and verifies the HTML and a JavaScript asset through local Nginx. It uses the active release's commit when deciding what to deploy next. The default probe connects directly to local Nginx for `https://lavozverdad.com/`. Set `FRONTEND_HEALTH_URL` to the equivalent local frontend URL in another environment.
+
 ### Health and backups
 
 The watchdog runs every 120 seconds. Only one remediation is automatic — restarting AutoDJ — and it re-checks for a live streamer immediately before acting, so it can never pull a DJ off the air. Every other failing check raises an alert by email or push with a direct link to the affected panel area, de-duplicated per check and retried with backoff.

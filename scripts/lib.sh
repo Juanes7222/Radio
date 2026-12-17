@@ -55,12 +55,6 @@ acquire_deployment_lock() {
 
 apply_permissions() {
   local deploy_backend="${1:-false}"
-  local deploy_frontend="${2:-false}"
-
-  if [[ "$deploy_frontend" == "true" ]] && [[ -d "$FRONTEND_DIR/dist" ]]; then
-    chown -R www-data:www-data "$FRONTEND_DIR/dist"
-    chmod -R 750 "$FRONTEND_DIR/dist"
-  fi
 
   if [[ "$deploy_backend" == "true" ]] && [[ -d "$BACKEND_DIR/dist" ]]; then
     chown -R "$SERVICE_USER:$SERVICE_USER" "$BACKEND_DIR/dist"

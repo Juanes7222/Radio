@@ -13,7 +13,10 @@
 !packages/infisical-config/**
 !scripts/
 !scripts/deploy.sh
+!scripts/frontend-release.sh
 !scripts/lib.sh
+!scripts/nginx/
+!scripts/nginx/**
 !scripts/radio-backup.sh
 !scripts/radio-restore.sh
 !scripts/staging/

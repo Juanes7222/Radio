@@ -245,7 +245,7 @@ if [[ -d "$WORK/storage" ]]; then
   done
 fi
 
-apply_permissions "true" "false"
+apply_permissions "true"
 
 if [[ "$MANAGED_BY_SYSTEMD" == "true" ]]; then
   echo "Starting radio-backend..."

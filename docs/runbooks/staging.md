@@ -12,7 +12,7 @@ Cada ejecución crea un proyecto de Compose independiente y utiliza el puerto lo
 
 El mismo comando corre en GitHub Actions cuando una PR modifica el backend, el despliegue o el entorno. También se puede ejecutar manualmente desde el workflow **Radio staging**.
 
-Para probar solo despliegue y recuperación, ejecuta `node scripts/staging/run.ts recovery`. Usa un contenedor descartable con un repositorio Git local y una base SQLite ficticia. Simula la compilación, systemd, Nginx y las respuestas HTTP. Prueba dos despliegues parciales del mismo commit, un fallo temprano de instalación, la recuperación tras fallar la comprobación del backend y la restauración de una copia con escrituras confirmadas en el WAL.
+Para probar solo despliegue y recuperación, ejecuta `node scripts/staging/run.ts recovery`. Usa un contenedor descartable sin red externa, con un repositorio Git local, builds web de prueba y una base SQLite ficticia. Nginx sirve las releases por HTTP con los mismos archivos de configuración de rutas y assets que usa el sitio público. La prueba comprueba la adopción del build existente, los assets de ambas releases, el rollback manual y la recuperación tras fallos de compilación o verificación HTTP. También cubre despliegues parciales, fallos del backend y la restauración de una copia con escrituras confirmadas en el WAL. Los comandos de compilación y systemd, las respuestas del backend y el fallo de verificación HTTP se simulan.
 
 ## Inspección local
 

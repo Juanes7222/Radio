@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# deploy.sh — In-place deployment with build recovery
+# deploy.sh — Backend deployment and isolated frontend releases
 #
 # Pulls the latest code, builds the targets, applies DB migrations, reloads
 # Nginx if its config changed, restarts the backend, and verifies liveness.
@@ -8,6 +8,7 @@
 #
 # USAGE:
 #   bash deploy.sh [--backend] [--frontend] [--skip-audit] [--force]
+#   bash deploy.sh --rollback-frontend
 #
 # OPTIONS:
 #   --backend      Deploy only the backend
@@ -23,6 +24,7 @@ IFS=$'\n\t'
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib.sh"
+source "$SCRIPT_DIR/frontend-release.sh"
 
 DEPLOY_LOG="/var/log/radio-deploy.log"
 DEPLOY_STATE_DIR="/var/lib/radio/deploy"
@@ -65,15 +67,18 @@ FORCE_DEPLOY=false
 DEPLOY_BACKEND=false
 DEPLOY_FRONTEND=false
 DEPLOY_NGINX=false
+ROLLBACK_FRONTEND=false
 
 usage() {
   cat <<'EOF'
 Usage:
   bash deploy.sh [--backend] [--frontend] [--skip-audit] [--force]
+  bash deploy.sh --rollback-frontend
 
 Options:
   --backend      Deploy only the backend
   --frontend     Deploy only the frontend
+  --rollback-frontend  Activate the previous frontend release
   --skip-audit   Skip pnpm audit
   --force        Deploy even if there are no new commits
 EOF
@@ -85,22 +90,25 @@ for arg in "$@"; do
     --force)      FORCE_DEPLOY=true ;;
     --backend)    DEPLOY_BACKEND=true ;;
     --frontend)   DEPLOY_FRONTEND=true ;;
+    --rollback-frontend) ROLLBACK_FRONTEND=true ;;
     -h|--help)    usage; exit 0 ;;
     *) echo "Unknown option: $arg"; exit 1 ;;
   esac
 done
 
-if [[ "$DEPLOY_BACKEND" == "false" && "$DEPLOY_FRONTEND" == "false" ]]; then
+if [[ "$ROLLBACK_FRONTEND" == "true" && "$#" != 1 ]]; then
+  error "Use --rollback-frontend by itself."
+  exit 1
+fi
+
+if [[ "$ROLLBACK_FRONTEND" == "false" && "$DEPLOY_BACKEND" == "false" && "$DEPLOY_FRONTEND" == "false" ]]; then
   DEPLOY_BACKEND=true
   DEPLOY_FRONTEND=true
 fi
 
 require_root
 
-command -v "$PNPM_BIN" >/dev/null || { error "pnpm not found"; exit 1; }
-command -v git >/dev/null || { error "git not found"; exit 1; }
 command -v curl >/dev/null || { error "curl not found"; exit 1; }
-command -v systemctl >/dev/null || { error "systemctl not found"; exit 1; }
 command -v flock >/dev/null || { error "flock not found"; exit 1; }
 
 # The web build uses react-router 8, which requires Node >=22.22.0. Fail early
@@ -116,12 +124,13 @@ acquire_deployment_lock
 
 DEPLOY_START="$(date '+%Y-%m-%d %H:%M:%S')"
 BACKUP_BACKEND=""
-BACKUP_WEB=""
+WEB_RELEASE=""
+FRONTEND_BEFORE=""
 NGINX_BACKUP_DIR=""
 PENDING_STATE=""
 BACKEND_BUILD_STARTED=false
 BACKEND_RESTART_ATTEMPTED=false
-WEB_BUILD_STARTED=false
+FRONTEND_ACTIVATION_STARTED=false
 NGINX_UPDATE_STARTED=false
 MIGRATION_STARTED=false
 
@@ -189,6 +198,14 @@ rollback() {
   local failed=false
   warn "══ ROLLBACK STARTED ═════════════════════════════"
 
+  if [[ "$FRONTEND_ACTIVATION_STARTED" == "true" ]]; then
+    if [[ -n "$FRONTEND_BEFORE" ]]; then
+      select_frontend_activation "$FRONTEND_BEFORE" || failed=true
+    else
+      rm -f -- "$FRONTEND_CURRENT" || failed=true
+    fi
+  fi
+
   if [[ "$MIGRATION_STARTED" == "true" ]]; then
     warn "  Database changes may have been applied. Check migration status and schema compatibility."
   fi
@@ -208,11 +225,6 @@ rollback() {
     fi
   fi
 
-  if [[ "$WEB_BUILD_STARTED" == "true" ]]; then
-    warn "  Restoring web build..."
-    restore_path "${BACKUP_WEB:+$BACKUP_WEB/dist}" "$FRONTEND_DIR/dist" || failed=true
-  fi
-
   if [[ "$NGINX_UPDATE_STARTED" == "true" ]]; then
     warn "  Restoring Nginx configuration..."
     restore_path "$NGINX_BACKUP_DIR/site" "$NGINX_CONF" || failed=true
@@ -222,8 +234,12 @@ rollback() {
     nginx -t && systemctl reload nginx || failed=true
   fi
 
+  if [[ "$FRONTEND_ACTIVATION_STARTED" == "true" && -n "$FRONTEND_BEFORE" ]]; then
+    wait_for_frontend || failed=true
+  fi
+
   if [[ "$failed" == "true" ]]; then
-    error "Rollback could not be verified. Backups kept: ${BACKUP_BACKEND:-none}, ${BACKUP_WEB:-none}, ${NGINX_BACKUP_DIR:-none}."
+    error "Rollback could not be verified. Backups kept: ${BACKUP_BACKEND:-none}, ${NGINX_BACKUP_DIR:-none}."
     return 1
   fi
   warn "Previous deploy files restored."
@@ -236,23 +252,54 @@ cleanup() {
   if [[ $exit_code -ne 0 ]]; then
     error "Deploy failed (exit code: $exit_code)." || true
     echo "[$DEPLOY_START → $(date '+%Y-%m-%d %H:%M:%S')] FAILED (exit: $exit_code)" >> "$DEPLOY_LOG" || true
-    if [[ "$BACKEND_BUILD_STARTED" == "true" || "$WEB_BUILD_STARTED" == "true" || "$NGINX_UPDATE_STARTED" == "true" ]]; then
+    if [[ "$BACKEND_BUILD_STARTED" == "true" || "$FRONTEND_ACTIVATION_STARTED" == "true" || "$NGINX_UPDATE_STARTED" == "true" ]]; then
       if ! rollback; then
         rm -f -- "$DEPLOY_STATE"
         [[ -z "$PENDING_STATE" ]] || rm -f -- "$PENDING_STATE"
         exit "$exit_code"
       fi
     fi
+    [[ -z "$WEB_RELEASE" ]] || rm -rf -- "$WEB_RELEASE"
   fi
   [[ -z "$PENDING_STATE" ]] || rm -f -- "$PENDING_STATE"
   [[ -z "$BACKUP_BACKEND" ]] || rm -rf -- "$BACKUP_BACKEND"
-  [[ -z "$BACKUP_WEB" ]] || rm -rf -- "$BACKUP_WEB"
   [[ -z "$NGINX_BACKUP_DIR" ]] || rm -rf -- "$NGINX_BACKUP_DIR"
   exit "$exit_code"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+activate_frontend() {
+  local release="$1" previous_site=""
+  if [[ -L "$FRONTEND_CURRENT" ]]; then
+    FRONTEND_BEFORE="$(readlink -e -- "$FRONTEND_CURRENT")"
+    previous_site="$(readlink -e -- "$FRONTEND_BEFORE/site")"
+  fi
+  FRONTEND_ACTIVATION_STARTED=true
+  publish_frontend "$release" "$previous_site"
+  if ! wait_for_frontend; then
+    error "Frontend HTTP check failed for the page or its JavaScript asset."
+    exit 1
+  fi
+}
+
+if [[ "$ROLLBACK_FRONTEND" == "true" ]]; then
+  if [[ ! -s "$FRONTEND_CURRENT/previous/index.html" ]]; then
+    error "No previous frontend release is available."
+    exit 1
+  fi
+  previous_site="$(readlink -e -- "$FRONTEND_CURRENT/previous")"
+  activate_frontend "${previous_site%/site}"
+  FRONTEND_ACTIVATION_STARTED=false
+  prune_frontend_releases || warn "Could not prune old frontend files."
+  info "Previous frontend release activated and verified."
+  exit 0
+fi
+
+command -v "$PNPM_BIN" >/dev/null || { error "pnpm not found"; exit 1; }
+command -v git >/dev/null || { error "git not found"; exit 1; }
+command -v systemctl >/dev/null || { error "systemctl not found"; exit 1; }
 
 echo "" >> "$DEPLOY_LOG"
 echo "═══════════════════════════════════════════" >> "$DEPLOY_LOG"
@@ -284,6 +331,10 @@ if [[ -f "$DEPLOY_STATE" ]]; then
 fi
 BACKEND_HASH="${DEPLOYED_COMMITS[0]:-}"
 WEB_HASH="${DEPLOYED_COMMITS[1]:-}"
+if [[ -L "$FRONTEND_CURRENT" ]]; then
+  current_site="$(readlink -e -- "$FRONTEND_CURRENT/site")"
+  WEB_HASH="$(cat -- "${current_site%/site}/commit")"
+fi
 NGINX_HASH="${DEPLOYED_COMMITS[2]:-}"
 DEPLOY_NGINX=true
 
@@ -291,7 +342,7 @@ if [[ "$FORCE_DEPLOY" == "false" ]]; then
   if [[ "$BACKEND_HASH" == "$REMOTE_HASH" ]]; then
     DEPLOY_BACKEND=false
   fi
-  if [[ "$WEB_HASH" == "$REMOTE_HASH" ]]; then
+  if [[ -s "$FRONTEND_CURRENT/site/index.html" && "$WEB_HASH" == "$REMOTE_HASH" ]]; then
     DEPLOY_FRONTEND=false
   fi
   if [[ -n "$NGINX_HASH" && ! -e "$LEGACY_NGINX_SITE" && ! -L "$LEGACY_NGINX_SITE" ]] &&
@@ -312,6 +363,8 @@ git reset --hard "$REMOTE_HASH"
 git submodule update --init --recursive
 AFTER_HASH="$(git rev-parse HEAD)"
 info "Updated: ${BEFORE_HASH:0:8} → ${AFTER_HASH:0:8}"
+
+adopt_legacy_frontend "$WEB_HASH"
 
 git log --oneline "${BEFORE_HASH}..${AFTER_HASH}" | while read -r line; do
   info "  commit: $line"
@@ -464,18 +517,11 @@ if [[ "$DEPLOY_FRONTEND" == "true" ]]; then
   info "Exporting the catalog..."
   "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run catalog:export
 
-  if [[ -d "$FRONTEND_DIR/dist" ]]; then
-    BACKUP_WEB="$(mktemp -d)"
-    save_path "$FRONTEND_DIR/dist" "$BACKUP_WEB/dist"
-  fi
-  WEB_BUILD_STARTED=true
-  info "Building frontend..."
-  "$PNPM_BIN" --filter "$WEB_PACKAGE" run build
-
-  if [[ ! -d "$FRONTEND_DIR/dist" ]] || [[ -z "$(ls -A "$FRONTEND_DIR/dist")" ]]; then
-    error "Frontend build produced no artifacts."
-    exit 1
-  fi
+  prepare_frontend_directories
+  WEB_RELEASE="$(mktemp -d "$FRONTEND_ROOT/releases/release.XXXXXXXX")"
+  info "Building frontend release..."
+  "$PNPM_BIN" --filter "$WEB_PACKAGE" run build --outDir "$WEB_RELEASE/site" --emptyOutDir
+  finalize_frontend_release "$WEB_RELEASE" "$AFTER_HASH"
 fi
 
 # ------------------------------------------------------------------------------
@@ -513,7 +559,7 @@ fi
 # Step 7 — Permissions
 # ------------------------------------------------------------------------------
 step "7/8 — Applying permissions"
-apply_permissions "$DEPLOY_BACKEND" "$DEPLOY_FRONTEND"
+apply_permissions "$DEPLOY_BACKEND"
 
 # ------------------------------------------------------------------------------
 # Step 8 — Restart and health check
@@ -544,6 +590,7 @@ if [[ "$DEPLOY_BACKEND" == "true" ]]; then
   BACKEND_HASH="$AFTER_HASH"
 fi
 if [[ "$DEPLOY_FRONTEND" == "true" ]]; then
+  activate_frontend "$WEB_RELEASE"
   WEB_HASH="$AFTER_HASH"
 fi
 if [[ "$DEPLOY_NGINX" == "true" ]]; then
@@ -556,8 +603,12 @@ printf '%s\n' "$BACKEND_HASH" "$WEB_HASH" "$NGINX_HASH" > "$PENDING_STATE"
 trap '' INT TERM
 mv -f -- "$PENDING_STATE" "$DEPLOY_STATE"
 BACKEND_BUILD_STARTED=false
-WEB_BUILD_STARTED=false
+FRONTEND_ACTIVATION_STARTED=false
 NGINX_UPDATE_STARTED=false
+
+if [[ "$DEPLOY_FRONTEND" == "true" ]]; then
+  prune_frontend_releases || warn "Could not prune old frontend files."
+fi
 
 DEPLOY_END="$(date '+%Y-%m-%d %H:%M:%S')"
 echo "[$DEPLOY_START → $DEPLOY_END] SUCCESS (${BEFORE_HASH:0:8} → ${AFTER_HASH:0:8}) [targets: $(target_label)]" >> "$DEPLOY_LOG"
