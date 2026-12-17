@@ -34,6 +34,10 @@ load_backup_r2() {
     error "Dedicated R2 credentials are incomplete."
     return 1
   fi
+  if [[ -n ${BACKUP_R2_EXPECTED_ACCESS_KEY_ID:-} && "$R2_ACCESS_KEY_ID" != "$BACKUP_R2_EXPECTED_ACCESS_KEY_ID" ]]; then
+    error "The resolved R2 access key is different from the credential under test."
+    return 1
+  fi
   R2_ENDPOINT=${R2_ENDPOINT:-https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com}
   R2_PREFIX=${BACKUP_R2_PREFIX:-${R2_PREFIX:-radio}}
   if [[ ! "$R2_ENDPOINT" =~ ^https?://[a-zA-Z0-9.-]+(:[0-9]+)?$ ||

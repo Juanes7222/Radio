@@ -41,6 +41,10 @@ const infisicalCredentials = action === "check" && infisicalCredentialFile
   ? readStagingInfisicalCredential(infisicalCredentialFile)
   : null;
 const useRemoteStorage = remoteCredentials !== null || infisicalCredentials !== null;
+const expectedAccessKey = process.env.RADIO_STAGING_EXPECTED_R2_ACCESS_KEY_ID;
+if (action === "check" && expectedAccessKey && (!useRemoteStorage || !/^[a-f0-9]{32}$/.test(expectedAccessKey))) {
+  throw new Error("The expected R2 access key must belong to a remote staging check.");
+}
 const accessKey = "GK" + randomBytes(16).toString("hex");
 const secretKey = randomBytes(32).toString("hex");
 if (!/^\d{4,5}$/.test(port) || Number(port) < 1024 || Number(port) > 65535) {
