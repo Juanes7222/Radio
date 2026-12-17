@@ -54,6 +54,7 @@ import swaggerFile from "./swagger-output.json";
 import { config } from "./config";
 import { NOTICE_IMAGES_DIR, NOTICE_VIDEOS_DIR } from "./modules/notices/media/media.storage";
 import { resolveStorageDir } from "./shared/storage/localStorage";
+import { prisma } from "./infrastructure/database/prisma";
 
 const ALLOWED_ORIGINS = ["http://localhost:5173", "http://localhost:4173"];
 
@@ -147,6 +148,19 @@ export function createApp(): Express {
   app.use("/admin-api/workers/credentials", workerCredentialsRouter);
   app.use("/admin-api/workers", workerAdminRouter);
   app.use(releasesRouter);
+  app.get("/internal/release-health", async (req, res) => {
+    const peer = req.socket.remoteAddress;
+    if (peer !== "127.0.0.1" && peer !== "::1" && peer !== "::ffff:127.0.0.1") {
+      res.sendStatus(404);
+      return;
+    }
+    try {
+      await prisma.$queryRaw`SELECT COUNT(*) FROM _prisma_migrations`;
+      res.type("text/plain").send(process.env.RADIO_BACKEND_RELEASE ?? "development");
+    } catch {
+      res.sendStatus(503);
+    }
+  });
   app.use("/internal", internalTestRouter);
   app.use("/admin-api/schedule-categories", scheduleCategoriesRouter);
   app.use("/admin-api/notification-programs", programCatalogAdminRouter);

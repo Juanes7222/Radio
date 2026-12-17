@@ -14,6 +14,8 @@ El mismo comando corre en GitHub Actions cuando una PR modifica el backend, el d
 
 Para probar solo despliegue y recuperación, ejecuta `node scripts/staging/run.ts recovery`. Usa un contenedor descartable sin red externa, con un repositorio Git local, builds web de prueba y una base SQLite ficticia. Nginx sirve las releases por HTTP con los mismos archivos de configuración de rutas y assets que usa el sitio público. La prueba comprueba la adopción del build existente, los assets de ambas releases, el rollback manual y la recuperación tras fallos de compilación o verificación HTTP. También cubre despliegues parciales, fallos del backend y la restauración de una copia con escrituras confirmadas en el WAL. Los comandos de compilación y systemd, las respuestas del backend y el fallo de verificación HTTP se simulan.
 
+El ensayo del backend usa procesos HTTP locales de prueba y SQLite real. Comprueba la adopción de una instalación anterior, el arranque desde dos releases distintas, la conservación de una escritura y de los medios tras revertir el binario y el rechazo de un rollback con un esquema diferente. La verificación completa también arranca el backend compilado a través de un enlace y usa el volumen de staging para SQLite y los archivos subidos.
+
 ## Inspección local
 
 ```sh

@@ -8,6 +8,7 @@ on:
       - "packages/infisical-config/**"
       - "scripts/staging/**"
       - "scripts/deploy.sh"
+      - "scripts/backend-release.sh"
       - "scripts/frontend-release.sh"
       - "scripts/lib.sh"
       - "scripts/nginx/**"

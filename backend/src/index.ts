@@ -1,3 +1,4 @@
+import "./config/releaseRuntime";
 import "dotenv/config";
 import { initializeInfisicalSecrets } from "@radio/infisical-config";
 

@@ -1,10 +1,12 @@
 import fs from 'fs';
 import path from 'path';
 import { PrismaClient } from '@prisma/client';
+import { prisma } from '../src/infrastructure/database/prisma';
 import { PUBLISHED_TRANSLATION, STATION_TRANSLATION, parseBibleXml } from '../src/modules/bible/bibleTranslations';
 import { countVerses, isAlreadySeeded } from '../src/modules/bible/seedPlan';
 
-const BIBLE_XML_DIR = path.resolve(__dirname, '../../packages/assets/bible/Holy-Bible-XML-Format');
+const BIBLE_XML_DIR = process.env.RADIO_BIBLE_XML_DIR ??
+  path.resolve(__dirname, '../../packages/assets/bible/Holy-Bible-XML-Format');
 
 interface SeedTarget {
   readonly file: string;
@@ -42,8 +44,6 @@ function resolveTarget(argv: string[]): SeedTarget {
 }
 
 async function seedBible(target: SeedTarget) {
-  const prisma = new PrismaClient();
-
   try {
     console.log('Seeding Bible database...');
 

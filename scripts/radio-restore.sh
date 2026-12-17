@@ -50,9 +50,6 @@ if [[ -f "$ENV_FILE" ]]; then
   unset _k _fallback_keys _env_snapshot
 fi
 
-BACKEND_DIR="${BACKUP_BACKEND_DIR:-$BACKEND_DIR}"
-DB_FILE="$BACKEND_DIR/prisma/dev.db"
-RELEASES_DIR="$BACKEND_DIR/data/worker-releases"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/radio}"
 R2_PREFIX="${R2_PREFIX:-radio}"
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:3000/health}"
@@ -85,6 +82,7 @@ require_root
 command -v flock >/dev/null || { error "flock not found"; exit 1; }
 command -v sqlite3 >/dev/null || { error "sqlite3 not found"; exit 1; }
 acquire_deployment_lock
+backup_source_paths
 mkdir -p "$BACKUP_DIR"
 
 WORK="$(mktemp -d)"
@@ -212,7 +210,7 @@ if [[ -f "$DB_FILE" ]]; then
 fi
 [[ -d "$RELEASES_DIR" ]] && cp -a "$RELEASES_DIR" "$SAFETY/worker-releases"
 for sub in notice-images notice-videos; do
-  for base in "$BACKEND_DIR/storage" "$BACKEND_DIR/backend/storage"; do
+  for base in "${STORAGE_DIRS[@]}"; do
     [[ -d "$base/$sub" ]] && cp -a "$base/$sub" "$SAFETY/$sub"
   done
 done
@@ -234,8 +232,8 @@ fi
 if [[ -d "$WORK/storage" ]]; then
   for sub in notice-images notice-videos; do
     if [[ -d "$WORK/storage/$sub" ]]; then
-      for base in "$BACKEND_DIR/storage" "$BACKEND_DIR/backend/storage"; do
-        if [[ -d "$base" || "$base" == "$BACKEND_DIR/storage" ]]; then
+      for base in "${STORAGE_DIRS[@]}"; do
+        if [[ -d "$base" || "$base" == "${STORAGE_DIRS[0]}" ]]; then
           mkdir -p "$base/$sub"
           cp -a "$WORK/storage/$sub/." "$base/$sub/"
           break
@@ -244,8 +242,6 @@ if [[ -d "$WORK/storage" ]]; then
     fi
   done
 fi
-
-apply_permissions "true"
 
 if [[ "$MANAGED_BY_SYSTEMD" == "true" ]]; then
   echo "Starting radio-backend..."

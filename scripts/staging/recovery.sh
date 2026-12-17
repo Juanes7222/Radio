@@ -7,15 +7,16 @@ set -Eeuo pipefail
 }
 
 fixture="$(mktemp -d)"
-export TRACE="$fixture/commands"
+export TRACE="$fixture/commands" BACKEND_PID_FILE="$fixture/backend.pid" BACKEND_OUTPUT="$fixture/backend-output"
 export SERVICE_USER=root HEALTH_RETRIES=1 HEALTH_INTERVAL=0 FRONTEND_HEALTH_URL=http://127.0.0.1:18080
 app=/var/www/radio
 state=/var/lib/radio/deploy/commits
 source_repo="$fixture/source"
-backend_build="$app/backend/dist/index.js"
+backend_build="$app/backend/dist/version"
+backend_db=/var/lib/radio/backend/database/radio.sqlite
 web_build="$app/frontend/current/site/index.html"
 nginx_site=/etc/nginx/sites-available/radio
-trap 'echo "Recovery check failed at line $LINENO" >&2; cat "$TRACE" /var/log/radio-deploy.log >&2 || true' ERR
+trap 'echo "Recovery check failed at line $LINENO" >&2; cat "$TRACE" "$fixture/deploy-output" "$BACKEND_OUTPUT" >&2 || true' ERR
 
 mkdir -p "$fixture/bin" "$source_repo/scripts/nginx/"{domains,snippets} "$source_repo/backend"
 mkdir -p /etc/nginx/{sites-available,sites-enabled,conf.d} /var/www /run/lock
@@ -27,10 +28,17 @@ cat > "$fixture/bin/pnpm" <<'BASH'
 set -eu
 echo "pnpm $*" >> "$TRACE"
 case "$*" in
-  install*) [[ "${FAIL_INSTALL:-0}" == 0 ]] ;;
+  *'install --frozen-lockfile') [[ "${FAIL_INSTALL:-0}" == 0 ]] ;;
   '--filter @radio/backend run build')
     mkdir -p backend/dist
-    cp version backend/dist/index.js ;;
+    cp backend/src/staging.cjs backend/dist/index.js
+    cp backend/src/version backend/dist/version
+    printf '/* Fixture backup entry */\n' > backend/dist/run-backup.js
+    printf '%s\n' local > backend/dist/dependency ;;
+  '--filter @radio/backend run prisma:migrate:deploy')
+    sqlite3 "${DATABASE_URL#file:}" 'CREATE TABLE IF NOT EXISTS notes (value TEXT);' ;;
+  '--filter @radio/backend run prisma:generate')
+    touch backend/.fixture-prisma-generated ;;
   '--filter @radio/web run build --outDir '*)
     output="$6"
     if [[ -n "${EXPECT_LIVE_WEB:-}" ]]; then
@@ -49,26 +57,51 @@ cat > "$fixture/bin/systemctl" <<'BASH'
 #!/usr/bin/env bash
 set -eu
 echo "systemctl $*" >> "$TRACE"
+backend=/var/www/radio/backend
+server_alive() { [[ -f "$BACKEND_PID_FILE" ]] && kill -0 "$(cat "$BACKEND_PID_FILE")" 2>/dev/null; }
+stop_server() {
+  if server_alive; then
+    kill "$(cat "$BACKEND_PID_FILE")"
+    rm -f "$BACKEND_PID_FILE"
+    for _ in {1..20}; do
+      if ! /usr/bin/curl -sS --max-time 1 http://127.0.0.1:3000/health >/dev/null 2>&1; then break; fi
+      sleep 0.05
+    done
+  fi
+}
 case "$1" in
   list-unit-files) echo 'radio-backend.service enabled' ;;
-  restart)
-    if [[ "${EXPECT_RECOVERY:-0}" == 1 && $(cat /var/www/radio/backend/dist/index.js) == v2 ]]; then
+  show) echo loaded ;;
+  is-active)
+    if [[ "${2:-}" == '--quiet' ]]; then server_alive; else echo active; fi ;;
+  stop) stop_server ;;
+  restart|start)
+    if [[ "${EXPECT_RECOVERY:-0}" == 1 && $(cat "$backend/dist/version") == v2 ]]; then
       if flock -n /run/lock/radio-deploy.lock true; then
         echo 'Lock was released during rollback' >&2
         exit 1
       fi
       echo 'lock held during rollback' >> "$TRACE"
-    fi ;;
+    fi
+    stop_server
+    node --disable-warning=ExperimentalWarning "$backend/dist/index.js" 9>&- >> "$BACKEND_OUTPUT" 2>&1 &
+    echo "$!" > "$BACKEND_PID_FILE"
+    for _ in {1..40}; do
+      if /usr/bin/curl -sS --max-time 1 http://127.0.0.1:3000/health >/dev/null 2>&1; then exit 0; fi
+      sleep 0.05
+    done
+    exit 1 ;;
 esac
 BASH
 cat > "$fixture/bin/curl" <<'BASH'
 #!/usr/bin/env bash
 set -eu
 case "$*" in
-  *:3000/health)
-    version="$(cat /var/www/radio/backend/dist/index.js)"
-    [[ "$version" != broken ]] || exit 22
+  *:3000/health|*:3000/internal/release-health)
+    version="$(cat /var/www/radio/backend/dist/version)"
     [[ "${FAIL_RECOVERED_HEALTH:-0}" == 0 ]] || exit 22
+    [[ "${REJECT_BACKEND:-}" != "$version" ]] || exit 22
+    /usr/bin/curl "$@"
     echo "health $version" >> "$TRACE" ;;
   *:18080/*)
     if [[ -n "${REJECT_FRONTEND:-}" && $(cat /var/www/radio/frontend/current/site/index.html) == "$REJECT_FRONTEND" ]]; then
@@ -80,10 +113,41 @@ BASH
 printf '#!/usr/bin/env bash\nexit 0\n' | tee "$fixture/bin/nginx" "$fixture/bin/journalctl" >/dev/null
 chmod +x "$fixture/bin/"*
 
-for script in deploy frontend-release lib radio-backup radio-restore; do
+for script in deploy backend-release frontend-release lib radio-backup radio-restore; do
   sed 's/\r$//' "/app/scripts/$script.sh" > "$source_repo/scripts/$script.sh"
 done
 printf '%s\n' '{"dependencies":{"@radio/infisical-config":"workspace:*"}}' > "$source_repo/backend/package.json"
+mkdir -p "$source_repo/backend/"{src,scripts,prisma} "$source_repo/packages/"{types,infisical-config} "$source_repo/patches"
+printf '{}\n' > "$source_repo/package.json"
+touch "$source_repo/"{pnpm-lock.yaml,pnpm-workspace.yaml,patches/.keep} \
+  "$source_repo/backend/"{tsconfig.json,prisma.config.ts,scripts/.keep,prisma/.keep} \
+  "$source_repo/packages/"{types/.keep,infisical-config/.keep}
+cat > "$source_repo/backend/src/staging.cjs" <<'JS'
+const { existsSync, readFileSync } = require('node:fs');
+const { createServer } = require('node:http');
+const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
+
+const entry = path.join(__dirname, '../.radio-release.env');
+if (existsSync(entry)) process.loadEnvFile(entry);
+const version = readFileSync(path.join(__dirname, 'version'), 'utf8').trim();
+const database = new DatabaseSync(process.env.DATABASE_URL?.slice(5) ?? '/var/www/radio/backend/prisma/dev.db');
+createServer((request, response) => {
+  if (version === 'broken') {
+    response.writeHead(503).end();
+    return;
+  }
+  if (request.url === '/internal/release-health') {
+    database.prepare('SELECT COUNT(*) FROM notes').get();
+    response.end(process.env.RADIO_BACKEND_RELEASE);
+  } else if (request.method === 'POST' && request.url === '/fixture/write') {
+    database.prepare('INSERT INTO notes VALUES (?)').run(version);
+    response.end(version);
+  } else {
+    response.end(version);
+  }
+}).listen(3000, '127.0.0.1');
+JS
 cp -r /app/scripts/nginx/. "$source_repo/scripts/nginx/"
 mkdir -p /etc/nginx/radio
 cp -r "$source_repo/scripts/nginx/snippets" /etc/nginx/radio/
@@ -110,6 +174,7 @@ git -C "$source_repo" config user.email 'radio-staging@example.invalid'
 
 commit_version() {
   printf '%s\n' "$1" > "$source_repo/version"
+  printf '%s\n' "$1" > "$source_repo/backend/src/version"
   git -C "$source_repo" add .
   git -C "$source_repo" commit -qm "$1"
 }
@@ -122,20 +187,65 @@ echo v1 > "$source_repo/scripts/nginx/radio-site.conf"
 git -C "$source_repo" add .
 git -C "$source_repo" commit -qm 'Initial Nginx config'
 git clone -q "$source_repo" "$app"
+mkdir -p "$app/backend/"{dist,storage/notice-images,backend/storage/programs,data/worker-releases}
+sqlite3 "$app/backend/prisma/dev.db" "CREATE TABLE notes (value TEXT); INSERT INTO notes VALUES ('legacy');"
+printf '%s\n' 'legacy notice' > "$app/backend/storage/notice-images/legacy.png"
+printf '%s\n' 'legacy program' > "$app/backend/backend/storage/programs/legacy.mp3"
+printf '%s\n' 'legacy worker' > "$app/backend/data/worker-releases/legacy.zip"
+printf '%s\n' 'legacy state' > "$app/live-state.json"
+printf '%s\n' 'FIXTURE_SETTING=legacy' > "$app/backend/.env"
+cp "$app/backend/src/staging.cjs" "$app/backend/dist/index.js"
+echo legacy > "$app/backend/dist/version"
+systemctl start radio-backend
 mkdir -p "$app/apps/web/dist/assets"
 printf '%s\n' legacy > "$app/apps/web/dist/index.html"
 printf '%s\n' 'legacy js' > "$app/apps/web/dist/assets/legacy.js"
 
+if FAIL_WEB_BUILD=1 deploy --frontend; then exit 1; fi
+[[ ! -e "$app/backend/.fixture-prisma-generated" && $(http /) == legacy ]]
+if REJECT_BACKEND=v1 deploy --backend; then exit 1; fi
+[[ $(/usr/bin/curl -fsS http://127.0.0.1:3000/health) == legacy ]]
+[[ $(sqlite3 "$backend_db" 'SELECT value FROM notes;') == legacy ]]
 deploy --backend
+[[ -L "$app/backend/dist" && $(sqlite3 "$backend_db" 'SELECT value FROM notes;') == legacy ]]
+[[ $(sqlite3 "$app/backend/prisma/dev.db" 'SELECT value FROM notes;') == legacy ]]
+[[ $(cat /var/lib/radio/backend/storage/notice-images/legacy.png) == 'legacy notice' ]]
+[[ $(cat /var/lib/radio/backend/storage/programs/legacy.mp3) == 'legacy program' ]]
+[[ $(cat /var/lib/radio/backend/data/worker-releases/legacy.zip) == 'legacy worker' ]]
+[[ $(cat /var/lib/radio/backend/data/live-state.json) == 'legacy state' ]]
+grep -qx 'FIXTURE_SETTING=legacy' /etc/radio/backend.env
+backend_v1="$(readlink -e -- "$app/backend/dist")"
 [[ $(http /) == legacy && $(http /assets/legacy.js) == 'legacy js' ]]
 deploy
 [[ $(cat "$backend_build") == v1 && $(cat "$web_build") == v1 ]]
 [[ $(http /assets/legacy.js) == 'legacy js' ]]
-[[ $(grep -c 'seed:bible:published' "$TRACE") == 1 ]]
+[[ $(grep -c 'seed:bible:published' "$TRACE") == 2 ]]
 
 commit_version v2
 deploy --backend
 [[ $(cat "$backend_build") == v2 && $(cat "$web_build") == v1 ]]
+backend_v2="$(readlink -e -- "$app/backend/dist")"
+[[ "$backend_v1" != "$backend_v2" && $(cat "$backend_v1/version") == v1 ]]
+[[ $(/usr/bin/curl -fsS -X POST http://127.0.0.1:3000/fixture/write) == v2 ]]
+bash "$app/scripts/deploy.sh" --rollback-backend
+[[ $(/usr/bin/curl -fsS http://127.0.0.1:3000/health) == v1 ]]
+[[ $(sqlite3 "$backend_db" "SELECT COUNT(*) FROM notes WHERE value = 'v2';") == 1 ]]
+[[ $(cat /var/lib/radio/backend/storage/notice-images/legacy.png) == 'legacy notice' ]]
+bash "$app/scripts/deploy.sh" --rollback-backend
+[[ $(readlink -e -- "$app/backend/dist") == "$backend_v2" ]]
+sqlite3 "$backend_db" 'CREATE TABLE incompatible (id INTEGER);'
+if bash "$app/scripts/deploy.sh" --rollback-backend > "$fixture/rollback-output" 2>&1; then exit 1; fi
+grep -q 'different SQLite schema' "$fixture/rollback-output"
+[[ $(readlink -e -- "$app/backend/dist") == "$backend_v2" ]]
+sqlite3 "$backend_db" 'DROP TABLE incompatible;'
+mkdir "$fixture/persistent-payload"
+BACKUP_DIR="$fixture/persistent-backups" BACKUP_ENV_FILE="$fixture/no-env" BACKUP_UPLOAD_ENABLED=false \
+  BACKUP_LOG_FILE="$fixture/persistent-backup.log" bash "$app/scripts/radio-backup.sh"
+bundle=("$fixture/persistent-backups/daily/"*.tar.gz)
+tar -xzf "${bundle[0]}" -C "$fixture/persistent-payload"
+[[ $(sqlite3 "$fixture/persistent-payload/dev.db" "SELECT COUNT(*) FROM notes WHERE value = 'v2';") == 1 ]]
+[[ $(cat "$fixture/persistent-payload/storage/notice-images/legacy.png") == 'legacy notice' ]]
+echo 'Isolated backend releases, live data and schema-aware rollback passed.'
 [[ $(sed -n '1p' "$state") != "$(sed -n '2p' "$state")" ]]
 : > "$TRACE"
 EXPECT_LIVE_WEB=v1 deploy --frontend

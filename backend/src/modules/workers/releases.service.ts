@@ -4,7 +4,7 @@ import crypto from "crypto";
 import * as semver from "semver";
 import { prisma } from "../../infrastructure/database/prisma";
 
-const RELEASES_DIR = path.join(process.cwd(), "data", "worker-releases");
+const RELEASES_DIR = path.join(process.env.RADIO_DATA_DIR ?? path.join(process.cwd(), "data"), "worker-releases");
 const SEMVER_RE = /^\d+\.\d+\.\d+$/;
 const MAX_SIZE = 50 * 1024 * 1024;
 

@@ -1,3 +1,4 @@
+import "./config/releaseRuntime";
 import "dotenv/config";
 import { execFile } from "child_process";
 import fs from "fs";

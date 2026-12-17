@@ -9,6 +9,7 @@
 # USAGE:
 #   bash deploy.sh [--backend] [--frontend] [--skip-audit] [--force]
 #   bash deploy.sh --rollback-frontend
+#   bash deploy.sh --rollback-backend
 #
 # OPTIONS:
 #   --backend      Deploy only the backend
@@ -24,6 +25,7 @@ IFS=$'\n\t'
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib.sh"
+source "$SCRIPT_DIR/backend-release.sh"
 source "$SCRIPT_DIR/frontend-release.sh"
 
 DEPLOY_LOG="/var/log/radio-deploy.log"
@@ -32,6 +34,7 @@ DEPLOY_STATE="$DEPLOY_STATE_DIR/commits"
 LEGACY_NGINX_SITE="/etc/nginx/sites-enabled/radio.conf"
 
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:3000/health}"
+BACKEND_READY_URL="${BACKEND_READY_URL:-${HEALTH_URL%/health}/internal/release-health}"
 HEALTH_RETRIES="${HEALTH_RETRIES:-15}"
 HEALTH_INTERVAL="${HEALTH_INTERVAL:-5}"
 
@@ -68,17 +71,20 @@ DEPLOY_BACKEND=false
 DEPLOY_FRONTEND=false
 DEPLOY_NGINX=false
 ROLLBACK_FRONTEND=false
+ROLLBACK_BACKEND=false
 
 usage() {
   cat <<'EOF'
 Usage:
   bash deploy.sh [--backend] [--frontend] [--skip-audit] [--force]
   bash deploy.sh --rollback-frontend
+  bash deploy.sh --rollback-backend
 
 Options:
   --backend      Deploy only the backend
   --frontend     Deploy only the frontend
   --rollback-frontend  Activate the previous frontend release
+  --rollback-backend   Activate the previous compatible backend release
   --skip-audit   Skip pnpm audit
   --force        Deploy even if there are no new commits
 EOF
@@ -91,17 +97,18 @@ for arg in "$@"; do
     --backend)    DEPLOY_BACKEND=true ;;
     --frontend)   DEPLOY_FRONTEND=true ;;
     --rollback-frontend) ROLLBACK_FRONTEND=true ;;
+    --rollback-backend)  ROLLBACK_BACKEND=true ;;
     -h|--help)    usage; exit 0 ;;
     *) echo "Unknown option: $arg"; exit 1 ;;
   esac
 done
 
-if [[ "$ROLLBACK_FRONTEND" == "true" && "$#" != 1 ]]; then
-  error "Use --rollback-frontend by itself."
+if [[ ( "$ROLLBACK_FRONTEND" == "true" || "$ROLLBACK_BACKEND" == "true" ) && "$#" != 1 ]]; then
+  error "Use a rollback option by itself."
   exit 1
 fi
 
-if [[ "$ROLLBACK_FRONTEND" == "false" && "$DEPLOY_BACKEND" == "false" && "$DEPLOY_FRONTEND" == "false" ]]; then
+if [[ "$ROLLBACK_FRONTEND" == "false" && "$ROLLBACK_BACKEND" == "false" && "$DEPLOY_BACKEND" == "false" && "$DEPLOY_FRONTEND" == "false" ]]; then
   DEPLOY_BACKEND=true
   DEPLOY_FRONTEND=true
 fi
@@ -123,13 +130,17 @@ fi
 acquire_deployment_lock
 
 DEPLOY_START="$(date '+%Y-%m-%d %H:%M:%S')"
-BACKUP_BACKEND=""
+BACKEND_RELEASE=""
+BACKEND_IMPORT=""
+BACKEND_BEFORE=""
+BACKEND_BEFORE_SCHEMA=""
+BACKEND_LEGACY_STOPPED=false
 WEB_RELEASE=""
+FRONTEND_WORKSPACE=""
 FRONTEND_BEFORE=""
 NGINX_BACKUP_DIR=""
 PENDING_STATE=""
-BACKEND_BUILD_STARTED=false
-BACKEND_RESTART_ATTEMPTED=false
+BACKEND_ACTIVATION_STARTED=false
 FRONTEND_ACTIVATION_STARTED=false
 NGINX_UPDATE_STARTED=false
 MIGRATION_STARTED=false
@@ -165,9 +176,14 @@ dump_backend_debug() {
 }
 
 wait_for_backend() {
-  local attempt
+  local expected_release="${1:-}" attempt response
   for ((attempt = 1; attempt <= HEALTH_RETRIES; attempt++)); do
-    if curl -fsS --max-time 3 "$HEALTH_URL" >/dev/null; then
+    if [[ -n "$expected_release" ]]; then
+      if response="$(curl -fsS --max-time 3 "$BACKEND_READY_URL")" && [[ "$response" == "$expected_release" ]]; then
+        info "Backend release $response is ready (attempt $attempt)."
+        return 0
+      fi
+    elif curl -fsS --max-time 3 "$HEALTH_URL" >/dev/null; then
       info "Health check OK (attempt $attempt)."
       return 0
     fi
@@ -178,6 +194,54 @@ wait_for_backend() {
   done
   dump_backend_debug
   return 1
+}
+
+activate_backend() {
+  local target="$1" release="$2"
+  if [[ -d "$BACKEND_CURRENT" && ! -L "$BACKEND_CURRENT" ]]; then
+    [[ ! -e "$BACKEND_LEGACY_DIST" ]] || { error "Legacy backend backup already exists."; exit 1; }
+    mv -T -- "$BACKEND_CURRENT" "$BACKEND_LEGACY_DIST"
+    BACKEND_BEFORE="$BACKEND_LEGACY_DIST"
+  fi
+  BACKEND_ACTIVATION_STARTED=true
+  select_backend_path "$target" "$BACKEND_CURRENT"
+  systemctl restart "$BACKEND_SERVICE"
+  if ! wait_for_backend "$(basename -- "$release")"; then
+    error "Backend did not report the expected release with a readable SQLite database."
+    exit 1
+  fi
+}
+
+recover_backend() {
+  local revision previous_release expected=""
+  if [[ "$BACKEND_ACTIVATION_STARTED" == "true" || "$MIGRATION_STARTED" == "true" ]]; then
+    revision="$(backend_schema_revision)" || return 1
+    if [[ "$revision" != "$BACKEND_BEFORE_SCHEMA" ]]; then
+      if [[ "$BACKEND_ACTIVATION_STARTED" == "true" ]]; then
+        systemctl stop "$BACKEND_SERVICE" || return 1
+      fi
+      error "SQLite schema or migration history changed. Resolve the migration before starting an older backend."
+      return 1
+    fi
+  fi
+  if [[ "$BACKEND_LEGACY_STOPPED" == "true" && -f "$BACKEND_STATE_DIR/.imported" && ! -f "$BACKEND_STATE_READY" ]]; then
+    error "The persistent data handoff is incomplete. Rerun deployment to finish it before starting the backend."
+    return 1
+  fi
+  if [[ "$BACKEND_ACTIVATION_STARTED" == "true" ]]; then
+    if [[ -z "$BACKEND_BEFORE" ]]; then
+      systemctl stop "$BACKEND_SERVICE" && rm -f -- "$BACKEND_CURRENT"
+      return
+    fi
+    select_backend_path "$BACKEND_BEFORE" "$BACKEND_CURRENT" || return 1
+    previous_release="$(backend_release_for_dist "$BACKEND_BEFORE")"
+    if [[ -n "$previous_release" ]]; then
+      expected="$(basename -- "$previous_release")"
+    fi
+    systemctl restart "$BACKEND_SERVICE" && wait_for_backend "$expected"
+  elif [[ "$BACKEND_LEGACY_STOPPED" == "true" ]]; then
+    systemctl start "$BACKEND_SERVICE" && wait_for_backend
+  fi
 }
 
 restore_path() {
@@ -210,20 +274,7 @@ rollback() {
     warn "  Database changes may have been applied. Check migration status and schema compatibility."
   fi
 
-  if [[ "$BACKEND_BUILD_STARTED" == "true" ]]; then
-    warn "  Restoring backend build..."
-    if [[ "$BACKEND_RESTART_ATTEMPTED" == "true" && -z "$BACKUP_BACKEND" ]]; then
-      systemctl stop "$BACKEND_SERVICE" || failed=true
-    fi
-    if restore_path "${BACKUP_BACKEND:+$BACKUP_BACKEND/dist}" "$BACKEND_DIR/dist"; then
-      if [[ -n "$BACKUP_BACKEND" ]]; then
-        warn "  Restarting backend with previous build..."
-        systemctl restart "$BACKEND_SERVICE" && wait_for_backend || failed=true
-      fi
-    else
-      failed=true
-    fi
-  fi
+  recover_backend || failed=true
 
   if [[ "$NGINX_UPDATE_STARTED" == "true" ]]; then
     warn "  Restoring Nginx configuration..."
@@ -239,7 +290,7 @@ rollback() {
   fi
 
   if [[ "$failed" == "true" ]]; then
-    error "Rollback could not be verified. Backups kept: ${BACKUP_BACKEND:-none}, ${NGINX_BACKUP_DIR:-none}."
+    error "Rollback could not be verified. Files kept: ${BACKEND_RELEASE:-none}, ${NGINX_BACKUP_DIR:-none}."
     return 1
   fi
   warn "Previous deploy files restored."
@@ -249,10 +300,11 @@ cleanup() {
   local exit_code=$?
   trap - EXIT
   trap '' INT TERM
+  [[ -z "$FRONTEND_WORKSPACE" ]] || rm -rf -- "$FRONTEND_WORKSPACE" || true
   if [[ $exit_code -ne 0 ]]; then
     error "Deploy failed (exit code: $exit_code)." || true
     echo "[$DEPLOY_START → $(date '+%Y-%m-%d %H:%M:%S')] FAILED (exit: $exit_code)" >> "$DEPLOY_LOG" || true
-    if [[ "$BACKEND_BUILD_STARTED" == "true" || "$FRONTEND_ACTIVATION_STARTED" == "true" || "$NGINX_UPDATE_STARTED" == "true" ]]; then
+    if [[ "$BACKEND_ACTIVATION_STARTED" == "true" || "$BACKEND_LEGACY_STOPPED" == "true" || "$MIGRATION_STARTED" == "true" || "$FRONTEND_ACTIVATION_STARTED" == "true" || "$NGINX_UPDATE_STARTED" == "true" ]]; then
       if ! rollback; then
         rm -f -- "$DEPLOY_STATE"
         [[ -z "$PENDING_STATE" ]] || rm -f -- "$PENDING_STATE"
@@ -260,9 +312,10 @@ cleanup() {
       fi
     fi
     [[ -z "$WEB_RELEASE" ]] || rm -rf -- "$WEB_RELEASE"
+    [[ -z "$BACKEND_RELEASE" ]] || rm -rf -- "$BACKEND_RELEASE"
   fi
   [[ -z "$PENDING_STATE" ]] || rm -f -- "$PENDING_STATE"
-  [[ -z "$BACKUP_BACKEND" ]] || rm -rf -- "$BACKUP_BACKEND"
+  [[ -z "$BACKEND_IMPORT" ]] || rm -rf -- "$BACKEND_IMPORT"
   [[ -z "$NGINX_BACKUP_DIR" ]] || rm -rf -- "$NGINX_BACKUP_DIR"
   exit "$exit_code"
 }
@@ -294,6 +347,27 @@ if [[ "$ROLLBACK_FRONTEND" == "true" ]]; then
   FRONTEND_ACTIVATION_STARTED=false
   prune_frontend_releases || warn "Could not prune old frontend files."
   info "Previous frontend release activated and verified."
+  exit 0
+fi
+
+if [[ "$ROLLBACK_BACKEND" == "true" ]]; then
+  if [[ ! -L "$BACKEND_CURRENT" || ! -L "$BACKEND_PREVIOUS" ]]; then
+    error "No previous isolated backend release is available."
+    exit 1
+  fi
+  BACKEND_BEFORE="$(readlink -e -- "$BACKEND_CURRENT")"
+  previous_dist="$(readlink -e -- "$BACKEND_PREVIOUS")"
+  previous_release="$(backend_release_for_dist "$previous_dist")"
+  BACKEND_BEFORE_SCHEMA="$(backend_schema_revision)"
+  if [[ -z "$previous_release" || ! -f "$previous_release/schema" || $(cat -- "$previous_release/schema") != "$BACKEND_BEFORE_SCHEMA" ]]; then
+    error "The previous backend release has a different SQLite schema or migration history."
+    exit 1
+  fi
+  activate_backend "$previous_dist" "$previous_release"
+  trap '' INT TERM
+  select_backend_path "$BACKEND_BEFORE" "$BACKEND_PREVIOUS"
+  BACKEND_ACTIVATION_STARTED=false
+  info "Previous backend release activated and verified."
   exit 0
 fi
 
@@ -330,6 +404,16 @@ if [[ -f "$DEPLOY_STATE" ]]; then
   mapfile -t DEPLOYED_COMMITS < "$DEPLOY_STATE"
 fi
 BACKEND_HASH="${DEPLOYED_COMMITS[0]:-}"
+ACTIVE_BACKEND_RELEASE=""
+if [[ -L "$BACKEND_CURRENT" ]]; then
+  BACKEND_BEFORE="$(readlink -e -- "$BACKEND_CURRENT")"
+  ACTIVE_BACKEND_RELEASE="$(backend_release_for_dist "$BACKEND_BEFORE")"
+  if [[ -n "$ACTIVE_BACKEND_RELEASE" && -f "$ACTIVE_BACKEND_RELEASE/schema" ]]; then
+    BACKEND_HASH="$(cat -- "$ACTIVE_BACKEND_RELEASE/commit")"
+  else
+    BACKEND_HASH=""
+  fi
+fi
 WEB_HASH="${DEPLOYED_COMMITS[1]:-}"
 if [[ -L "$FRONTEND_CURRENT" ]]; then
   current_site="$(readlink -e -- "$FRONTEND_CURRENT/site")"
@@ -339,7 +423,7 @@ NGINX_HASH="${DEPLOYED_COMMITS[2]:-}"
 DEPLOY_NGINX=true
 
 if [[ "$FORCE_DEPLOY" == "false" ]]; then
-  if [[ "$BACKEND_HASH" == "$REMOTE_HASH" ]]; then
+  if [[ -n "$ACTIVE_BACKEND_RELEASE" && "$BACKEND_HASH" == "$REMOTE_HASH" ]]; then
     DEPLOY_BACKEND=false
   fi
   if [[ -s "$FRONTEND_CURRENT/site/index.html" && "$WEB_HASH" == "$REMOTE_HASH" ]]; then
@@ -454,10 +538,21 @@ fi
 # Step 4 — Install dependencies
 # ------------------------------------------------------------------------------
 step "4/8 — Installing dependencies"
-DEPLOY_APPS=false
-if [[ "$DEPLOY_BACKEND" == "true" || "$DEPLOY_FRONTEND" == "true" ]]; then
-  DEPLOY_APPS=true
-  "$PNPM_BIN" install --frozen-lockfile
+WEB_BUILD_ROOT="$DEPLOY_DIR"
+if [[ "$DEPLOY_FRONTEND" == "true" ]]; then
+  if [[ -z "$ACTIVE_BACKEND_RELEASE" ]]; then
+    # Keep the legacy backend's dependencies and generated client recoverable.
+    FRONTEND_WORKSPACE="$(mktemp -d)"
+    WEB_BUILD_ROOT="$FRONTEND_WORKSPACE"
+    git archive "$AFTER_HASH" | tar -xf - -C "$WEB_BUILD_ROOT"
+    for env_file in "$FRONTEND_DIR"/.env "$FRONTEND_DIR"/.env.local \
+      "$FRONTEND_DIR"/.env.production "$FRONTEND_DIR"/.env.production.local; do
+      if [[ -f "$env_file" ]]; then
+        cp -- "$env_file" "$WEB_BUILD_ROOT/apps/web/"
+      fi
+    done
+  fi
+  (cd "$WEB_BUILD_ROOT" && "$PNPM_BIN" install --frozen-lockfile)
 fi
 
 # ------------------------------------------------------------------------------
@@ -469,9 +564,9 @@ if [[ "$DEPLOY_BACKEND" == "true" ]]; then
   ensure_backend_dependency_declared
 fi
 
-if [[ "$DEPLOY_APPS" == "true" ]]; then
-  # The web build and backend both use the compiled workspace types. The
-  # catalog export also needs compiled Infisical config and the Prisma client.
+if [[ "$DEPLOY_FRONTEND" == "true" ]]; then
+  # The catalog export needs workspace packages and a generated Prisma client.
+  pushd "$WEB_BUILD_ROOT" >/dev/null
   info "Building shared package @radio/types..."
   "$PNPM_BIN" --filter "$TYPES_PACKAGE" run build
 
@@ -480,41 +575,50 @@ if [[ "$DEPLOY_APPS" == "true" ]]; then
 
   info "Generating Prisma client..."
   "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run prisma:generate
+  popd >/dev/null
 fi
 
 if [[ "$DEPLOY_BACKEND" == "true" ]]; then
-  if [[ -d "$BACKEND_DIR/dist" ]]; then
-    BACKUP_BACKEND="$(mktemp -d)"
-    save_path "$BACKEND_DIR/dist" "$BACKUP_BACKEND/dist"
-  fi
-  BACKEND_BUILD_STARTED=true
-  info "Building backend..."
-  "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run build
+  command -v sqlite3 >/dev/null || { error "sqlite3 not found"; exit 1; }
+  install -d -m 755 "$BACKEND_RELEASES/releases"
+  BACKEND_RELEASE="$(mktemp -d "$BACKEND_RELEASES/releases/release.XXXXXXXX")"
+  info "Building isolated backend release..."
+  build_backend_release "$BACKEND_RELEASE" "$AFTER_HASH"
 
-  if [[ ! -d "$BACKEND_DIR/dist" ]] || [[ -z "$(ls -A "$BACKEND_DIR/dist")" ]]; then
-    error "Backend build produced no artifacts."
-    exit 1
+  if [[ ! -f "$BACKEND_STATE_READY" ]]; then
+    if [[ $(systemctl show "$BACKEND_SERVICE" --property=LoadState --value) != loaded ]]; then
+      error "Load the backend systemd unit before moving persistent data."
+      exit 1
+    fi
+    if systemctl is-active --quiet "$BACKEND_SERVICE"; then
+      BACKEND_LEGACY_STOPPED=true
+      systemctl stop "$BACKEND_SERVICE"
+    fi
+    prepare_backend_state
   fi
-
-  info "Applying database migrations..."
+  backend_db_environment
+  BACKEND_BEFORE_SCHEMA="$(backend_schema_revision)"
   MIGRATION_STARTED=true
-  "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run prisma:migrate:deploy
-
-  BIBLE_DB="$BACKEND_DIR/prisma/dev.db"
-  if [[ ! -f "$BIBLE_DB" ]] || [[ ! -s "$BIBLE_DB" ]]; then
-    info "Bible database not found or empty — running seed..."
-    "$PNPM_BIN" --filter "$BACKEND_PACKAGE" exec ts-node scripts/seed-bible.ts
-  else
-    info "Bible database already exists. Skipping seed."
-  fi
-
-  info "Seeding the published Bible translation..."
-  "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run seed:bible:published
+  (
+    cd "$BACKEND_RELEASE/workspace"
+    export RADIO_BIBLE_XML_DIR="$DEPLOY_DIR/packages/assets/bible/Holy-Bible-XML-Format"
+    info "Applying database migrations..."
+    "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run prisma:migrate:deploy
+    if [[ "$BACKEND_BEFORE_SCHEMA" == "uninitialized" ]]; then
+      "$PNPM_BIN" --filter "$BACKEND_PACKAGE" exec ts-node scripts/seed-bible.ts
+    fi
+    info "Seeding the published Bible translation..."
+    "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run seed:bible:published
+  )
+  chown "$SERVICE_USER:$SERVICE_USER" "$BACKEND_SQLITE"
+  backend_schema_revision > "$BACKEND_RELEASE/schema.pending"
 fi
 
 if [[ "$DEPLOY_FRONTEND" == "true" ]]; then
   # The export reads the seeded translation and writes only the web artifact.
+  pushd "$WEB_BUILD_ROOT" >/dev/null
   info "Exporting the catalog..."
+  backend_db_environment
   "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run catalog:export
 
   prepare_frontend_directories
@@ -522,6 +626,7 @@ if [[ "$DEPLOY_FRONTEND" == "true" ]]; then
   info "Building frontend release..."
   "$PNPM_BIN" --filter "$WEB_PACKAGE" run build --outDir "$WEB_RELEASE/site" --emptyOutDir
   finalize_frontend_release "$WEB_RELEASE" "$AFTER_HASH"
+  popd >/dev/null
 fi
 
 # ------------------------------------------------------------------------------
@@ -558,8 +663,7 @@ fi
 # ------------------------------------------------------------------------------
 # Step 7 — Permissions
 # ------------------------------------------------------------------------------
-step "7/8 — Applying permissions"
-apply_permissions "$DEPLOY_BACKEND"
+step "7/8 — Preparing release activation"
 
 # ------------------------------------------------------------------------------
 # Step 8 — Restart and health check
@@ -567,14 +671,7 @@ apply_permissions "$DEPLOY_BACKEND"
 step "8/8 — Restarting backend and running health check"
 
 if [[ "$DEPLOY_BACKEND" == "true" ]]; then
-  BACKEND_RESTART_ATTEMPTED=true
-  systemctl restart "$BACKEND_SERVICE"
-
-  info "Waiting for health check..."
-  if ! wait_for_backend; then
-    error "Backend health check failed."
-    exit 1
-  fi
+  activate_backend "$BACKEND_RELEASE/workspace/backend/dist" "$BACKEND_RELEASE"
 else
   info "Backend not targeted — skipping restart and health check."
 fi
@@ -601,13 +698,29 @@ PENDING_STATE="$(mktemp "$DEPLOY_STATE_DIR/.commits.XXXXXX")"
 printf '%s\n' "$BACKEND_HASH" "$WEB_HASH" "$NGINX_HASH" > "$PENDING_STATE"
 # Once the verified commits are recorded, an interrupt must not restore old files.
 trap '' INT TERM
+if [[ "$DEPLOY_BACKEND" == "true" ]]; then
+  mv -f -- "$BACKEND_RELEASE/schema.pending" "$BACKEND_RELEASE/schema"
+fi
 mv -f -- "$PENDING_STATE" "$DEPLOY_STATE"
-BACKEND_BUILD_STARTED=false
+BACKEND_ACTIVATION_STARTED=false
+BACKEND_LEGACY_STOPPED=false
 FRONTEND_ACTIVATION_STARTED=false
 NGINX_UPDATE_STARTED=false
+MIGRATION_STARTED=false
+BACKEND_RELEASE=""
+WEB_RELEASE=""
 
 if [[ "$DEPLOY_FRONTEND" == "true" ]]; then
   prune_frontend_releases || warn "Could not prune old frontend files."
+fi
+if [[ "$DEPLOY_BACKEND" == "true" ]]; then
+  if [[ -n "$ACTIVE_BACKEND_RELEASE" && -f "$ACTIVE_BACKEND_RELEASE/schema" ]] &&
+     ! select_backend_path "$BACKEND_BEFORE" "$BACKEND_PREVIOUS"
+  then
+    warn "Could not record the previous backend release. All releases were kept."
+  else
+    prune_backend_releases || warn "Could not prune old backend releases."
+  fi
 fi
 
 DEPLOY_END="$(date '+%Y-%m-%d %H:%M:%S')"

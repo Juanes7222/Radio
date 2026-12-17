@@ -20,7 +20,7 @@ flowchart LR
 
   subgraph server
     B[Backend<br/>Express + Prisma]
-    DB[(SQLite<br/>prisma/dev.db)]
+    DB[(SQLite<br/>/var/lib/radio/backend/database/radio.sqlite)]
     FS[(Local storage<br/>programs, notices)]
     S[Scheduler<br/>node-cron]
   end
@@ -122,7 +122,7 @@ Two consequences for anyone touching config:
 
 | Store | Technology | What lives there |
 | --- | --- | --- |
-| Primary database | SQLite in WAL mode, one file (`prisma/dev.db`) | 39 models: users, content, jobs, notices, settings, history |
+| Primary database | SQLite in WAL mode at `/var/lib/radio/backend/database/radio.sqlite` in production | 39 models: users, content, jobs, notices, settings, history |
 | Local files | `backend/storage/` | Program assets, program art, notice images and videos |
 | AzuraCast media library | remote, over the API | Playlists, files, schedule, streamers |
 | Object storage | Cloudflare R2 | Daily and weekly backup bundles |

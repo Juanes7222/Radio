@@ -62,9 +62,6 @@ if [[ -f "$ENV_FILE" ]]; then
   unset _k _fallback_keys _env_snapshot
 fi
 
-BACKEND_DIR="${BACKUP_BACKEND_DIR:-$BACKEND_DIR}"
-DB_FILE="$BACKEND_DIR/prisma/dev.db"
-RELEASES_DIR="$BACKEND_DIR/data/worker-releases"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/radio}"
 LOG_FILE="${BACKUP_LOG_FILE:-/var/log/radio-backup.log}"
 KEEP_DAILY="${BACKUP_KEEP_DAILY:-7}"
@@ -87,6 +84,9 @@ fail() {
 }
 
 require_root
+exec 9>/run/lock/radio-deploy.lock
+flock -sn 9 || { error "A deployment or restore is running. Retry the backup afterwards."; exit 1; }
+backup_source_paths
 mkdir -p "$BACKUP_DIR/daily" "$BACKUP_DIR/weekly" "$(dirname "$LOG_FILE")"
 chmod 700 "$BACKUP_DIR"
 touch "$LOG_FILE" && chmod 600 "$LOG_FILE"
@@ -122,7 +122,7 @@ if [[ -d "$RELEASES_DIR" ]]; then
 fi
 
 for sub in notice-images notice-videos; do
-  for base in "$BACKEND_DIR/storage" "$BACKEND_DIR/backend/storage"; do
+  for base in "${STORAGE_DIRS[@]}"; do
     if [[ -d "$base/$sub" ]]; then
       mkdir -p "$STAGE/payload/storage"
       cp -a "$base/$sub" "$STAGE/payload/storage/$sub"

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
+import { stat } from "node:fs/promises";
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import { PrismaClient } from "@prisma/client";
@@ -112,6 +114,8 @@ async function video(headers: Record<string, string>): Promise<void> {
   const response = await request("/admin-api/notices/videos", 201, upload(clip, "fixture.webm"));
   const item = await response.json() as { url: string; mimeType: string };
   assert.equal(item.mimeType, "video/mp4");
+  const videoFile = path.basename(new URL(item.url, gateway).pathname);
+  assert((await stat(path.join("/staging/storage/notice-videos", videoFile))).size > 0);
   const media = await request(item.url, 200);
   assert.match(media.headers.get("Content-Type") ?? "", /^video\/mp4/);
   assert((await media.arrayBuffer()).byteLength > 0);

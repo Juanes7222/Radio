@@ -7,6 +7,9 @@ import path from "path";
  * from the repo root (ts-node), from `backend` (dev script) or from `dist`.
  */
 export function resolveStorageDir(subdir: string): string {
+  if (process.env.RADIO_STORAGE_DIR) {
+    return path.resolve(process.env.RADIO_STORAGE_DIR, subdir);
+  }
   const candidates = [
     path.resolve(process.cwd(), "backend", "storage", subdir),
     path.resolve(process.cwd(), "storage", subdir),

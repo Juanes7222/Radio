@@ -1,9 +1,10 @@
 import type { Response } from "express";
 import { readFileSync, writeFileSync } from "fs";
+import path from "node:path";
 import { sendPushCampaign } from "../devices/push.service";
 import { logger } from "../../shared/logger/logger";
 
-const STATE_FILE = "/var/www/radio/live-state.json";
+const STATE_FILE = path.join(process.env.RADIO_DATA_DIR ?? "/var/www/radio", "live-state.json");
 const HEARTBEAT_INTERVAL_MS = 30_000;
 
 const clients = new Set<Response>();

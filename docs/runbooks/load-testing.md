@@ -241,15 +241,15 @@ scp <usuario>@<IP_PUBLICA_DE_LA_VPS>:reports/capacity.csv reports/capacity.csv
 **2. Confirmar la ruta real de la base en la VPS** y anotarla:
 
 ```bash
-ls -l /var/www/radio/backend/prisma/dev.db
+ls -l /var/lib/radio/backend/database/radio.sqlite
 ```
 
 **3. Limpiar las filas de prueba.** En la VPS, con los dos marcadores copiados
 de la PC (sustituir los valores impresos):
 
 ```bash
-sqlite3 /var/www/radio/backend/prisma/dev.db < <(node scripts/loadtest/lib/cleanup.mjs <MARCORIGIN>)
-sqlite3 /var/www/radio/backend/prisma/dev.db < <(node scripts/loadtest/lib/cleanup.mjs <MARCEDGE>)
+sqlite3 /var/lib/radio/backend/database/radio.sqlite < <(node scripts/loadtest/lib/cleanup.mjs <MARCORIGIN>)
+sqlite3 /var/lib/radio/backend/database/radio.sqlite < <(node scripts/loadtest/lib/cleanup.mjs <MARCEDGE>)
 ```
 
 `cleanup.mjs` ya incluye `BEGIN TRANSACTION;` y `COMMIT;`, así que las tres
@@ -257,7 +257,7 @@ sentencias de cada marcador se ejecutan de forma atómica. Verificar con tres
 consultas que queden cero filas:
 
 ```bash
-sqlite3 /var/www/radio/backend/prisma/dev.db "SELECT COUNT(*) FROM prayer_requests WHERE request LIKE '%<MARCADOR>%'; SELECT COUNT(*) FROM feedback_messages WHERE mensaje LIKE '%<MARCADOR>%'; SELECT COUNT(*) FROM devices WHERE deviceId LIKE 'k6-<MARCADOR>%';"
+sqlite3 /var/lib/radio/backend/database/radio.sqlite "SELECT COUNT(*) FROM prayer_requests WHERE request LIKE '%<MARCADOR>%'; SELECT COUNT(*) FROM feedback_messages WHERE mensaje LIKE '%<MARCADOR>%'; SELECT COUNT(*) FROM devices WHERE deviceId LIKE 'k6-<MARCADOR>%';"
 ```
 
 Repetir para los dos marcadores. Si el sqlite3 de la VPS no admite sustitución de

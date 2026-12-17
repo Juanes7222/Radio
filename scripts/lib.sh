@@ -7,6 +7,10 @@ DEPLOY_DIR="/var/www/radio"
 BACKEND_DIR="$DEPLOY_DIR/backend"
 FRONTEND_DIR="$DEPLOY_DIR/apps/web"
 SCRIPTS_DIR="$DEPLOY_DIR/scripts"
+BACKEND_STATE_DIR="/var/lib/radio/backend"
+BACKEND_STATE_READY="$BACKEND_STATE_DIR/.ready"
+BACKEND_ENV_FILE="/etc/radio/backend.env"
+BACKEND_SQLITE="$BACKEND_STATE_DIR/database/radio.sqlite"
 
 NGINX_CONF="/etc/nginx/sites-available/radio"
 NGINX_GLOBAL_CONF="/etc/nginx/conf.d/radio-global.conf"
@@ -48,22 +52,21 @@ require_root() {
 acquire_deployment_lock() {
   exec 9>/run/lock/radio-deploy.lock
   if ! flock -n 9; then
-    error "Another deployment or restore is running."
+    error "A deployment, backup or restore is already running."
     exit 1
   fi
 }
 
-apply_permissions() {
-  local deploy_backend="${1:-false}"
-
-  if [[ "$deploy_backend" == "true" ]] && [[ -d "$BACKEND_DIR/dist" ]]; then
-    chown -R "$SERVICE_USER:$SERVICE_USER" "$BACKEND_DIR/dist"
-    chmod -R 750 "$BACKEND_DIR/dist"
-  fi
-
-  if [[ -f "$BACKEND_DIR/.env" ]]; then
-    chown "root:$SERVICE_USER" "$BACKEND_DIR/.env"
-    chmod 640 "$BACKEND_DIR/.env"
+backup_source_paths() {
+  local legacy_dir="${BACKUP_BACKEND_DIR:-$BACKEND_DIR}"
+  if [[ $(realpath -m -- "$legacy_dir") == "$(realpath -m -- "$BACKEND_DIR")" && -f "$BACKEND_STATE_READY" ]]; then
+    DB_FILE="$BACKEND_SQLITE"
+    RELEASES_DIR="$BACKEND_STATE_DIR/data/worker-releases"
+    STORAGE_DIRS=("$BACKEND_STATE_DIR/storage")
+  else
+    DB_FILE="$legacy_dir/prisma/dev.db"
+    RELEASES_DIR="$legacy_dir/data/worker-releases"
+    STORAGE_DIRS=("$legacy_dir/storage" "$legacy_dir/backend/storage")
   fi
 }
 

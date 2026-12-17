@@ -225,7 +225,17 @@ sudo bash scripts/setup.sh --panel-pass <password> --certbot-email <email>   # o
 sudo bash scripts/deploy.sh [--backend] [--frontend] [--force]
 ```
 
-`setup.sh` installs system packages, Node, Nginx with TLS for both station domains, the systemd units and the backup timer. `deploy.sh` records the last successful commit for the backend, frontend and Nginx in `/var/lib/radio/deploy/commits`. Deployment and restore share a lock that stays held through recovery. After a failed deployment, the script restores the affected build and Nginx files and checks the backend if it has a previous build. Database migrations, the checkout and installed dependencies may already have changed.
+`setup.sh` installs system packages, Node, Nginx with TLS for both station domains, the systemd units and the backup timer. `deploy.sh` records successful deployments in `/var/lib/radio/deploy/commits`. Deployment and restore share an exclusive lock through recovery. Backups use the same lock in shared mode.
+
+Backend releases are built under `/var/www/radio/backend-releases/releases/` from the selected commit with a frozen pnpm lockfile and their own dependencies and generated Prisma client. The existing PM2 and backup service paths resolve through the active `backend/dist` link. A release is confirmed after the local backend reports its release ID and reads SQLite. Radio retains the active release and its predecessor.
+
+The first backend deployment stops the service for the data handoff. It takes a consistent SQLite snapshot, adopts existing media, worker releases and live state under `/var/lib/radio/backend/`, and copies the existing secret bootstrap file to `/etc/radio/backend.env` if it has not been created yet. It saves the originals as `.pre-releases` safety copies before linking the legacy paths to the persistent data so the previous binary can use the same files during an initial recovery. The database, uploads and worker packages then live independently of release cleanup. In development Prisma defaults to `backend/prisma/dev.db` unless `DATABASE_URL` is configured.
+
+```sh
+sudo bash scripts/deploy.sh --rollback-backend
+```
+
+Backend rollback switches the executable and verifies SQLite without restoring a database snapshot. The recorded SQLite schema and Prisma migration history must match the target release. If a migration changes that state, resolve it before starting the older binary.
 
 Backend deploys seed the published Bible translation after migrations. Frontend deploys read the published translation during catalog export. If the translation is missing, run a backend deployment or `pnpm --filter @radio/backend run seed:bible:published` from the server checkout before publishing the frontend. Use `--frontend --force` to refresh the catalog from the same commit.
 

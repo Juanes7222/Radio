@@ -4,7 +4,7 @@ FROM base AS recovery
 RUN apt-get update && apt-get install -y --no-install-recommends git sqlite3 && rm -rf /var/lib/apt/lists/*
 RUN apt-get update && apt-get install -y --no-install-recommends curl nginx && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY scripts/deploy.sh scripts/frontend-release.sh scripts/lib.sh scripts/radio-backup.sh scripts/radio-restore.sh scripts/
+COPY scripts/deploy.sh scripts/backend-release.sh scripts/frontend-release.sh scripts/lib.sh scripts/radio-backup.sh scripts/radio-restore.sh scripts/
 COPY scripts/nginx scripts/nginx/
 COPY scripts/staging/recovery.sh scripts/staging/
 RUN sed -i 's/\r$//' scripts/*.sh scripts/staging/recovery.sh

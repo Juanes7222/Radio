@@ -11,6 +11,17 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 # Runtime data
 /frontend/
+/backend-releases/
+/backend/.radio-release.env
+/backend/dist.pre-releases/
+/backend/prisma/dev.db*
+/backend/storage
+/backend/storage.pre-releases/
+/backend/backend/storage
+/backend/backend/storage.pre-releases/
+/backend/data/worker-releases
+/backend/data/worker-releases.pre-releases/
+/live-state.json*
 pids
 *.pid
 *.seed

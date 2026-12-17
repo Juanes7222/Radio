@@ -42,6 +42,8 @@ services:
       WS_PORT: "3001"
       PUBLIC_URL: http://127.0.0.1:${RADIO_STAGING_PORT:-18765}
       DATABASE_URL: file:/staging/radio.sqlite
+      RADIO_STORAGE_DIR: /staging/storage
+      RADIO_DATA_DIR: /staging/data
       AZURACAST_URL: http://azuracast
       AZURACAST_API_KEY: "staging123456789:staging000000000000000000000000"
       AZURACAST_STATION_ID: azuratest_radio
@@ -60,9 +62,14 @@ services:
     command:
       - sh
       - -ec
-      - touch /staging/radio.sqlite && ./node_modules/.bin/prisma migrate deploy --schema prisma/schema && exec node dist/index.js
+      - >-
+        mkdir -p /staging/storage /staging/data &&
+        ./node_modules/.bin/prisma migrate deploy --schema prisma/schema &&
+        printf '%s\n' 'RADIO_BACKEND_RELEASE=staging-release' > .radio-release.env &&
+        ln -sfn /app/backend/dist /app/backend-active &&
+        exec node /app/backend-active/index.js
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/internal/release-health').then(async r=>process.exit(r.ok && await r.text()==='staging-release'?0:1),()=>process.exit(1))"]
       interval: 3s
       timeout: 3s
       retries: 35
