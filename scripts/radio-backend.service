@@ -6,7 +6,16 @@ Wants=network-online.target
 
 [Service]
 Type=forking
-User=root
+User=radio
+Group=radio
+SupplementaryGroups=radio-data radio-backup-view
+Environment=PM2_HOME=/var/lib/radio/pm2
+UMask=0027
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+ReadWritePaths=/var/lib/radio/backend /var/lib/radio/pm2 /var/log/pm2
+ReadWritePaths=-/var/azuracast/stations/1/media/locutores -/var/azuracast/stations/1/media/NOTICIAS
 WorkingDirectory=/var/www/radio
 
 # Start: launch PM2 with the ecosystem config

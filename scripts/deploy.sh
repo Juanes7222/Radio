@@ -137,6 +137,7 @@ BACKEND_BEFORE_SCHEMA=""
 BACKEND_LEGACY_STOPPED=false
 WEB_RELEASE=""
 FRONTEND_WORKSPACE=""
+CATALOG_WORKSPACE=""
 FRONTEND_BEFORE=""
 NGINX_BACKUP_DIR=""
 PENDING_STATE=""
@@ -301,6 +302,7 @@ cleanup() {
   trap - EXIT
   trap '' INT TERM
   [[ -z "$FRONTEND_WORKSPACE" ]] || rm -rf -- "$FRONTEND_WORKSPACE" || true
+  [[ -z "$CATALOG_WORKSPACE" ]] || rm -rf -- "$CATALOG_WORKSPACE" || true
   if [[ $exit_code -ne 0 ]]; then
     error "Deploy failed (exit code: $exit_code)." || true
     echo "[$DEPLOY_START → $(date '+%Y-%m-%d %H:%M:%S')] FAILED (exit: $exit_code)" >> "$DEPLOY_LOG" || true
@@ -538,21 +540,27 @@ fi
 # Step 4 — Install dependencies
 # ------------------------------------------------------------------------------
 step "4/8 — Installing dependencies"
-WEB_BUILD_ROOT="$DEPLOY_DIR"
-if [[ "$DEPLOY_FRONTEND" == "true" ]]; then
-  if [[ -z "$ACTIVE_BACKEND_RELEASE" ]]; then
-    # Keep the legacy backend's dependencies and generated client recoverable.
-    FRONTEND_WORKSPACE="$(mktemp -d)"
-    WEB_BUILD_ROOT="$FRONTEND_WORKSPACE"
-    git archive "$AFTER_HASH" | tar -xf - -C "$WEB_BUILD_ROOT"
-    for env_file in "$FRONTEND_DIR"/.env "$FRONTEND_DIR"/.env.local \
-      "$FRONTEND_DIR"/.env.production "$FRONTEND_DIR"/.env.production.local; do
-      if [[ -f "$env_file" ]]; then
-        cp -- "$env_file" "$WEB_BUILD_ROOT/apps/web/"
-      fi
-    done
+if [[ "$DEPLOY_BACKEND" == "true" || "$DEPLOY_FRONTEND" == "true" ]]; then
+  if [[ $(systemctl show "$BACKEND_SERVICE" --property=User --value) != "$SERVICE_USER" ||
+        $(systemctl show radio-backup.service --property=User --value) != radio-backup ]]
+  then
+    error "Install the Radio service permissions before deploying applications."
+    exit 1
   fi
-  (cd "$WEB_BUILD_ROOT" && "$PNPM_BIN" install --frozen-lockfile)
+  bash "$SCRIPTS_DIR/install-service-permissions.sh" --prepare-build
+fi
+if [[ "$DEPLOY_FRONTEND" == "true" ]]; then
+  FRONTEND_WORKSPACE="$(mktemp -d)"
+  git archive "$AFTER_HASH" | tar -xf - -C "$FRONTEND_WORKSPACE"
+  for env_file in "$FRONTEND_DIR"/.env "$FRONTEND_DIR"/.env.local \
+    "$FRONTEND_DIR"/.env.production "$FRONTEND_DIR"/.env.production.local; do
+    if [[ -f "$env_file" ]]; then
+      cp -- "$env_file" "$FRONTEND_WORKSPACE/apps/web/"
+    fi
+  done
+  chown -hR radio-deploy:radio-deploy "$FRONTEND_WORKSPACE"
+  chmod 755 "$FRONTEND_WORKSPACE"
+  (cd "$FRONTEND_WORKSPACE" && as_builder "$PNPM_BIN" install --frozen-lockfile --package-import-method=copy)
 fi
 
 # ------------------------------------------------------------------------------
@@ -566,15 +574,15 @@ fi
 
 if [[ "$DEPLOY_FRONTEND" == "true" ]]; then
   # The catalog export needs workspace packages and a generated Prisma client.
-  pushd "$WEB_BUILD_ROOT" >/dev/null
+  pushd "$FRONTEND_WORKSPACE" >/dev/null
   info "Building shared package @radio/types..."
-  "$PNPM_BIN" --filter "$TYPES_PACKAGE" run build
+  as_builder "$PNPM_BIN" --filter "$TYPES_PACKAGE" run build
 
   info "Building shared package @radio/infisical-config..."
-  "$PNPM_BIN" --filter "$INFISICAL_PACKAGE" run build
+  as_builder "$PNPM_BIN" --filter "$INFISICAL_PACKAGE" run build
 
   info "Generating Prisma client..."
-  "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run prisma:generate
+  as_builder "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run prisma:generate
   popd >/dev/null
 fi
 
@@ -603,28 +611,33 @@ if [[ "$DEPLOY_BACKEND" == "true" ]]; then
     cd "$BACKEND_RELEASE/workspace"
     export RADIO_BIBLE_XML_DIR="$DEPLOY_DIR/packages/assets/bible/Holy-Bible-XML-Format"
     info "Applying database migrations..."
-    "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run prisma:migrate:deploy
+    as_backend "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run prisma:migrate:deploy
     if [[ "$BACKEND_BEFORE_SCHEMA" == "uninitialized" ]]; then
-      "$PNPM_BIN" --filter "$BACKEND_PACKAGE" exec ts-node scripts/seed-bible.ts
+      as_backend "$PNPM_BIN" --filter "$BACKEND_PACKAGE" exec ts-node scripts/seed-bible.ts
     fi
     info "Seeding the published Bible translation..."
-    "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run seed:bible:published
+    as_backend "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run seed:bible:published
   )
-  chown "$SERVICE_USER:$SERVICE_USER" "$BACKEND_SQLITE"
   backend_schema_revision > "$BACKEND_RELEASE/schema.pending"
 fi
 
 if [[ "$DEPLOY_FRONTEND" == "true" ]]; then
   # The export reads the seeded translation and writes only the web artifact.
-  pushd "$WEB_BUILD_ROOT" >/dev/null
+  pushd "$FRONTEND_WORKSPACE" >/dev/null
   info "Exporting the catalog..."
   backend_db_environment
-  "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run catalog:export
+  CATALOG_WORKSPACE="$(mktemp -d)"
+  chown "$SERVICE_USER:radio-deploy" "$CATALOG_WORKSPACE"
+  chmod 2750 "$CATALOG_WORKSPACE"
+  CATALOG_PATH="$CATALOG_WORKSPACE/catalog.json"
+  as_backend "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run catalog:export "$CATALOG_PATH"
 
   prepare_frontend_directories
   WEB_RELEASE="$(mktemp -d "$FRONTEND_ROOT/releases/release.XXXXXXXX")"
+  chown radio-deploy:radio-deploy "$WEB_RELEASE"
   info "Building frontend release..."
-  "$PNPM_BIN" --filter "$WEB_PACKAGE" run build --outDir "$WEB_RELEASE/site" --emptyOutDir
+  as_builder "$PNPM_BIN" --filter "$WEB_PACKAGE" run build --outDir "$WEB_RELEASE/site" --emptyOutDir
+  chown -hR root:root "$WEB_RELEASE"
   finalize_frontend_release "$WEB_RELEASE" "$AFTER_HASH"
   popd >/dev/null
 fi

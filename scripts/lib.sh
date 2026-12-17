@@ -18,6 +18,7 @@ NGINX_RADIO_DIR="/etc/nginx/radio"
 
 BACKEND_SERVICE="radio-backend"
 SERVICE_USER="${SERVICE_USER:-radio}"
+BUILD_HOME="/var/lib/radio/build"
 
 KOKORO_URL="${KOKORO_URL:-http://127.0.0.1:8880}"
 KOKORO_HEALTH_URL="${KOKORO_URL}/health"
@@ -55,6 +56,30 @@ acquire_deployment_lock() {
     error "A deployment, backup or restore is already running."
     exit 1
   fi
+}
+
+as_builder() {
+  (
+    umask 0022
+    runuser -u radio-deploy -- env -i XDG_CACHE_HOME="$BUILD_HOME/cache" PATH="$PATH" \
+      CATALOG_PATH="${CATALOG_PATH:-}" "$@"
+  )
+}
+
+as_backend() {
+  (
+    umask 0027
+    runuser -u "$SERVICE_USER" -- env -i XDG_CACHE_HOME="$BACKEND_STATE_DIR/cache" PATH="$PATH" \
+      DATABASE_URL="$DATABASE_URL" DOTENV_CONFIG_PATH="$DOTENV_CONFIG_PATH" \
+      RADIO_BIBLE_XML_DIR="${RADIO_BIBLE_XML_DIR:-}" "$@"
+  )
+}
+
+prepare_backend_data_permissions() {
+  [[ -d "$BACKEND_STATE_DIR" ]] || return 0
+  chown -hR "$SERVICE_USER:radio-data" "$BACKEND_STATE_DIR"
+  find "$BACKEND_STATE_DIR" -type d -exec chmod 2750 {} +
+  find "$BACKEND_STATE_DIR" -type f -exec chmod 640 {} +
 }
 
 backup_source_paths() {

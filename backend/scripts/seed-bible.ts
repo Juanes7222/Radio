@@ -5,7 +5,7 @@ import { prisma } from '../src/infrastructure/database/prisma';
 import { PUBLISHED_TRANSLATION, STATION_TRANSLATION, parseBibleXml } from '../src/modules/bible/bibleTranslations';
 import { countVerses, isAlreadySeeded } from '../src/modules/bible/seedPlan';
 
-const BIBLE_XML_DIR = process.env.RADIO_BIBLE_XML_DIR ??
+const BIBLE_XML_DIR = process.env.RADIO_BIBLE_XML_DIR ||
   path.resolve(__dirname, '../../packages/assets/bible/Holy-Bible-XML-Format');
 
 interface SeedTarget {

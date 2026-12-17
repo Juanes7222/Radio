@@ -16,6 +16,8 @@ Para probar solo despliegue y recuperación, ejecuta `node scripts/staging/run.t
 
 El ensayo del backend usa procesos HTTP locales de prueba y SQLite real. Comprueba la adopción de una instalación anterior, el arranque desde dos releases distintas, la conservación de una escritura y de los medios tras revertir el binario y el rechazo de un rollback con un esquema diferente. La verificación completa también arranca el backend compilado a través de un enlace y usa el volumen de staging para SQLite y los archivos subidos.
 
+La verificación completa arranca la API como `radio` y el servicio de copias como `radio-backup`. Comprueba la autorización de superadministrador, el estado, la bitácora, el checksum y la integridad del SQLite extraído. El usuario de la API recibe los metadatos de la copia y el archivo queda protegido por permisos de Unix. Docker usa un socket local para sustituir la llamada a systemd. La regla de PolicyKit se comprueba por separado en Vitest. Las copias del ensayo permanecen en el volumen descartable de staging.
+
 ## Inspección local
 
 ```sh

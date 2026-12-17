@@ -14,6 +14,7 @@
 !scripts/
 !scripts/deploy.sh
 !scripts/backend-release.sh
+!scripts/install-service-permissions.sh
 !scripts/frontend-release.sh
 !scripts/lib.sh
 !scripts/nginx/
@@ -22,6 +23,9 @@
 !scripts/radio-restore.sh
 !scripts/staging/
 !scripts/staging/recovery.sh
+!scripts/staging/backup-control.ts
+!scripts/staging/backup-systemctl.sh
+!scripts/staging/permissions.sh
 **/node_modules
 **/dist
 **/.env*

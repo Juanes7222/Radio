@@ -243,6 +243,9 @@ if [[ -d "$WORK/storage" ]]; then
   done
 fi
 
+if [[ "$DB_FILE" == "$BACKEND_SQLITE" ]]; then
+  prepare_backend_data_permissions
+fi
 if [[ "$MANAGED_BY_SYSTEMD" == "true" ]]; then
   echo "Starting radio-backend..."
   systemctl start "$BACKEND_SERVICE"

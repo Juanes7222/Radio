@@ -6,14 +6,18 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-User=root
+User=radio-backup
+Group=radio-backup-view
+SupplementaryGroups=radio-data
+UMask=0027
 WorkingDirectory=/var/www/radio/backend
 # Secrets (including R2 credentials) come from Infisical via dist/run-backup.js.
-# INFISICAL_* bootstrap values are read from the backend .env.
-# EnvironmentFile is only a fallback for values missing in Infisical.
+# Bootstrap and any backup-specific settings are read from this service's file.
 EnvironmentFile=-/etc/radio/backup.env
 ExecStart=/usr/bin/node /var/www/radio/backend/dist/run-backup.js
 StandardOutput=journal
 StandardError=journal
 NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/backups/radio /var/log/radio-backup.log
 PrivateTmp=true

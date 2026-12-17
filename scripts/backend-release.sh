@@ -70,6 +70,7 @@ prepare_backend_state() {
   link_legacy_data "$BACKEND_DIR/data/worker-releases" "$BACKEND_STATE_DIR/data/worker-releases"
   link_legacy_data "$DEPLOY_DIR/live-state.json" "$BACKEND_STATE_DIR/data/live-state.json"
   touch "$BACKEND_STATE_READY"
+  prepare_backend_data_permissions
 }
 
 backend_db_environment() {
@@ -82,18 +83,22 @@ backend_db_environment() {
 
 build_backend_release() {
   local release="$1" commit="$2" workspace="$1/workspace"
-  mkdir "$workspace"
+  mkdir -m 755 "$workspace"
   git archive "$commit" package.json pnpm-lock.yaml pnpm-workspace.yaml patches \
     backend/package.json backend/tsconfig.json backend/prisma.config.ts backend/prisma backend/src backend/scripts \
     packages/types packages/infisical-config |
     tar -xf - -C "$workspace"
+  chmod 755 "$release"
+  chown -hR radio-deploy:radio-deploy "$workspace"
   (
     cd "$workspace"
-    "$PNPM_BIN" --filter "$BACKEND_PACKAGE..." install --frozen-lockfile
-    "$PNPM_BIN" --filter "$TYPES_PACKAGE" run build
-    "$PNPM_BIN" --filter "$INFISICAL_PACKAGE" run build
-    "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run build
+    as_builder "$PNPM_BIN" --filter "$BACKEND_PACKAGE..." install --frozen-lockfile --package-import-method=copy
+    as_builder "$PNPM_BIN" --filter "$TYPES_PACKAGE" run build
+    as_builder "$PNPM_BIN" --filter "$INFISICAL_PACKAGE" run build
+    as_builder "$PNPM_BIN" --filter "$BACKEND_PACKAGE" run build
   )
+  chown -hR root:root "$workspace"
+  chmod -R a+rX,go-w "$workspace"
   [[ -s "$workspace/backend/dist/index.js" && -s "$workspace/backend/dist/run-backup.js" ]]
   printf '%s\n' "$commit" > "$release/commit"
   printf '%s\n' \

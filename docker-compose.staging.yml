@@ -8,6 +8,37 @@ services:
       target: recovery
     network_mode: none
 
+  permissions:
+    image: radio-staging-runtime:local
+    network_mode: none
+    volumes:
+      - radio-data:/staging
+    command: ["bash", "/app/scripts/staging/permissions.sh"]
+
+  backup:
+    image: radio-staging-runtime:local
+    user: radio-backup
+    working_dir: /app/backend
+    network_mode: none
+    environment: &backup-environment
+      BACKUP_DIR: /staging/backups
+      BACKUP_LOG_FILE: /staging/backups/backup.log
+      BACKUP_BACKEND_DIR: /staging
+      BACKUP_ENV_FILE: /staging/no-backup-env
+      BACKUP_UPLOAD_ENABLED: "false"
+      BACKUP_SCRIPT_PATH: /app/scripts/radio-backup.sh
+    volumes:
+      - radio-data:/staging
+    depends_on:
+      permissions:
+        condition: service_completed_successfully
+    command: ["node", "/app/scripts/staging/backup-control.ts", "serve"]
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /staging/control/backup.sock"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+
   azuracast:
     image: ghcr.io/azuracast/azuracast:stable@sha256:c43e0c3c7d1efcc2466a5ba5aec4676f39d7e8813ba8de1f06c5204106290c8e
     networks: [services]
@@ -34,14 +65,16 @@ services:
       dockerfile: scripts/staging/Dockerfile
       target: runtime
     networks: [services]
+    user: radio
     working_dir: /app/backend
     environment:
+      <<: *backup-environment
       NODE_ENV: production
       TZ: America/Bogota
       PORT: "3000"
       WS_PORT: "3001"
       PUBLIC_URL: http://127.0.0.1:${RADIO_STAGING_PORT:-18765}
-      DATABASE_URL: file:/staging/radio.sqlite
+      DATABASE_URL: file:/staging/prisma/dev.db
       RADIO_STORAGE_DIR: /staging/storage
       RADIO_DATA_DIR: /staging/data
       AZURACAST_URL: http://azuracast
@@ -59,14 +92,14 @@ services:
     volumes:
       - radio-data:/staging
       - ./scripts/staging/check.ts:/app/backend/staging-check.ts:ro
+    depends_on:
+      backup:
+        condition: service_healthy
     command:
       - sh
       - -ec
       - >-
-        mkdir -p /staging/storage /staging/data &&
-        ./node_modules/.bin/prisma migrate deploy --schema prisma/schema &&
-        printf '%s\n' 'RADIO_BACKEND_RELEASE=staging-release' > .radio-release.env &&
-        ln -sfn /app/backend/dist /app/backend-active &&
+        umask 027 && ./node_modules/.bin/prisma migrate deploy --schema prisma/schema &&
         exec node /app/backend-active/index.js
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/internal/release-health').then(async r=>process.exit(r.ok && await r.text()==='staging-release'?0:1),()=>process.exit(1))"]

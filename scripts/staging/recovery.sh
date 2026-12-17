@@ -8,7 +8,7 @@ set -Eeuo pipefail
 
 fixture="$(mktemp -d)"
 export TRACE="$fixture/commands" BACKEND_PID_FILE="$fixture/backend.pid" BACKEND_OUTPUT="$fixture/backend-output"
-export SERVICE_USER=root HEALTH_RETRIES=1 HEALTH_INTERVAL=0 FRONTEND_HEALTH_URL=http://127.0.0.1:18080
+export SERVICE_USER=radio HEALTH_RETRIES=1 HEALTH_INTERVAL=0 FRONTEND_HEALTH_URL=http://127.0.0.1:18080
 app=/var/www/radio
 state=/var/lib/radio/deploy/commits
 source_repo="$fixture/source"
@@ -21,14 +21,30 @@ trap 'echo "Recovery check failed at line $LINENO" >&2; cat "$TRACE" "$fixture/d
 mkdir -p "$fixture/bin" "$source_repo/scripts/nginx/"{domains,snippets} "$source_repo/backend"
 mkdir -p /etc/nginx/{sites-available,sites-enabled,conf.d} /var/www /run/lock
 touch "$TRACE"
+chmod 755 "$fixture"
+bash /app/scripts/install-service-permissions.sh --prepare-build
+usermod -aG radio-data radio-backup
+install -m 644 /dev/null /run/lock/radio-deploy.lock
+source /app/scripts/lib.sh
+[[ $(as_builder id -un) == radio-deploy ]]
 export PATH="$fixture/bin:$PATH"
 
+# Keep the fixture flags visible to the fake build tools. The runtime integration
+# starts the API and backup worker under their actual Unix identities.
+cat > "$fixture/bin/runuser" <<'BASH'
+#!/usr/bin/env bash
+set -eu
+[[ "$1" == -u && "$3" == -- && "$4" == env && "$5" == -i ]]
+shift 5
+while [[ "$1" == *=* ]]; do export "$1"; shift; done
+exec "$@"
+BASH
 cat > "$fixture/bin/pnpm" <<'BASH'
 #!/usr/bin/env bash
 set -eu
 echo "pnpm $*" >> "$TRACE"
 case "$*" in
-  *'install --frozen-lockfile') [[ "${FAIL_INSTALL:-0}" == 0 ]] ;;
+  *'install --frozen-lockfile'*) [[ "${FAIL_INSTALL:-0}" == 0 ]] ;;
   '--filter @radio/backend run build')
     mkdir -p backend/dist
     cp backend/src/staging.cjs backend/dist/index.js
@@ -39,6 +55,8 @@ case "$*" in
     sqlite3 "${DATABASE_URL#file:}" 'CREATE TABLE IF NOT EXISTS notes (value TEXT);' ;;
   '--filter @radio/backend run prisma:generate')
     touch backend/.fixture-prisma-generated ;;
+  '--filter @radio/backend run catalog:export '*)
+    printf '{}\n' > "$5" ;;
   '--filter @radio/web run build --outDir '*)
     output="$6"
     if [[ -n "${EXPECT_LIVE_WEB:-}" ]]; then
@@ -71,7 +89,12 @@ stop_server() {
 }
 case "$1" in
   list-unit-files) echo 'radio-backend.service enabled' ;;
-  show) echo loaded ;;
+  show)
+    case "$*" in
+      *'radio-backup.service --property=User'*) echo radio-backup ;;
+      *'radio-backend --property=User'*) echo radio ;;
+      *) echo loaded ;;
+    esac ;;
   is-active)
     if [[ "${2:-}" == '--quiet' ]]; then server_alive; else echo active; fi ;;
   stop) stop_server ;;
@@ -113,7 +136,7 @@ BASH
 printf '#!/usr/bin/env bash\nexit 0\n' | tee "$fixture/bin/nginx" "$fixture/bin/journalctl" >/dev/null
 chmod +x "$fixture/bin/"*
 
-for script in deploy backend-release frontend-release lib radio-backup radio-restore; do
+for script in deploy backend-release frontend-release install-service-permissions lib radio-backup radio-restore; do
   sed 's/\r$//' "/app/scripts/$script.sh" > "$source_repo/scripts/$script.sh"
 done
 printf '%s\n' '{"dependencies":{"@radio/infisical-config":"workspace:*"}}' > "$source_repo/backend/package.json"
@@ -208,6 +231,7 @@ if REJECT_BACKEND=v1 deploy --backend; then exit 1; fi
 [[ $(sqlite3 "$backend_db" 'SELECT value FROM notes;') == legacy ]]
 deploy --backend
 [[ -L "$app/backend/dist" && $(sqlite3 "$backend_db" 'SELECT value FROM notes;') == legacy ]]
+PATH=/usr/sbin:/usr/bin:/bin as_builder test ! -r "$backend_db"
 [[ $(sqlite3 "$app/backend/prisma/dev.db" 'SELECT value FROM notes;') == legacy ]]
 [[ $(cat /var/lib/radio/backend/storage/notice-images/legacy.png) == 'legacy notice' ]]
 [[ $(cat /var/lib/radio/backend/storage/programs/legacy.mp3) == 'legacy program' ]]
@@ -239,8 +263,9 @@ grep -q 'different SQLite schema' "$fixture/rollback-output"
 [[ $(readlink -e -- "$app/backend/dist") == "$backend_v2" ]]
 sqlite3 "$backend_db" 'DROP TABLE incompatible;'
 mkdir "$fixture/persistent-payload"
+install -d -m 2750 -o radio-backup -g radio-backup-view "$fixture/persistent-backups"
 BACKUP_DIR="$fixture/persistent-backups" BACKUP_ENV_FILE="$fixture/no-env" BACKUP_UPLOAD_ENABLED=false \
-  BACKUP_LOG_FILE="$fixture/persistent-backup.log" bash "$app/scripts/radio-backup.sh"
+  BACKUP_LOG_FILE="$fixture/persistent-backups/backup.log" /usr/sbin/runuser -u radio-backup -- bash "$app/scripts/radio-backup.sh"
 bundle=("$fixture/persistent-backups/daily/"*.tar.gz)
 tar -xzf "${bundle[0]}" -C "$fixture/persistent-payload"
 [[ $(sqlite3 "$fixture/persistent-payload/dev.db" "SELECT COUNT(*) FROM notes WHERE value = 'v2';") == 1 ]]
@@ -303,11 +328,12 @@ grep -q 'Rollback could not be verified' "$fixture/deploy-output"
 echo 'Partial deploys and recovery passed.'
 
 export BACKUP_BACKEND_DIR="$fixture/data" BACKUP_DIR="$fixture/backups"
-export BACKUP_ENV_FILE="$fixture/no-env" BACKUP_UPLOAD_ENABLED=false BACKUP_LOG_FILE="$fixture/backup.log"
+export BACKUP_ENV_FILE="$fixture/no-env" BACKUP_UPLOAD_ENABLED=false BACKUP_LOG_FILE="$BACKUP_DIR/backup.log"
 mkdir -p "$BACKUP_BACKEND_DIR/prisma"
 database="$BACKUP_BACKEND_DIR/prisma/dev.db"
 sqlite3 "$database" "CREATE TABLE notes (message TEXT); INSERT INTO notes VALUES ('snapshot');"
-bash "$app/scripts/radio-backup.sh"
+install -d -m 2750 -o radio-backup -g radio-backup-view "$BACKUP_DIR"
+/usr/sbin/runuser -u radio-backup -- bash "$app/scripts/radio-backup.sh"
 
 # Leave committed WAL frames behind without checkpointing on connection close.
 mkfifo "$fixture/commands.sql"

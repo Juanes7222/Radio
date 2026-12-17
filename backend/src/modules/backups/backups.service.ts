@@ -123,7 +123,11 @@ export async function getBackupStatus(): Promise<BackupStatus | null> {
     return null;
   }
   const values: Record<string, string> = {};
-  for (const line of raw.split("\n")) {
+  // Older backup scripts wrote all the status fields on one line.
+  const fields = /^status=(?:OK|FAILED) time=/.test(raw)
+    ? (raw.trim().match(/\w+=(?:"[^"]*"|[^\s"]*)/g) ?? [])
+    : raw.split("\n");
+  for (const line of fields) {
     const idx = line.indexOf("=");
     if (idx <= 0) continue;
     const key = line.slice(0, idx).trim();

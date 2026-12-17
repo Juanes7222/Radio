@@ -8,7 +8,7 @@
 # backups older than the retention window, locally and in R2.
 #
 # USAGE:
-#   sudo bash radio-backup.sh
+#   systemctl start radio-backup.service
 #
 # CONFIG:
 #   Environment variables. The primary source is Infisical: the systemd timer
@@ -30,6 +30,12 @@ IFS=$'\n\t'
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/lib.sh"
+
+# Keep the installed root timer working until the one-time permissions upgrade.
+if [[ $(id -un) != radio-backup ]] && { [[ "$EUID" != 0 ]] || [[ -f /etc/tmpfiles.d/radio-permissions.conf ]]; }; then
+  exec systemctl --no-ask-password start radio-backup.service
+fi
+umask 0027
 
 ENV_FILE="${BACKUP_ENV_FILE:-/etc/radio/backup.env}"
 if [[ -f "$ENV_FILE" ]]; then
@@ -77,19 +83,33 @@ log() {
   echo "$line" >> "$LOG_FILE" 2>/dev/null || true
 }
 
+write_status() {
+  local pending
+  pending="$(mktemp "$BACKUP_DIR/.status.XXXXXXXX")" || return 1
+  if ! { printf '%s\n' "$@" > "$pending" && chmod 640 "$pending" && mv -Tf -- "$pending" "$BACKUP_DIR/last-backup.status"; }; then
+    rm -f -- "$pending"
+    return 1
+  fi
+}
+
 fail() {
   log "ERROR: $*"
-  echo "status=FAILED time=$STAMP error=\"$*\"" > "$BACKUP_DIR/last-backup.status" 2>/dev/null || true
+  local message="$*"
+  write_status status=FAILED "time=$STAMP" "error=${message//$'\n'/ }" || true
   exit 1
 }
 
-require_root
-exec 9>/run/lock/radio-deploy.lock
+if [[ "$EUID" == 0 ]]; then
+  exec 9>/run/lock/radio-deploy.lock
+else
+  exec 9</run/lock/radio-deploy.lock
+fi
 flock -sn 9 || { error "A deployment or restore is running. Retry the backup afterwards."; exit 1; }
 backup_source_paths
 mkdir -p "$BACKUP_DIR/daily" "$BACKUP_DIR/weekly" "$(dirname "$LOG_FILE")"
-chmod 700 "$BACKUP_DIR"
-touch "$LOG_FILE" && chmod 600 "$LOG_FILE"
+exec 8>"$BACKUP_DIR/.backup.lock"
+flock -n 8 || { error "A backup is already running."; exit 1; }
+touch "$LOG_FILE" && chmod 640 "$LOG_FILE"
 
 for bin in sqlite3 tar gzip sha256sum stat df awk; do
   command -v "$bin" >/dev/null || fail "missing required binary: $bin (sudo apt install sqlite3)"
@@ -103,7 +123,7 @@ if (( FREE_BYTES < DB_SIZE * 5 )); then
   fail "not enough disk space in $BACKUP_DIR (free ${FREE_BYTES}B, db ${DB_SIZE}B)"
 fi
 
-STAGE="$(mktemp -d)"
+STAGE="$(mktemp -d "$BACKUP_DIR/.staging.XXXXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/payload"
 
@@ -111,7 +131,7 @@ log "Backup started (db ${DB_SIZE} bytes)"
 
 # Consistent snapshot through the SQLite backup API: this copies both the
 # main file and the WAL content, unlike a raw cp of dev.db.
-sqlite3 "$DB_FILE" ".backup '$STAGE/payload/dev.db'"
+sqlite3 -readonly "$DB_FILE" ".backup '$STAGE/payload/dev.db'"
 [[ "$(sqlite3 "$STAGE/payload/dev.db" 'PRAGMA integrity_check;')" == "ok" ]] \
   || fail "integrity_check failed on the snapshot"
 
@@ -140,9 +160,12 @@ done
 } > "$STAGE/payload/manifest.txt"
 
 ARCHIVE="radio-$STAMP.tar.gz"
-tar -czf "$BACKUP_DIR/daily/$ARCHIVE" -C "$STAGE/payload" .
-sha256sum "$BACKUP_DIR/daily/$ARCHIVE" | awk '{print $1}' > "$BACKUP_DIR/daily/$ARCHIVE.sha256"
-chmod 600 "$BACKUP_DIR/daily/$ARCHIVE" "$BACKUP_DIR/daily/$ARCHIVE.sha256"
+(
+  umask 077
+  tar -czf "$STAGE/$ARCHIVE" -C "$STAGE/payload" .
+  sha256sum "$STAGE/$ARCHIVE" | awk '{print $1}' > "$STAGE/$ARCHIVE.sha256"
+)
+mv -f -- "$STAGE/$ARCHIVE" "$STAGE/$ARCHIVE.sha256" "$BACKUP_DIR/daily/"
 
 IS_WEEKLY="false"
 if [[ "$DOW" == "7" ]]; then
@@ -247,8 +270,6 @@ prune_local_dir() {
 prune_local_dir "$BACKUP_DIR/daily" "$KEEP_DAILY"
 prune_local_dir "$BACKUP_DIR/weekly" "$KEEP_WEEKLY"
 
-echo "status=OK time=$STAMP archive=daily/$ARCHIVE bytes=$ARCHIVE_SIZE weekly=$IS_WEEKLY" \
-  > "$BACKUP_DIR/last-backup.status"
-chmod 600 "$BACKUP_DIR/last-backup.status"
+write_status status=OK "time=$STAMP" "archive=daily/$ARCHIVE" "bytes=$ARCHIVE_SIZE" "weekly=$IS_WEEKLY"
 
 log "Backup complete: daily/$ARCHIVE"

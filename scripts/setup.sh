@@ -76,14 +76,11 @@ if [[ $EUID -ne 0 ]]; then
   exit 1
 fi
 
-BACKEND_DIR="$DEPLOY_DIR/backend"
 SCRIPTS_DIR="$DEPLOY_DIR/scripts"
 
 NGINX_CONF="/etc/nginx/sites-available/radio"
 NGINX_GLOBAL_CONF="/etc/nginx/conf.d/radio-global.conf"
 NGINX_RADIO_DIR="/etc/nginx/radio"
-BACKEND_SERVICE="radio-backend"
-SERVICE_FILE="/etc/systemd/system/${BACKEND_SERVICE}.service"
 
 # ------------------------------------------------------------------------------
 # Step 1 — System packages
@@ -95,7 +92,7 @@ apt-get install -y \
   unattended-upgrades apt-listchanges \
   certbot python3-certbot-nginx \
   aide mailutils logrotate \
-  sqlite3 unzip
+  sqlite3 unzip acl polkitd
 
 # AWS CLI v2: the `awscli` apt package does not exist on Debian, so install
 # from the official AWS distribution instead.
@@ -123,7 +120,7 @@ bash "$NODESOURCE_SCRIPT"
 rm -f "$NODESOURCE_SCRIPT"
 apt-get install -y nodejs
 info "Node: $(node -v) | npm: $(npm -v)"
-npm install -g pnpm
+npm install -g pnpm pm2
 
 # ------------------------------------------------------------------------------
 # Step 3 — Service user
@@ -221,60 +218,8 @@ nginx -t && systemctl reload nginx
 # ------------------------------------------------------------------------------
 info "Step 7/8 — Configuring backend systemd service..."
 
-REPO_SERVICE="$SCRIPTS_DIR/radio-backend.service"
-
-if [[ -f "$REPO_SERVICE" ]]; then
-  cp "$REPO_SERVICE" "$SERVICE_FILE"
-else
-  cat > "$SERVICE_FILE" <<UNIT
-[Unit]
-Description=Radio Backend
-After=network.target
-
-[Service]
-Type=simple
-User=${SERVICE_USER}
-Group=${SERVICE_USER}
-WorkingDirectory=${BACKEND_DIR}
-ExecStart=/usr/bin/node dist/index.js
-Restart=on-failure
-Environment=NODE_ENV=production
-NoNewPrivileges=true
-ProtectSystem=strict
-PrivateTmp=true
-ReadWritePaths=${DEPLOY_DIR} /var/log/${BACKEND_SERVICE}
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-fi
-
-mkdir -p "/var/log/$BACKEND_SERVICE"
-chown "$SERVICE_USER:$SERVICE_USER" "/var/log/$BACKEND_SERVICE"
-
-systemctl daemon-reload
-systemctl enable "$BACKEND_SERVICE"
-
-# Backup timer: daily SQLite + media backup to Cloudflare R2.
-# Secrets come from Infisical (backend/dist/run-backup.js loads them before
-# running the backup script); /etc/radio/backup.env is only a fallback.
-info "Installing backup timer..."
-mkdir -p /var/backups/radio/daily /var/backups/radio/weekly /etc/radio
-chmod 700 /var/backups/radio
-chmod 755 /etc/radio
-touch /var/log/radio-backup.log && chmod 600 /var/log/radio-backup.log
-if [[ -f "$SCRIPTS_DIR/radio-backup.service" && -f "$SCRIPTS_DIR/radio-backup.timer" ]]; then
-  cp "$SCRIPTS_DIR/radio-backup.service" /etc/systemd/system/radio-backup.service
-  cp "$SCRIPTS_DIR/radio-backup.timer" /etc/systemd/system/radio-backup.timer
-  chmod 755 "$SCRIPTS_DIR/radio-backup.sh" "$SCRIPTS_DIR/radio-restore.sh" "$SCRIPTS_DIR/radio-backup-now.sh"
-  systemctl daemon-reload
-  # --now matters: `enable` alone only creates the boot symlink, so on a server
-  # that was already running the timer stayed inactive until the next reboot.
-  systemctl enable --now radio-backup.timer
-  info "Backup timer installed and started. Add the R2 keys to Infisical to enable uploads."
-else
-  warn "Backup units not found in $SCRIPTS_DIR, skipping backup timer."
-fi
+export SERVICE_USER
+bash "$SCRIPTS_DIR/install-service-permissions.sh"
 
 # ------------------------------------------------------------------------------
 # Step 8 — Hand off to deploy

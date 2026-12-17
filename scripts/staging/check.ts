@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -11,7 +11,8 @@ import WebSocket from "ws";
 
 const jwtSecret = process.env.JWT_SECRET;
 assert.equal(jwtSecret, "staging-radio-jwt-key-fixtures-only");
-assert.equal(process.env.DATABASE_URL, "file:/staging/radio.sqlite");
+assert.equal(process.env.DATABASE_URL, "file:/staging/prisma/dev.db");
+assert.notEqual(process.getuid?.(), 0);
 assert.equal(process.env.AZURACAST_URL, "http://azuracast");
 const prisma = new PrismaClient();
 const gateway = "http://gateway";
@@ -33,6 +34,34 @@ function json(body: object, headers?: Record<string, string>): RequestInit {
 
 function adminToken(id: string, version: number): Record<string, string> {
   return { Authorization: "Bearer " + jwt.sign({ sub: id, tv: version }, jwtSecret!, { expiresIn: "15m" }) };
+}
+
+async function backupFromPanel(supervisor: Record<string, string>, dj: Record<string, string>): Promise<void> {
+  const endpoint = "/admin-api/backups";
+  await request(endpoint + "/run", 401, { method: "POST" });
+  await request(endpoint + "/run", 403, { method: "POST", headers: dj });
+  await request(endpoint + "/run", 202, { method: "POST", headers: supervisor });
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const panel = await (await request(endpoint, 200, { headers: supervisor })).json() as {
+      run: { running: boolean; lastError: string | null };
+      status: { status: string; archive: string } | null;
+      backups: Array<{ scope: string; name: string; hasSha256: boolean }>;
+    };
+    if (panel.run.running) {
+      await sleep(500);
+      continue;
+    }
+    assert.equal(panel.run.lastError, null);
+    assert.equal(panel.status?.status, "OK");
+    const bundle = panel.backups.find(({ name, scope }) => `${scope}/${name}` === panel.status?.archive && scope === "daily");
+    assert(bundle?.hasSha256, `No checksum for ${panel.status.archive}`);
+    await assert.rejects(readFile(path.join("/staging/backups/daily", bundle.name)), { code: "EACCES" });
+    const log = await (await request(endpoint + "/log", 200, { headers: supervisor })).json() as { lines: string[] };
+    assert(log.lines.some((line) => line.includes("Backup complete")));
+    console.log("OK Backup / superadmin, copia y checksum, bitácora y archivo protegido");
+    return;
+  }
+  throw new Error("The backup triggered from the panel did not finish.");
 }
 
 async function connect(path: string): Promise<WebSocket> {
@@ -246,6 +275,7 @@ try {
   await prayer(headers);
   await azuracast(headers);
   await video(headers);
+  await backupFromPanel(headers, adminToken(dj.id, dj.tokenVersion));
   await worker(headers);
   await relay(dj.id, adminToken(dj.id, dj.tokenVersion), headers);
 } finally {

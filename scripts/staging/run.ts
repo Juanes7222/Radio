@@ -60,6 +60,15 @@ if (action === "down") {
       compose(["up", "-d", "--build", "--wait", "--wait-timeout", "150", "radio", "gateway"]);
       if (action === "check") {
         compose(["exec", "-T", "radio", "node", "--disable-warning=ExperimentalWarning", "staging-check.ts"]);
+        compose(["exec", "-T", "backup", "bash", "-euc", [
+          'test "$(id -un)" = radio-backup',
+          'test ! -w /staging/prisma/dev.db',
+          'test ! -w /staging/storage',
+          'set -- /staging/backups/daily/*.tar.gz',
+          'checksum=$(sha256sum "$1"); test "${checksum%% *}" = "$(cat "$1.sha256")"',
+          'dir=$(mktemp -d); tar -xzf "$1" -C "$dir"',
+          'test "$(sqlite3 "$dir/dev.db" "PRAGMA integrity_check;")" = ok',
+        ].join("\n")]);
       } else {
         console.log("Preproducción de Radio disponible en http://127.0.0.1:" + port);
       }
