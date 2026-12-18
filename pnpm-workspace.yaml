@@ -54,13 +54,11 @@ overrides:
   morgan: ^1.12.1
   qs: ^6.16.0
   shell-quote: ^1.8.5
-  tar: ^7.5.21
   undici@6: 6.28.0
   undici@7: 7.29.0
   uuid: ^11.1.1
-  # GHSA-587h-7wmj-h5pm: launch-editor fs.existsSync bypass on Windows.
-  # Patched in vite 7.3.7 (7.x line); also covers vitest's vite dependency.
-  vite@7: ^7.3.7
+  vite@7: ^7.3.8
+  websocket-driver@<0.8.3: 0.8.3
   # GHSA-mrhx-c7xc-m3w5: memory exhaustion on oversized constrained
   # collections. Patched in zod 4.6.6; 3.x is only used by the Expo CLI.
   zod@4: ^4.6.6
