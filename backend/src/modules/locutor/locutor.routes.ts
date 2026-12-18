@@ -2,9 +2,10 @@ import { Router } from "express";
 import path from "path";
 import { prisma } from "../../infrastructure/database/prisma";
 import { getTtsStatus, preferredProviderId, synthesize } from "./tts.service";
-import { refreshElevenLabsBalance } from "./tts/elevenLabs.provider";
-import { getTemplateForHour, renderTemplate } from "./template.service";
-import { getAudioStats } from "./timeSlotPlanner.service";
+import { refreshElevenLabsBalance, SARAH_VOICE } from "./tts/elevenLabs.provider";
+import { renderTemplate } from "./template.service";
+import { currentTrack } from "./liquidsoap.service";
+import { getAudioStats, getGroupForHour } from "./timeSlotPlanner.service";
 import {
   deleteGeneratedAudios,
   getAudioCountByStatus,
@@ -13,12 +14,12 @@ import {
 } from "./audioGeneration.service";
 import { disconnectLiveSource, uploadAudioToAzuraCast } from "../azuracast/playback.service";
 import { purgeAudioBank } from "./audioBankPurge.service";
-import { isOwnAnnouncementLive, playFileAsLive } from "./streamer.service";
+import { isOwnAnnouncementLive } from "./streamer.service";
 import { asyncHandler } from "../../shared/errors/async-handler";
 import { AppError } from "../../shared/errors/app-error";
 import { config } from "../../config";
 import { logger } from "../../shared/logger/logger";
-import { getStationDayStart, getStationTime } from "../../shared/utils/date";
+import { getStationDayStart } from "../../shared/utils/date";
 import { requireAuth, requirePermission } from "../auth/auth.middleware";
 
 const router = Router();
@@ -38,13 +39,6 @@ function parseAudioIds(body: unknown): string[] | null {
     normalized.add(id);
   }
   return [...normalized];
-}
-
-function getGroupForHour(hour: number): "morning" | "afternoon" | "evening" | "night" {
-  if (hour >= 6 && hour <= 11) return "morning";
-  if (hour >= 12 && hour <= 17) return "afternoon";
-  if (hour >= 18 && hour <= 21) return "evening";
-  return "night";
 }
 
 // --- TEMPLATES ---
@@ -361,6 +355,7 @@ router.get(
 
     res.json({
       tts,
+      bridgeConnected: (await currentTrack()) !== null,
       last_job: lastJob || null,
       bank: {
         ready: statusCounts["ready"] || 0,
@@ -448,60 +443,10 @@ router.post(
   })
 );
 
-// --- FORCE PLAYBACK NOW ---
-
-router.post(
-  "/play-now/:hour",
-  asyncHandler(async (req, res) => {
-    const hour = parseInt(String(req.params.hour), 10);
-    if (isNaN(hour) || hour < 0 || hour > 23) {
-      throw new AppError(400, "Invalid hour (0-23)");
-    }
-
-    const now = new Date();
-    const minute = getStationTime(now).minute;
-
-    const template = await getTemplateForHour(hour);
-
-    const renderedText = renderTemplate(template.textTemplate, {
-      hour24: hour,
-      minutes: minute,
-    });
-
-    const filename = `hora_${String(hour).padStart(2, "0")}_${String(minute).padStart(2, "0")}_${now.getTime()}.mp3`;
-    const filepath = path.join(config.locutor.mediaDir, filename);
-
-    const synthesis = await synthesize({
-      text: renderedText,
-      voice: template.voice,
-      speed: template.speed,
-      outputPath: filepath,
-    });
-
-    try {
-      await playFileAsLive(filepath, synthesis.durationMs);
-
-      res.json({
-        success: true,
-        hour,
-        minute,
-        text: renderedText,
-        provider: synthesis.provider,
-        voice: synthesis.voice,
-        durationMs: synthesis.durationMs,
-        file: filepath,
-        message: "Announcement generated and played via live streamer",
-      });
-    } catch (err) {
-      throw new AppError(500, JSON.stringify({
-        success: false,
-        hour,
-        reason: "streamer_failed",
-        error: err instanceof Error ? err.message : String(err),
-      }));
-    }
-  })
-);
+// Reject legacy clients that would interrupt the AutoDJ.
+router.post("/play-now/:hour", (_req, res) => {
+  res.status(410).json({ error: "La emisión inmediata se retiró para proteger la pista en curso." });
+});
 
 // --- RETRY UPLOAD ---
 
@@ -622,8 +567,8 @@ router.get(
       voice: result.voice,
       message:
         result.provider === "kokoro"
-          ? "Kokoro respondió. No hay ninguna key de ElevenLabs disponible."
-          : "ElevenLabs respondió.",
+          ? "Kokoro generó la prueba. Revisa la configuración y el estado de ElevenLabs."
+          : `ElevenLabs respondió con ${result.voice === SARAH_VOICE ? "Sarah" : "la voz configurada"}.`,
       durationMs: result.durationMs,
       fileSizeBytes: result.fileSizeBytes,
       balance: await refreshElevenLabsBalance(),

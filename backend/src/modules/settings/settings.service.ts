@@ -23,6 +23,11 @@ const CHANGE_RETENTION_DAYS = 180;
 
 const MS_PER_DAY = 86_400_000;
 const BIBLE_TRANSLATION_KEY = "bible.defaultTranslation";
+const LEGACY_ANNOUNCEMENT_KEYS = new Set([
+  "announcements.programRetries", "announcements.retryIntervalMinutes",
+  "announcements.respectLiveStreamer", "announcements.respectScheduledPrograms",
+  "announcements.streamerUser",
+]);
 
 /**
  * Loads the stored settings into the module cache.
@@ -53,6 +58,10 @@ export async function readSettings(): Promise<StationSettingsSection[]> {
   const entries: Array<[string, SettingRow]> = rows.map((row) => [row.key, row]);
 
   const sections = buildSettingsView(new Map(entries));
+  const announcements = sections.find((section) => section.id === "announcements");
+  if (announcements) {
+    announcements.items = announcements.items.filter((item) => !LEGACY_ANNOUNCEMENT_KEYS.has(item.key));
+  }
   const bible = sections.find((section) => section.id === "bible");
   const setting = bible?.items.find((item) => item.key === BIBLE_TRANSLATION_KEY);
   if (typeof setting?.value === "string") {

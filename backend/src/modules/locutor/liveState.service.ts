@@ -33,6 +33,7 @@ interface AzuraNowPlayingPlaylist {
 interface AzuraNowPlayingResponse {
   live?: { is_live?: boolean; streamer_name?: string | null } | null;
   now_playing?: { playlist?: string | null; streamer?: string | null } | null;
+  playing_next?: { playlist?: string | null } | null;
 }
 
 export interface LiveState {
@@ -66,12 +67,7 @@ function sameName(a: string | null, b: string | null): boolean {
   return left === right;
 }
 
-/**
- * AzuraCast returns `streamer_name: ""` when the live port is taken but no DJ is
- * authenticated, so a bare `typeof === "string"` check reads "nobody identified"
- * as "someone is on air" and blocks every notice with a blank name. Blocking has
- * to depend on an identifiable streamer, not on live being switched on.
- */
+/** An anonymous live source still blocks the clock. */
 function readStreamerName(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
@@ -87,19 +83,28 @@ function readStreamerName(value: unknown): string | null {
  * normaliza acentos y mayúsculas porque AzuraCast y la programación pueden no
  * coincidir exactamente.
  */
-export async function fetchScheduledPlaylistNames(): Promise<Set<string>> {
+async function fetchPlaylists(): Promise<AzuraNowPlayingPlaylist[]> {
   const { data } = await azuracastApi.get<AzuraNowPlayingPlaylist[]>(
     `/station/${STATION_ID}/playlists`,
     { timeout: REQUEST_TIMEOUT_MS }
   );
 
+  if (!Array.isArray(data)) throw new Error("Invalid playlists");
+  return data;
+}
+
+function scheduledNames(playlists: AzuraNowPlayingPlaylist[]): Set<string> {
   const names = new Set<string>();
-  for (const playlist of Array.isArray(data) ? data : []) {
+  for (const playlist of playlists) {
     if (!Array.isArray(playlist.schedule_items) || playlist.schedule_items.length === 0) continue;
     if (typeof playlist.name !== "string" || playlist.name.trim().length === 0) continue;
     names.add(normalize(playlist.name));
   }
   return names;
+}
+
+export async function fetchScheduledPlaylistNames(): Promise<Set<string>> {
+  return scheduledNames(await fetchPlaylists());
 }
 
 /**
@@ -119,6 +124,7 @@ async function matchesAnnouncementStreamer(streamer: string): Promise<boolean> {
 export interface LiveCheckOptions {
   respectLiveStreamer: boolean;
   respectScheduledPrograms: boolean;
+  playlistId?: number;
 }
 
 /**
@@ -155,6 +161,7 @@ export async function evaluateLiveState(
     const { data } = await azuracastApi.get(`/nowplaying/${STATION_ID}`, {
       timeout: REQUEST_TIMEOUT_MS,
     });
+    if (!data || typeof data.live?.is_live !== "boolean") throw new Error("Unknown live state");
     response = data as AzuraNowPlayingResponse;
   } catch {
     return {
@@ -170,15 +177,23 @@ export async function evaluateLiveState(
 
   const streamerName = readStreamerName(response.live?.streamer_name);
   const isLive = response.live?.is_live === true;
-  const liveStreamer = isLive ? streamerName : null;
+  const liveStreamer = isLive ? (streamerName ?? "desconocido") : null;
   const liveIsOwnAnnouncement = liveStreamer !== null && (await matchesAnnouncementStreamer(liveStreamer));
   const playingPlaylist =
     typeof response.now_playing?.playlist === "string" ? response.now_playing.playlist : null;
 
   let playingIsScheduled = false;
   try {
-    const scheduled = await fetchScheduledPlaylistNames();
+    const playlists = await fetchPlaylists();
+    const scheduled = scheduledNames(playlists);
     playingIsScheduled = scheduled.has(normalize(playingPlaylist ?? ""));
+    if (options.playlistId !== undefined) {
+      const current = playlists.find((item) => item.id === options.playlistId);
+      const next = response.playing_next?.playlist;
+      playingIsScheduled ||= !current || !sameName(current.name ?? null, playingPlaylist) ||
+        !Array.isArray(current.schedule_items) || current.schedule_items.length > 0 ||
+        (typeof next === "string" && scheduled.has(normalize(next)));
+    }
   } catch {
     // Si no se pudo leer la programación se asume que lo que suena está
     // programado, que es la posición conservadora.
@@ -195,7 +210,7 @@ export async function evaluateLiveState(
     degraded: false,
   };
 
-  if (options.respectLiveStreamer && liveStreamer !== null && !liveIsOwnAnnouncement) {
+  if (options.respectLiveStreamer && liveStreamer !== null) {
     return {
       allowed: false,
       reason: "live_streamer",

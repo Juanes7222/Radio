@@ -101,7 +101,12 @@ export function renderTemplate(template: string, variables: RenderVariables = {}
     merged[key] = String(value);
   }
 
-  return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => {
+  const normalized = template
+    .replace(/,\s*la hora en este momento es\s*\{\{time_text\}\}/gi, ". {{time_sentence}}")
+    .replace(/\b(Son las|Es la)\s*\{\{time_text\}\}/gi, (_, prefix: string) =>
+      /^[A-Z]/.test(prefix) ? "{{time_sentence}}" : "{{time_text}}"
+    );
+  return normalized.replace(/\{\{(\w+)\}\}/g, (_, key: string) => {
     const value = merged[key];
     if (value === undefined || value === null) {
       logger.warn("TemplateService", "Unknown template variable", { key, template });

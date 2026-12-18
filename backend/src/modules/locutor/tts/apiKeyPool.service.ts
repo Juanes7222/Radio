@@ -21,7 +21,7 @@
 
 import { logger } from "../../../shared/logger/logger";
 
-export type ApiKeyBlockReason = "quota" | "invalid" | "transient";
+export type ApiKeyBlockReason = "quota" | "invalid" | "transient" | "payment";
 
 interface ApiKeyEntry {
   index: number;
@@ -176,9 +176,9 @@ export class ApiKeyPool {
       index: entry.index,
       hint: maskKey(entry.key),
       available: this.isFree(entry, now),
-      blockReason: entry.blockReason,
+      blockReason: this.isFree(entry, now) ? null : entry.blockReason,
       blockedUntil:
-        entry.blockedUntil === null ? null : new Date(entry.blockedUntil).toISOString(),
+        this.isFree(entry, now) || entry.blockedUntil === null ? null : new Date(entry.blockedUntil).toISOString(),
       inFlight: entry.inFlight,
       lastUsedAt: entry.lastUsedAt === null ? null : new Date(entry.lastUsedAt).toISOString(),
       lastError: entry.lastError,

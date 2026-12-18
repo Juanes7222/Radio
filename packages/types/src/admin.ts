@@ -428,7 +428,7 @@ export interface TtsKeyStatus {
   /** Last four characters of the key, enough to tell two keys apart. */
   hint: string;
   available: boolean;
-  blockReason: 'quota' | 'invalid' | 'transient' | null;
+  blockReason: 'quota' | 'invalid' | 'transient' | 'payment' | null;
   blockedUntil: string | null;
   inFlight: number;
   lastUsedAt: string | null;
@@ -453,6 +453,7 @@ export interface TtsRuntimeStatus {
   preferredProvider: TtsProviderId;
   /** Engine that answered the last synthesis. */
   lastProvider: TtsProviderId | null;
+  lastVoice: string | null;
   lastProviderAt: string | null;
   /** How many times the station fell back since the process started. */
   fallbackCount: number;
@@ -468,6 +469,7 @@ export interface TtsRuntimeStatus {
 
 /** Health summary of the TTS locutor */
 export interface LocutorStatus {
+  bridgeConnected: boolean;
   tts: TtsRuntimeStatus;
   last_job: LocutorGenerationLog | null;
   bank: { ready: number; pending: number; error: number };

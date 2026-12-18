@@ -324,8 +324,8 @@ export const SETTINGS_CATALOG = {
     label: "Carpeta de instrumentales",
     description: "Ruta con los fondos musicales que se mezclan bajo la voz, relativa al directorio del backend.",
     type: "text",
-    defaultValue: "../packages/assets/audio",
-    envFallback: () => envOr("LOCUTOR_BEDS_DIR", "../packages/assets/audio"),
+    defaultValue: "../packages/assets/audios",
+    envFallback: () => envOr("LOCUTOR_BEDS_DIR", "../packages/assets/audios"),
     parse: parseText,
     format: String,
   },
@@ -345,9 +345,9 @@ export const SETTINGS_CATALOG = {
   "announcements.trailingSilenceSeconds": {
     key: "announcements.trailingSilenceSeconds",
     section: "announcements",
-    label: "Silencio final",
+    label: "Final instrumental",
     description:
-      "Segundos de silencio añadidos al final del audio para que Liquidsoap vuelva al AutoDJ sin cortar la pista.",
+      "El fondo se desvanece tras la voz en un máximo de un segundo. Sin instrumental, el aviso termina con la voz.",
     type: "number",
     defaultValue: 3,
     envFallback: () => intEnvOr("ANNOUNCEMENTS_TRAILING_SILENCE_SECONDS", 3),
@@ -522,7 +522,7 @@ export const SETTING_SECTIONS: ReadonlyArray<{
   {
     id: "announcements",
     label: "Avisos de hora",
-    description: "Cuántos avisos suenan al día, en qué franja y cómo se reintentan.",
+    description: "Frecuencia y sonido de los avisos entre canciones.",
   },
   {
     id: "voice",

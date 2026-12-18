@@ -39,6 +39,16 @@ function voiceSettings() {
 }
 
 const LOG = "TtsElevenLabs";
+const SARAH_VOICE_ID = "EXAVITQu4vr4xnSDxMaL";
+export const SARAH_VOICE = `elevenlabs:${SARAH_VOICE_ID}`;
+const PAYMENT_RECHECK_MS = 6 * 60 * 60_000;
+const restrictedVoices = new Map<number, { voiceId: string; until: number }>();
+
+function requiresPayment(err: unknown): boolean {
+  const { httpStatus, status } = readFailureDetail(err);
+  if (status === "quota_exceeded" || status === "insufficient_quota") return false;
+  return status === "payment_required" || httpStatus === 402;
+}
 
 /** The mapping points to a voice the account no longer has. */
 class VoiceNotFoundError extends TtsProviderConfigError {
@@ -260,7 +270,14 @@ async function handleFailure(lease: ApiKeyLease, voiceId: string, err: unknown):
     );
   }
 
-  if (status === "invalid_api_key" || httpStatus === 401 || httpStatus === 403) {
+  if (requiresPayment(err)) {
+    lease.block("payment", "La cuenta requiere un plan compatible", new Date(Date.now() + PAYMENT_RECHECK_MS));
+    logger.warn(LOG, "Payment required even with the standard voice", { keyIndex: lease.index });
+    return new TtsProviderConfigError("ElevenLabs requiere un plan compatible para esta voz.");
+  }
+
+  if (status === "invalid_api_key" || ((httpStatus === 401 || httpStatus === 403) &&
+      status !== "quota_exceeded" && status !== "insufficient_quota")) {
     lease.block("invalid", message, null);
     logger.error(LOG, "API key rejected, disabling it until the process restarts", {
       keyIndex: lease.index,
@@ -356,9 +373,22 @@ async function synthesizeWithVoice(
     if (!lease) break;
 
     try {
-      const audio = await requestAudio(lease, voiceId, text, clampSpeed(speed));
+      const restriction = restrictedVoices.get(lease.index);
+      let selected = restriction?.voiceId === voiceId && restriction.until > Date.now()
+        ? SARAH_VOICE_ID : voiceId;
+      let audio: Buffer;
+      try {
+        audio = await requestAudio(lease, selected, text, clampSpeed(speed));
+      } catch (err) {
+        if (selected === SARAH_VOICE_ID || !requiresPayment(err)) throw err;
+        restrictedVoices.set(lease.index, { voiceId, until: Date.now() + PAYMENT_RECHECK_MS });
+        logger.warn(LOG, "Voice requires a paid plan, trying Sarah", { keyIndex: lease.index });
+        selected = SARAH_VOICE_ID;
+        audio = await requestAudio(lease, selected, text, clampSpeed(speed));
+      }
+      if (!audio.length) throw new Error("ElevenLabs devolvió un audio vacío");
       lease.succeed();
-      return { audio, voice: `elevenlabs:${voiceId}` };
+      return { audio, voice: `elevenlabs:${selected}` };
     } catch (err) {
       lastError = await handleFailure(lease, voiceId, err);
     } finally {
@@ -445,6 +475,7 @@ export function reloadApiKeys(keys: readonly string[]): void {
   apiKeySource = fromPanel ? "panel" : "environment";
   pool.reload(fromPanel ? keys : connectionSettings.apiKeys);
   subscriptions.clear();
+  restrictedVoices.clear();
 
   logger.info(
     LOG,

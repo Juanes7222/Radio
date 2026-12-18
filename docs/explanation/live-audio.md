@@ -2,23 +2,23 @@
 
 Four different things carry audio in this system, and they are easy to mix up:
 the AutoDJ stream, a human streamer on Icecast, the browser relay from the panel,
-and the hourly announcement pushed into Liquidsoap's harbor.
+and the hourly announcement selected at a Liquidsoap track boundary.
 
 ```mermaid
 flowchart LR
   subgraph azuracast["AzuraCast"]
     ls["Liquidsoap AutoDJ"]
     ice["Icecast :8000<br/>/listen/..."]
-    harbor["Harbor :8005<br/>mount /announcements"]
+    clock["Track-sensitive clock queue"]
     ls --> ice
-    harbor --> ls
+    clock --> ls
   end
 
   files[Media library] --> ls
   dj["Human DJ (AzuraCast streamer)"] --> ice
   browser["Panel browser mic"] -->|ws /live-relay| relay["liveRelay"]
   relay -->|ffmpeg as source| ice
-  ann["playback.job.ts"] -->|raw audio| harbor
+  ann["playback.job.ts"] -->|expiring file| clock
   ice --> listeners[("Listeners")]
 ```
 
@@ -64,100 +64,28 @@ Guards:
 `LIVE_ICECAST_MOUNT` empty means `/<stationId>`. Both defaults are intentional:
 a fresh deployment works without knowing the Icecast topology.
 
-## Announcements: the hardest path in the repository
+## Avisos entre canciones
 
-There are three separate questions, answered by three separate modules:
+El plan reserva una ventana de cinco minutos. El backend comprueba cada cinco
+segundos si puede reclamar un aviso pendiente. Liquidsoap comunica cada segundo
+el identificador de la reproducción, la playlist y el tiempo restante. Los dos
+procesos comparten un directorio privado fuera de la biblioteca del AutoDJ.
 
-| Question | Module | Output |
-| --- | --- | --- |
-| Where in the day should announcements go? | `announcementPlan.service.ts` | `AnnouncementSlot` rows for today |
-| Is this still a good moment? | `liveState.service.ts` | `ok` / `live_streamer` / `scheduled_program` / `unknown` |
-| How does the audio reach the air? | `playback.job.ts` + `streamer.service.ts` | Bytes into the harbor |
+Cuando faltan hasta 65 segundos, el backend estima el instante de salida con el
+búfer de transición. Comprueba la playlist en AzuraCast, prepara la hora de ese
+instante y vuelve a verificar la pista. El banco identifica el texto, minuto,
+plantilla, motor y ajustes de voz. La mezcla se rehace con una base de
+`packages/assets/audios`. Si falta la música de fondo se usa la voz sola.
 
-```mermaid
-sequenceDiagram
-  participant C as cron (slot time)
-  participant P as playback.job
-  participant L as liveState
-  participant T as tts.service
-  participant S as streamer.service
-  participant H as Liquidsoap harbor
+El MP3 se publica con un identificador único y un intervalo de validez en segundos
+Unix. El límite descuenta la duración completa, el búfer y tres segundos de
+margen. El selector de Liquidsoap decide al final de la pista y exige la misma
+reproducción, el mismo archivo, una hora válida y ausencia de directo. Ante
+cualquier duda la música sigue. La confirmación de inicio se escribe después
+de la mezcla. El reloj de referencia es el de la estación. Un receptor puede
+añadir su propio retardo.
 
-  C->>P: runSlot(slotId)
-  P->>P: isAnnouncementInFlight()?
-  P->>L: evaluateLiveState()
-  alt live human on air
-    L-->>P: live_streamer
-    P->>P: settle as skipped, no retry
-  else scheduled program
-    L-->>P: scheduled_program
-    P->>P: defer + scheduleRetry(programRetries)
-  else ok
-    P->>T: synthesize() → ElevenLabs, else Kokoro
-    T-->>P: mp3 path
-    P->>P: mix with an instrumental bed, add trailing silence
-    P->>S: stream into harbor
-    S->>H: connect + headers + audio
-    P->>P: verifyLiveSwitchBack()
-  end
-```
-
-### Why the budget counts emissions, not attempts
-
-`announcements.perDay` is compared against `played` slots for the station day. A
-slot that was blocked or failed does not spend budget, so a day of live programs
-does not silently consume the allowance.
-
-### Why the plan is re-made but pending slots are kept
-
-`rescheduleAnnouncements()` runs at 00:01 and then on an interval. It keeps the
-pending slots that are still ahead and only draws the ones that are missing,
-marking the surplus as `skipped`. Rebuilding the whole plan every cycle used to
-give away budget and move announcements that had already been chosen.
-
-### Retry policy depends on the reason
-
-| Reason | Behaviour |
-| --- | --- |
-| `live_streamer` | No retry. A person is on air; hammering every five minutes only fills the log. |
-| `scheduled_program` | Retry up to `announcements.programRetries` (default 3) |
-| `unknown` | Discard. If the state cannot be read, there is no basis to claim the window is still free. |
-
-### The harbor identity trap
-
-The announcement streamer account is created as `avsisos_auto` with
-`display_name = STATION_NAME`. AzuraCast reports the **display name**, not the
-login, in `now_playing.live.streamer_name`.
-
-`liveState.service.ts` originally compared only against the login, so the
-station's own announcement read as a human. `liveIsOwnAnnouncement` was false,
-`verifyLiveSwitchBack()` took the safety branch that never disconnects, and the
-harbor stayed occupied. On 30 October 2026 the station had been blocked for over
-a day with the streamer account connected and the radio silent.
-
-`streamer.service.ts` now recognizes the account by login **and** display name
-(`getAnnouncementStreamerIdentities()`, 5 minute cache) and reads the user from
-`announcements.streamerUser`. The password lives encrypted in
-`announcement_streamer_credentials` (AES-256-GCM with `SECRETS_ENCRYPTION_KEY`),
-is write-only from the panel, and the panel only learns
-`stored`/`missing`/`unreadable`.
-
-Before synthesizing, `playback.job.ts` releases the harbor if the announcement
-account holds it, so one badly closed announcement does not block the rest of the
-day. `POST /admin-api/locutor/live/release` does the same by hand and never cuts
-a person.
-
-### Timeouts scaled to the file
-
-The stream timeout is `audio duration + 15 s`, minimum 30 s. A fixed 30 s used to
-cut any announcement longer than that with the audio half sent.
-
-### The watchdog as a last resort
-
-The health check releases an own live source that has been held longer than
-`announcements.stuckLiveMinutes` (default 5) with no announcement in progress,
-using AzuraCast's `broadcast_start`. This is the automated backstop for the trap
-above, not a substitute for fixing identity detection.
+Consulta la [instalación y prueba](../../scripts/liquidsoap/README.md).
 
 ## The voice engine
 
@@ -166,13 +94,14 @@ ElevenLabs first, then Kokoro. A provider that reports itself unavailable is
 skipped without spending a request, so a station with no key configured behaves
 exactly as before.
 
-The key pool (`tts/apiKeyPool.service.ts`) keeps three failure kinds distinct:
+The key pool (`tts/apiKeyPool.service.ts`) tracks the following failures.
 
 | Failure | Parking |
 | --- | --- |
 | `invalid_api_key` (401) | Process lifetime |
 | `quota_exceeded` | Until the reset date reported by the subscription endpoint |
-| Anything else (429 concurrency, 5xx, timeout) | Two minutes |
+| `payment_required` (402) | Try Sarah with the same key. Remember the restricted voice for six hours. If Sarah also needs payment, park this key for six hours. |
+| Other transient failures (429 concurrency, 5xx, timeout) | Two minutes |
 
 Collapsing those into "key unusable" is the bug to avoid: a transient 429 would
 retire a key that still has credits. Reservation is round-robin with an in-flight
@@ -192,7 +121,6 @@ announcements per account per month. That is the number that sizes the pool.
    balance.
 2. `GET /admin-api/locutor/announcement/live-state` — would it announce now, and
    why not.
-3. AzuraCast `now_playing.live.streamer_name` — is the announcement account or a
-   human holding the harbor.
-4. `GET /admin-api/health/watchdog` — is a check already reporting it.
-5. `POST /admin-api/locutor/live/release` — free the harbor before trying again.
+3. Check that `state.json` updates once per second and has a numeric playlist ID.
+4. Compare `played.json` with `GET /admin-api/locutor/announcement/run-log`.
+5. Keep the live input reserved for DJs. Never force an announcement into it.

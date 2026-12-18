@@ -26,6 +26,7 @@ import { getAnnouncementPolicy, getSettings } from "./settings.service";
  */
 const WINDOW_EDGE_MARGIN_MINUTES = 3;
 const MIN_WINDOW_MINUTES = 10;
+export const ANNOUNCEMENT_WINDOW_MS = 5 * 60_000;
 
 export interface PlannedSlot {
   minuteOfDay: number;
@@ -148,10 +149,10 @@ export async function buildPlan(date: Date = new Date()): Promise<PlanResult> {
     minWindowMinutes: MIN_WINDOW_MINUTES,
   });
 
-  const [playedRows, openRows] = await Promise.all([
+  const [reservedRows, openRows] = await Promise.all([
     prisma.announcementSlot.findMany({
-      where: { planDate: analysis.dayKey, status: "played" },
-      select: { minuteOfDay: true },
+      where: { planDate: analysis.dayKey, status: { in: ["played", "running"] } },
+      select: { minuteOfDay: true, status: true },
     }),
     prisma.announcementSlot.findMany({
       where: { planDate: analysis.dayKey, status: { in: ["pending", "deferred"] } },
@@ -160,9 +161,9 @@ export async function buildPlan(date: Date = new Date()): Promise<PlanResult> {
     }),
   ]);
 
-  const budget = Math.max(0, policy.perDay - playedRows.length);
+  const budget = Math.max(0, policy.perDay - reservedRows.length);
 
-  const upcoming = openRows.filter((row) => row.minuteOfDay > nowMinute + 1);
+  const upcoming = openRows.filter((row) => row.plannedFor.getTime() > date.getTime() - ANNOUNCEMENT_WINDOW_MS);
   const kept = upcoming.slice(0, budget);
   const cancelledIds = upcoming.slice(budget).map((row) => row.id);
 
@@ -176,7 +177,7 @@ export async function buildPlan(date: Date = new Date()): Promise<PlanResult> {
     count: needed,
     minGapMinutes: settings.minGapMinutes,
     maxPerHour: settings.perHour,
-    taken: [...playedRows, ...kept].map((row) => row.minuteOfDay),
+    taken: [...reservedRows, ...kept].map((row) => row.minuteOfDay),
   });
 
   const newSlots: PlannedSlot[] = minutes.map((minute) => ({
@@ -197,7 +198,7 @@ export async function buildPlan(date: Date = new Date()): Promise<PlanResult> {
     analysis,
     droppedByGap: dropped,
     budget,
-    played: playedRows.length,
+    played: reservedRows.filter((row) => row.status === "played").length,
   };
 }
 
@@ -209,7 +210,7 @@ export async function buildPlan(date: Date = new Date()): Promise<PlanResult> {
 export async function persistPlan(plan: PlanResult): Promise<number> {
   if (plan.cancelledIds.length > 0) {
     await prisma.announcementSlot.updateMany({
-      where: { id: { in: plan.cancelledIds } },
+      where: { id: { in: plan.cancelledIds }, status: { in: ["pending", "deferred"] } },
       data: {
         status: "skipped",
         reason: "Fuera del presupuesto diario",
@@ -252,7 +253,7 @@ export async function replanAnnouncements(date: Date = new Date()): Promise<numb
   const settings = await getSettings();
   if (!settings.enabled) {
     await prisma.announcementSlot.updateMany({
-      where: { status: "pending" },
+      where: { status: { in: ["pending", "deferred"] } },
       data: { status: "skipped", reason: "Deshabilitado desde el panel", settledAt: new Date() },
     });
     logger.info("AnnouncementPlan", "Announcements disabled, pending slots cancelled");

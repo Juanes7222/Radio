@@ -16,6 +16,7 @@ const PROVIDER_LABELS: Record<TtsProviderId, string> = {
 };
 
 const BLOCK_LABELS: Record<NonNullable<VoiceKeyView['blockReason']>, string> = {
+  payment: 'Requiere otro plan',
   quota: 'Sin cuota',
   invalid: 'Rechazada',
   transient: 'En pausa',

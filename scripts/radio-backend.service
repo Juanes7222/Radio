@@ -16,6 +16,7 @@ ProtectSystem=strict
 PrivateTmp=true
 ReadWritePaths=/var/lib/radio/backend /var/lib/radio/pm2 /var/log/pm2
 ReadWritePaths=-/var/azuracast/stations/1/media/locutores -/var/azuracast/stations/1/media/NOTICIAS
+ReadWritePaths=-/var/azuracast/stations/1/locutor
 WorkingDirectory=/var/www/radio
 
 # Start: launch PM2 with the ecosystem config

@@ -42,7 +42,7 @@ never disconnects and the harbor stayed occupied. On 30 October 2026 the station
 had been silent for over a day with the account still connected.
 
 **Rule:** recognize the account by login **and** display name
-(`getAnnouncementStreamerIdentities()`), and free the harbor before synthesizing.
+(`getAnnouncementStreamerIdentities()`) when cleaning up a legacy connection.
 
 ## 5. `loudnorm` eats the first three seconds
 
@@ -196,14 +196,12 @@ track. Any consumer that reads `song.art` directly ignores the switch.
 **Rule:** resolve through `resolveArtworkUrl()`. `tests/artwork/artwork-switch.test.ts`
 checks both halves.
 
-## 22. The harbor is a single slot
+## 22. A live connection interrupts the AutoDJ
 
-Two announcements cannot overlap, the harbor is one connection, and a human DJ
-holds the same resource. `isAnnouncementInFlight()` is not paranoia; without it two
-slots raced for the mount.
-
-**Rule:** check `isAnnouncementInFlight()`, evaluate live state, and never cut a
-human. `POST /admin-api/locutor/live/release` is the manual escape hatch.
+The automatic clock must use the [Liquidsoap selector](../../scripts/liquidsoap/README.md).
+An offer expires within its spoken minute and belongs to one playback of one
+track. If the station cannot confirm the transition, skip the announcement.
+Keep the live input reserved for DJs.
 
 ## Quick reference
 

@@ -170,7 +170,7 @@ the main HTTP server.
 | GET | `/admin-api/locutor/logs` | JWT `locutor` | |
 | GET | `/admin-api/locutor/schedules` | JWT `locutor` | |
 | POST | `/admin-api/locutor/generate-now/:hour` | JWT `locutor` | |
-| POST | `/admin-api/locutor/play-now/:hour` | JWT `locutor` | |
+| POST | `/admin-api/locutor/play-now/:hour` | JWT `locutor` | HTTP 410, immediate playback retired |
 | POST | `/admin-api/locutor/retry-upload/:audioId` | JWT `locutor` | |
 | GET | `/admin-api/locutor/test-tts` | JWT `locutor` | Synthesizes a real phrase, reports the engine |
 | GET | `/admin-api/locutor/announcement/settings` | JWT `locutor` | |

@@ -67,6 +67,7 @@ const TEMPLATE_VARIABLES = [
   'day',
   'date',
   'period_greeting',
+  'greeting',
 ] as const;
 
 export default function TemplateEditor() {
@@ -273,7 +274,7 @@ export default function TemplateEditor() {
                       ? 'Hora y minuto: "son las nueve y cuarenta y dos de la noche".'
                       : variable === 'time_sentence'
                         ? 'Lo mismo con inicial en mayúscula, para cuando la frase abre el aviso.'
-                        : undefined
+                        : variable === 'greeting' ? 'Saludo según la hora de la emisora.' : undefined
                   }
                   className="rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
                 >

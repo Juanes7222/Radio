@@ -102,7 +102,7 @@ export async function getSettings(): Promise<AnnouncementSettings> {
     streamerUser: getTextSetting("announcements.streamerUser") || null,
     streamerPassword: credential.password,
     streamerPasswordStatus: credential.status,
-    bedsDir: getTextSetting("announcements.bedsDir"),
+    bedsDir: getTextSetting("announcements.bedsDir").replace(/^\.\.\/packages\/assets\/audio$/, "../packages/assets/audios"),
     bedVolume: getNumberSetting("announcements.bedVolume"),
     trailingSilenceSeconds: getNumberSetting("announcements.trailingSilenceSeconds"),
     updatedAt: latestUpdatedAt(),

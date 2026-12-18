@@ -13,6 +13,7 @@ const PROVIDER_LABELS: Record<TtsProviderId, string> = {
 };
 
 const KEY_BLOCK_LABELS: Record<string, string> = {
+  payment: 'Requiere otro plan',
   quota: 'Sin cuota',
   invalid: 'Key inválida',
   transient: 'Fallo temporal',
@@ -37,6 +38,7 @@ function formatDateTime(value: string | null): string {
  */
 function engineLamp(status: LocutorStatus): string {
   const { tts } = status;
+  if (tts.lastProvider === 'kokoro') return 'bg-warning';
   if (tts.preferredProvider === 'elevenlabs' && tts.elevenLabs.availableKeys > 0) {
     return 'bg-success';
   }
@@ -46,6 +48,9 @@ function engineLamp(status: LocutorStatus): string {
 
 function engineVerdict(status: LocutorStatus): string {
   const { tts } = status;
+  if (tts.lastProvider === 'kokoro' && tts.preferredProvider === 'elevenlabs') {
+    return 'La última voz fue Kokoro. La próxima prueba intentará usar ElevenLabs.';
+  }
   if (tts.preferredProvider === 'elevenlabs' && tts.elevenLabs.availableKeys > 0) {
     return 'ElevenLabs tiene claves disponibles';
   }
@@ -216,7 +221,7 @@ export default function StatusDashboard() {
             much it has left, at one glance and at top-bar scale. */}
         <Faceplate
           lamp={engineLamp(status)}
-          label="Motor activo"
+          label="Motor de voz"
           verdict={engineVerdict(status)}
           slots={[
             <FaceplateReading key="keys" label="Keys libres">
@@ -224,12 +229,18 @@ export default function StatusDashboard() {
                 ? `${tts.elevenLabs.availableKeys} / ${tts.elevenLabs.keys.length}`
                 : '—'}
             </FaceplateReading>,
-            <FaceplateReading key="balance" label="Última locución">
+            <FaceplateReading key="balance" label="Última síntesis">
               {tts.lastProvider ? PROVIDER_LABELS[tts.lastProvider] : '—'}
+              {tts.lastVoice === 'Sarah' && ' · Sarah'}
             </FaceplateReading>,
           ]}
         />
 
+        <p className={status.bridgeConnected ? 'text-sm text-foreground' : 'text-sm text-warning'}>
+          {status.bridgeConnected
+            ? 'Liquidsoap conectado. Los avisos solo entran entre canciones y dentro del minuto anunciado.'
+            : 'Avisos en pausa. Liquidsoap no ha confirmado una pista identificable.'}
+        </p>
         {/* The same pool, drawn: the bar agrees with the key rows below it. */}
         {tts.elevenLabs.configured && (
           <div>

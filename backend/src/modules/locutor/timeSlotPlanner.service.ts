@@ -24,7 +24,7 @@ const GROUP_HOURS: Record<TimeSlotGroup, number[]> = {
   night: [22, 23, 0, 1, 2, 3, 4, 5],
 };
 
-function getGroupForHour(hour: number): TimeSlotGroup {
+export function getGroupForHour(hour: number): TimeSlotGroup {
   if (hour >= 6 && hour <= 11) return "morning";
   if (hour >= 12 && hour <= 17) return "afternoon";
   if (hour >= 18 && hour <= 21) return "evening";

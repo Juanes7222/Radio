@@ -177,4 +177,28 @@ describe("time announcements", () => {
       })
     ).toBe("Es la una y cuarenta y dos de la tarde. Seguimos en La Voz de la Verdad.");
   });
+
+  it("normalizes old templates without doubling the verb", () => {
+    expect(renderTemplate("Son las {{time_text}}.", { hour24: 1, minutes: 15 }))
+      .toBe("Es la una y cuarto de la madrugada.");
+    expect(renderTemplate("Radio, la hora en este momento es {{time_text}}.", { hour24: 0, minutes: 0 }))
+      .toBe("Radio. Es medianoche.");
+    expect(renderTemplate("Ahora, son las {{time_text}}.", { hour24: 16, minutes: 13 }))
+      .toBe("Ahora, son las cuatro y trece de la tarde.");
+  });
+
+  it("requires the exact AutoDJ playlist and blocks live even without a display name", async () => {
+    const options = { respectLiveStreamer: true, respectScheduledPrograms: true, playlistId: 7 };
+    const music = { live: { is_live: false }, now_playing: { playlist: "Música" } };
+    const playlists = [{ id: 7, name: "Música", schedule_items: [] }, { id: 8, name: "Culto", schedule_items: [{}] }];
+    for (const [state, allowed] of [
+      [music, true],
+      [{ ...music, playing_next: { playlist: "Culto" } }, false],
+      [{ ...music, live: { is_live: true, streamer_name: "" } }, false],
+      [{ ...music, now_playing: { playlist: "Otra" } }, false],
+    ] as const) {
+      mocks.get.mockResolvedValueOnce({ data: state }).mockResolvedValueOnce({ data: playlists });
+      expect((await evaluateLiveState(options)).allowed).toBe(allowed);
+    }
+  });
 });

@@ -342,9 +342,8 @@ export async function isOwnAnnouncementLive(): Promise<LiveOwnership> {
     const raw = typeof data?.live?.streamer_name === "string" ? data.live.streamer_name.trim() : "";
     const name = raw === "" ? null : raw;
 
-    if (!active || name === null) {
-      return { active, humanStreamer: null };
-    }
+    if (!active) return { active, humanStreamer: null };
+    if (name === null) return { active, humanStreamer: "desconocido" };
 
     const identities = await getAnnouncementStreamerIdentities();
     const isOwn = identities.has(normalizeStreamerName(name));

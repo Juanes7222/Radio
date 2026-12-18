@@ -94,6 +94,13 @@ for media in /var/azuracast/stations/1/media/{locutores,NOTICIAS}; do
   fi
 done
 
+station=/var/azuracast/stations/1
+if [[ -d "$station/media" ]]; then
+  station_uid="$(stat -c %u "$station/media")"
+  install -d -m 770 -o "$station_uid" -g "$SERVICE_USER" "$station/locutor"
+  setfacl -m "u:$SERVICE_USER:rwx,d:u:$SERVICE_USER:rwx,d:u:$station_uid:rwx" "$station/locutor"
+fi
+
 old_unit="$(mktemp -d)"
 installed_unit=/etc/systemd/system/radio-backend.service
 if [[ -e "$installed_unit" || -L "$installed_unit" ]]; then

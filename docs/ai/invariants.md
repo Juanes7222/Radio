@@ -55,9 +55,10 @@ checked, not admired.
 21. `merge` and `single_track` are written together, and only when `glued` is
     true. News stays `glued: false`.
 22. Never apply ffmpeg `loudnorm`. Measure with `ebur128`, apply `volume`.
-23. An announcement never cuts a live human. Check live state first, and
-    `isAnnouncementInFlight()` before spending the harbor.
-24. Reuse of announcement audio filters by `provider`.
+23. Automatic announcements only play at a music boundary through Liquidsoap.
+    Reject live sources, unknown state, changed tracks and expired offers.
+24. Reuse of announcement audio requires the same minute, rendered text,
+    template, provider and voice settings.
 25. A stalled own live source is released by the watchdog after
     `announcements.stuckLiveMinutes`, never by cutting a person.
 

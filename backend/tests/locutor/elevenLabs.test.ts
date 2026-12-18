@@ -55,6 +55,34 @@ function apiFailure(status: number, code: string) {
 beforeEach(() => vi.resetModules());
 afterEach(() => vi.restoreAllMocks());
 
+it("uses Sarah on the same key when the selected voice needs a paid plan", async () => {
+  const { elevenLabsProvider, getElevenLabsStatus } = await import("../../src/modules/locutor/tts/elevenLabs.provider");
+  const post = vi.spyOn(axios, "post")
+    .mockRejectedValueOnce(apiFailure(402, "payment_required"))
+    .mockResolvedValueOnce({ data: Buffer.from("mp3") });
+  const request = { text: "Es la una.", speed: 1, templateVoice: "ef_dora" };
+  await expect(elevenLabsProvider.synthesize(request)).resolves.toMatchObject({
+    voice: "elevenlabs:EXAVITQu4vr4xnSDxMaL",
+  });
+  expect(post.mock.calls[1][0]).toContain("/EXAVITQu4vr4xnSDxMaL?");
+  expect(post.mock.calls.map(([, , options]) => options?.headers?.["xi-api-key"])).toEqual(["key-a", "key-a"]);
+  expect(getElevenLabsStatus().availableKeys).toBe(2);
+});
+
+it("shows payment errors separately and does not retry them after two minutes", async () => {
+  const { elevenLabsProvider, getElevenLabsStatus } = await import("../../src/modules/locutor/tts/elevenLabs.provider");
+  const post = vi.spyOn(axios, "post").mockRejectedValue(apiFailure(402, "payment_required"));
+  await expect(elevenLabsProvider.synthesize({ text: "Es la una.", speed: 1, templateVoice: "ef_dora" }))
+    .rejects.toThrow(/plan compatible/);
+  expect(post).toHaveBeenCalledTimes(4);
+  const { keys, availableKeys } = getElevenLabsStatus();
+  expect(availableKeys).toBe(0);
+  for (const key of keys) {
+    expect(key.blockReason).toBe("payment");
+    expect(Date.parse(key.blockedUntil!)).toBeGreaterThan(Date.now() + 120_000);
+  }
+});
+
 it("tries the configured default voice on ElevenLabs before giving up", async () => {
   const { elevenLabsProvider } = await import("../../src/modules/locutor/tts/elevenLabs.provider");
   const request = vi.spyOn(axios, "post")

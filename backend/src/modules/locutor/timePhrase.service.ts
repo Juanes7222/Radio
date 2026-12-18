@@ -241,6 +241,14 @@ export function greetingPeriod(hour24: number): string {
   return "noches";
 }
 
+function greeting(hour24: number): string {
+  const hour = normalizeHour(hour24);
+  if (hour < 6) return "Seguimos contigo en esta madrugada";
+  if (hour < 12) return "Buenos días";
+  if (hour < 19) return "Buenas tardes";
+  return "Buenas noches";
+}
+
 /**
  * Every variable a template can use, for a given station instant. Announcements
  * fire at arbitrary minutes, so `hour24` and `minutes` must be passed
@@ -261,6 +269,7 @@ export function buildTemplateVariables(
     minutes_text: minuteClause(minute),
     period: periodWord(hour24),
     period_greeting: greetingPeriod(hour24),
+    greeting: greeting(hour24),
     time_text: timePhrase(hour24, minute),
     time_sentence: timePhraseSentence(hour24, minute),
     time_bare: timePhraseBare(hour24, minute),

@@ -1,8 +1,11 @@
 import path from "path";
-import { unlink } from "fs/promises";
+import { stat, unlink } from "fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { getTextSetting, getNumberSetting } from "../settings/settings.cache";
 import { prisma } from "../../infrastructure/database/prisma";
 import { preferredProviderId, synthesize } from "./tts.service";
 import { getTemplateForHour, renderTemplate } from "./template.service";
+import { timePhraseBare } from "./timePhrase.service";
 import { uploadAudioToAzuraCast } from "../azuracast/playback.service";
 import { config } from "../../config";
 import { logger } from "../../shared/logger/logger";
@@ -14,6 +17,7 @@ import type { TimeSlotGroup } from "./timeSlotPlanner.service";
 const MEDIA_DIR = config.locutor.mediaDir;
 
 export interface GenerationResult {
+  textRendered: string;
   audioId: string;
   filename: string;
   filepath: string;
@@ -33,10 +37,13 @@ export interface GenerationRequest {
   voice?: string;
   speed?: number;
   stationName?: string;
+  localOnly?: boolean;
 }
 
 /** A generation request that already resolved its template and voice engine. */
 interface ResolvedGenerationRequest extends GenerationRequest {
+  cacheKey: string;
+  text: string;
   template: AnnouncementTemplate;
   voice: string;
   speed: number;
@@ -66,19 +73,37 @@ export async function generateOrReuseAudio(request: GenerationRequest): Promise<
   const speed = request.speed || template.speed;
   const provider = preferredProviderId(voice);
 
-  const existing = await findReusableAudio(hour, group, template.id, provider);
-  if (existing) {
+  const text = request.text || renderTemplate(template.textTemplate, {
+    hour24: hour, minutes: request.minutes ?? 0,
+  });
+  if (request.localOnly && !text.toLowerCase().includes(timePhraseBare(hour, request.minutes ?? 0))) {
+    throw new Error("La plantilla no contiene la hora y los minutos de la transición");
+  }
+  const cacheKey = createHash("sha256").update(JSON.stringify([
+    template.id, hour, request.minutes ?? 0, text, voice, speed, getTextSetting("voice.defaultVoiceId"),
+    getTextSetting("voice.voiceMap"), getTextSetting("voice.elevenLabsModel"),
+    getTextSetting("voice.elevenLabsOutputFormat"), getNumberSetting("voice.elevenLabsStability"),
+    getNumberSetting("voice.elevenLabsSimilarity"),
+  ])).digest("hex").slice(0, 32);
+  const preferBank = request.localOnly && provider === "kokoro" && getTextSetting("voice.provider") === "auto";
+  const cachedVoice = preferBank
+    ? await findReusableAudio(hour, group, template.id, "elevenlabs", text, cacheKey)
+    : null;
+  const existing = cachedVoice ?? await findReusableAudio(hour, group, template.id, provider, text, cacheKey);
+  if (existing && existing.durationMs && existing.durationMs > 0 &&
+      (await stat(existing.filepath).catch(() => null))?.size === existing.fileSizeBytes) {
     logger.info("AudioGeneration", "Reusing existing audio", {
       audioId: existing.id,
       hour,
       group,
       templateId: template.id,
-      provider,
+      provider: existing.provider,
     });
 
     return {
       audioId: existing.id,
       filename: existing.filename,
+      textRendered: existing.textRendered,
       filepath: existing.filepath,
       durationMs: existing.durationMs || 0,
       fileSizeBytes: existing.fileSizeBytes || 0,
@@ -88,7 +113,7 @@ export async function generateOrReuseAudio(request: GenerationRequest): Promise<
     };
   }
 
-  return generateNewAudio({ ...request, template, voice, speed });
+  return generateNewAudio({ ...request, template, voice, speed, text, cacheKey });
 }
 
 /**
@@ -98,10 +123,10 @@ async function findReusableAudio(
   hour: number,
   group: TimeSlotGroup,
   templateId: string,
-  provider: string
+  provider: string,
+  textRendered: string,
+  cacheKey: string
 ) {
-  const today = getStationDayStart();
-
   return prisma.generatedAudio.findFirst({
     where: {
       hourValue: hour,
@@ -109,7 +134,8 @@ async function findReusableAudio(
       templateId,
       provider,
       status: "ready",
-      OR: [{ lastUsedDate: null }, { lastUsedDate: { lt: today } }],
+      textRendered,
+      filename: { startsWith: `hora_${cacheKey}_` },
     },
     orderBy: [{ useCount: "asc" }, { generatedAt: "desc" }],
   });
@@ -119,19 +145,12 @@ async function findReusableAudio(
  * Generates a new audio file using TTS.
  */
 async function generateNewAudio(request: ResolvedGenerationRequest): Promise<GenerationResult> {
-  const { template, hour, minutes, group, text, voice, speed } = request;
+  const { template, hour, group, text: renderedText, voice, speed } = request;
   const templateId = template.id;
 
-  const minute = minutes !== undefined ? minutes : 0;
-  const renderedText =
-    text ||
-    renderTemplate(template.textTemplate, {
-      hour24: hour,
-      minutes: minute,
-    });
-
-  const filename = `hora_${String(hour).padStart(2, "0")}_${Date.now()}.mp3`;
-  const filepath = path.join(MEDIA_DIR, filename);
+  const filename = `hora_${request.cacheKey}_${randomUUID()}.mp3`;
+  const directory = request.localOnly ? path.join(config.locutor.bridgeDir, "cache") : MEDIA_DIR;
+  const filepath = path.join(directory, filename);
 
   const synthesis = await synthesize({
     text: renderedText,
@@ -142,7 +161,7 @@ async function generateNewAudio(request: ResolvedGenerationRequest): Promise<Gen
 
   let azuracastMediaId: string | null = null;
   try {
-    azuracastMediaId = await uploadAudioToAzuraCast(filepath, filename);
+    if (!request.localOnly) azuracastMediaId = await uploadAudioToAzuraCast(filepath, filename);
   } catch (err) {
     logger.warn("AudioGeneration", "Failed to upload to AzuraCast, audio will be local only", {
       filename,
@@ -179,6 +198,7 @@ async function generateNewAudio(request: ResolvedGenerationRequest): Promise<Gen
     audioId: audio.id,
     filename,
     filepath,
+    textRendered: renderedText,
     durationMs: synthesis.durationMs,
     fileSizeBytes: synthesis.fileSizeBytes,
     wasReused: false,

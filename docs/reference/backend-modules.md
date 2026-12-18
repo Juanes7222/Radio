@@ -38,7 +38,7 @@ requirements, but a module that renames them makes the next reader slower.
 | `internal` | Test-only dispatch endpoints for workers | `/internal` | loopback only (nginx) | — |
 | `live` | Live status SSE for listeners, live admin status/clear | `/live-status`, `/admin-api/live` | public read, `streaming` for admin | — |
 | `liveRelay` | Browser DJ relay over WebSocket, re-encoded to Icecast | `/live-relay` upgrade on the main HTTP server | `live` or `streaming` in the handshake | — |
-| `locutor` | TTS announcements: templates, voice engine, audio bank, slot planner, harbor playback | `/admin-api/locutor`, `/admin-api/locutor/announcement` | `locutor` | slot planning daily 00:01, playback loop |
+| `locutor` | TTS announcements, audio bank, slot planner, Liquidsoap handoff | `/admin-api/locutor`, `/admin-api/locutor/announcement` | `locutor` | plan every 15 minutes, poll every 5 seconds |
 | `notices` | In-app notices, image and video libraries, preview | `/api/notices`, `/admin-api/notices` | public read, `notices` for admin | media cleanup 04:15 |
 | `notifications` | Programs offered as push subscriptions, program reminder job | `/api/notification-programs`, `/admin-api/notification-programs` | public read, `devices` for admin | every 5 min |
 | `playback` | Local mirror of the AzuraCast playback history | `/admin-api/playback` | `dashboard` | every 5 min |
@@ -70,9 +70,9 @@ folder cleanup. `proxy.routes.ts` is a narrow, permission-checked passthrough fo
 
 **`locutor`** — split into three layers that are easy to confuse. `tts/` is the
 voice engine (provider chain, key pool, voice map). `announcementPlan.service.ts`
-decides *when*. `playback.job.ts` decides *whether right now is still a good
-moment* and then streams the file into Liquidsoap's harbor through
-`streamer.service.ts`. The panel reads all of it through `announcement.routes.ts`.
+decides *when*. `playback.job.ts` checks the music transition, prepares a
+minute-specific offer and waits for a receipt through `liquidsoap.service.ts`.
+The station requires the [Liquidsoap script](../../scripts/liquidsoap/README.md).
 
 **`programs`** — the only module that runs ffmpeg on the server for content
 (not for streaming). `program.audio.service.ts` composes, `program.temp.ts` owns

@@ -1,13 +1,11 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
   CheckCircle2,
   History,
-  KeyRound,
   Radio,
   RefreshCw,
-  Repeat,
   ShieldCheck,
   SlidersHorizontal,
   Volume2,
@@ -25,7 +23,6 @@ import type {
   LocutorLiveState,
   LocutorPlanPreview,
   LocutorRunLogEntry,
-  LocutorStreamerPasswordStatus,
 } from '@radio/types';
 import { DayRail } from './DayRail';
 import { EmptyNote, Section, Faceplate, FaceplateReading } from './Section';
@@ -47,33 +44,10 @@ type Tone = 'success' | 'warning' | 'info' | 'tally' | 'muted';
  * rather than the surrounding box. `tally` stays reserved for a person on air.
  */
 const REASON: Record<LocutorAnnouncementReason, { label: string; tone: Tone }> = {
-  ok: { label: 'Se puede emitir ahora', tone: 'success' },
+  ok: { label: 'Esperando el final de la canción', tone: 'success' },
   live_streamer: { label: 'Persona transmitiendo en vivo', tone: 'tally' },
   scheduled_program: { label: 'Hay un programa en curso', tone: 'warning' },
   unknown: { label: 'Estado desconocido', tone: 'warning' },
-};
-
-/**
- * The password field is write-only, so its placeholder and its caption carry
- * everything the operator needs: whether a usable value exists, and what to do
- * when the stored one cannot be decrypted.
- */
-const PASSWORD_STATUS: Record<
-  LocutorStreamerPasswordStatus,
-  { placeholder: string; hint: string }
-> = {
-  stored: {
-    placeholder: '••••••••',
-    hint: 'Contraseña guardada y cifrada. Si la cambias, escribe la nueva completa.',
-  },
-  missing: {
-    placeholder: 'Contraseña de AzuraCast',
-    hint: 'Sin contraseña guardada: se usará la del entorno si existe.',
-  },
-  unreadable: {
-    placeholder: 'Escríbela de nuevo',
-    hint: 'Hay una contraseña guardada que no se puede descifrar porque cambió la clave maestra. Escríbela de nuevo.',
-  },
 };
 
 const OUTCOME: Record<string, { label: string; tone: Tone }> = {
@@ -85,6 +59,7 @@ const OUTCOME: Record<string, { label: string; tone: Tone }> = {
   blocked_disabled: { label: 'Avisos deshabilitados', tone: 'muted' },
   attempted: { label: 'Intento', tone: 'info' },
   streamed: { label: 'Enviado a Liquidsoap', tone: 'success' },
+  skipped: { label: 'Omitido', tone: 'muted' },
   played: { label: 'Reproducido', tone: 'success' },
   failed: { label: 'Falló', tone: 'tally' },
 };
@@ -184,34 +159,6 @@ function NumberField({
   );
 }
 
-function GuardRow({
-  id,
-  label,
-  hint,
-  checked,
-  disabled,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  hint: string;
-  checked: boolean;
-  disabled: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <div className="flex items-start gap-3 py-2.5">
-      <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} className="mt-0.5" />
-      <div className="min-w-0">
-        <Label htmlFor={id} className="text-sm text-foreground">
-          {label}
-        </Label>
-        <p className="mt-0.5 text-xs leading-snug text-faint">{hint}</p>
-      </div>
-    </div>
-  );
-}
-
 function AirFreeReading({
   analysis,
   freeMinutes,
@@ -241,8 +188,6 @@ export default function AnnouncementSettingsPanel() {
     getAnnouncementRunLog,
     rebuildAnnouncementPlan,
     toggleAnnouncements,
-    getLocutorTemplates,
-    previewLocutorTemplate,
   } = useAdminApi();
 
   const [settings, setSettings] = useState<LocutorAnnouncementSettings | null>(null);
@@ -250,14 +195,10 @@ export default function AnnouncementSettingsPanel() {
   const [analysis, setAnalysis] = useState<LocutorDayAnalysis | null>(null);
   const [preview, setPreview] = useState<LocutorPlanPreview | null>(null);
   const [runLog, setRunLog] = useState<LocutorRunLogEntry[]>([]);
-  /** The sentence the next slot will actually speak, from the same preview
-      the template editor uses. */
-  const [nextWords, setNextWords] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [rebuilding, setRebuilding] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [passwordDraft, setPasswordDraft] = useState('');
 
   const load = useCallback(async () => {
     const result = await Promise.allSettled([
@@ -300,38 +241,6 @@ export default function AnnouncementSettingsPanel() {
     };
   }, [load]);
 
-  // The faceplate's hidden signature: the first active template speaks the
-  // hourly announcements, so its rendered first sample is the words the next
-  // slot will say, without spending a TTS call. Failing quietly keeps the
-  // faceplate honest without turning loading into noise.
-  const shouldLoadWords = settings !== null;
-  useEffect(() => {
-    if (!shouldLoadWords) {
-      setNextWords(null);
-      return;
-    }
-    let cancelled = false;
-
-    const loadWords = async () => {
-      const templates = await getLocutorTemplates().catch(() => null);
-      if (cancelled || !templates) return;
-      const template = templates.find((entry) => entry.active && entry.type === 'hourly');
-      if (!template) return;
-      try {
-        const data = await previewLocutorTemplate({ textTemplate: template.textTemplate });
-        if (cancelled) return;
-        setNextWords(data.samples[0]?.text ?? null);
-      } catch {
-        if (!cancelled) setNextWords(null);
-      }
-    };
-
-    void loadWords();
-    return () => {
-      cancelled = true;
-    };
-  }, [shouldLoadWords, getLocutorTemplates, previewLocutorTemplate]);
-
   const patch = useCallback(
     async (changes: Parameters<typeof updateAnnouncementSettings>[0]) => {
       setSaving(true);
@@ -349,27 +258,6 @@ export default function AnnouncementSettingsPanel() {
       setSaving(false);
     },
     [updateAnnouncementSettings]
-  );
-
-  const saveStreamerPassword = useCallback(
-    async (event: FormEvent<HTMLFormElement>) => {
-      event.preventDefault();
-      const password = passwordDraft.trim();
-      if (password === '') return;
-
-      setSaving(true);
-      try {
-        const next = await updateAnnouncementSettings({ streamerPassword: password });
-        setSettings(next);
-        setPasswordDraft('');
-        toast.success('Contraseña guardada y cifrada');
-      } catch {
-        toast.error('No se pudo guardar la contraseña');
-      } finally {
-        setSaving(false);
-      }
-    },
-    [passwordDraft, updateAnnouncementSettings]
   );
 
   const rebuild = useCallback(async () => {
@@ -445,9 +333,6 @@ export default function AnnouncementSettingsPanel() {
         </p>
       )}
 
-      {/* The unit's faceplate: whether the locutor may speak, and the exact
-          words it would say next. The topbar's ON AIR strip is the same
-          gesture at a smaller scale. */}
       <Faceplate
         lamp={
           !settings.enabled
@@ -473,13 +358,9 @@ export default function AnnouncementSettingsPanel() {
           </span>
         }
         slots={[
-          nextWords !== null && (
-            <FaceplateReading key="words" label="Dará la hora">
-              <span className="max-w-[26rem] truncate font-normal text-foreground/90" title={nextWords}>
-                {nextWords}
-              </span>
-            </FaceplateReading>
-          ),
+          <FaceplateReading key="next" label="Inicio de la ventana">
+            {settings.enabled && nowSlot ? nowSlot.at : '—'}
+          </FaceplateReading>,
           <AirFreeReading key="air" analysis={analysis} freeMinutes={freeMinutes} />,
         ].filter(Boolean) as React.ReactNode[]}
       />
@@ -529,7 +410,7 @@ export default function AnnouncementSettingsPanel() {
                   </span>
                 )}
                 {nowSlot && (
-                  <span className="text-faint"> · el próximo cae a las {nowSlot.at}</span>
+                  <span className="text-faint"> · la próxima ventana empieza a las {nowSlot.at}</span>
                 )}
               </>
             ) : (
@@ -564,8 +445,8 @@ export default function AnnouncementSettingsPanel() {
           <div className="grid gap-4 sm:grid-cols-2">
             <NumberField
               label="Avisos por hora"
-              unit="de espacio libre"
-              hint="El plan distribuye los avisos en los minutos libres de cada hora."
+              unit="máximo"
+              hint="Limita cuántos avisos pueden sonar en una misma hora."
               value={settings.perHour}
               min={1}
               max={12}
@@ -585,94 +466,20 @@ export default function AnnouncementSettingsPanel() {
           </div>
         </div>
 
-        {/* Retries and guards: what happens when the moment is wrong. */}
         <div className="space-y-3 rounded-xl border border-border bg-card p-4">
           <p className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-faint">
-            <Repeat className="size-3" />
-            Reintentos y protecciones
+            <ShieldCheck className="size-3" />
+            Emisión entre canciones
           </p>
-          <p className="text-xs leading-snug text-faint">
-            Si al momento del aviso hay un programa sonando, el aviso no se pierde: se vuelve a
-            evaluar. Eso es lo que permite anunciarlo cuando la predica termina antes de lo previsto.
+          <p className="text-sm text-foreground">
+            Cada aviso tiene cinco minutos para encontrar una transición. Liquidsoap espera a que
+            termine la canción y descarta el audio si ya cambió el minuto.
           </p>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <NumberField
-              label="Reintentar cada"
-              unit="minutos"
-              hint="Cada cuánto se vuelve a mirar si ya se puede emitir."
-              value={settings.retryIntervalMinutes}
-              min={1}
-              max={60}
-              disabled={saving}
-              onCommit={(retryIntervalMinutes) => void patch({ retryIntervalMinutes })}
-            />
-            <NumberField
-              label="Máximo de reintentos"
-              unit="por aviso"
-              hint="Al agotarlos queda registrado como omitido, con el motivo."
-              value={settings.maxRetries}
-              min={0}
-              max={20}
-              disabled={saving}
-              onCommit={(maxRetries) => void patch({ maxRetries })}
-            />
-          </div>
-
-          <div className="space-y-1 border-t border-border pt-2">
-            <GuardRow
-              id="respect-live"
-              label="No interrumpir a quien está en vivo"
-              hint="Si un DJ se conecta, el aviso espera. Desactívalo solo si aceptas cortar la transmisión."
-              checked={settings.respectLiveStreamer}
-              disabled={saving}
-              onChange={(respectLiveStreamer) => void patch({ respectLiveStreamer })}
-            />
-            <GuardRow
-              id="respect-programs"
-              label="No interrumpir ningún programa programado"
-              hint="Se comprueba contra la playlist que suena de verdad, no contra el horario."
-              checked={settings.respectScheduledPrograms}
-              disabled={saving}
-              onChange={(respectScheduledPrograms) => void patch({ respectScheduledPrograms })}
-            />
-          </div>
+          <p className="text-sm text-muted-foreground">
+            Los programas y las transmisiones en vivo tienen prioridad. En Actividad reciente
+            puedes consultar qué aviso salió al aire o por qué se omitió.
+          </p>
         </div>
-      </div>
-
-      {/* The account AzuraCast asks for before letting the notice into the
-          harbour. The value is write-only: it is encrypted on save and never
-          sent back, so the field always starts empty. */}
-      <div className="rounded-xl border border-border bg-card p-4">
-        <p className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-faint">
-          <KeyRound className="size-3" />
-          Cuenta del locutor
-        </p>
-
-        <form
-          className="mt-3 flex flex-wrap items-end gap-2"
-          onSubmit={(event) => void saveStreamerPassword(event)}
-        >
-          <div className="min-w-0 flex-1 space-y-1.5">
-            <Label htmlFor="streamer-password">Contraseña del locutor automático</Label>
-            <Input
-              id="streamer-password"
-              type="password"
-              autoComplete="new-password"
-              value={passwordDraft}
-              placeholder={PASSWORD_STATUS[settings.streamerPasswordStatus].placeholder}
-              disabled={saving}
-              onChange={(event) => setPasswordDraft(event.target.value)}
-            />
-          </div>
-          <Button type="submit" disabled={saving || passwordDraft.trim() === ''}>
-            Guardar contraseña
-          </Button>
-        </form>
-
-        <p className="mt-2 text-xs leading-snug text-faint">
-          {PASSWORD_STATUS[settings.streamerPasswordStatus].hint}
-        </p>
       </div>
 
       {/* The rundown of what is holding the schedule. Kept as a list because
@@ -783,18 +590,18 @@ export default function AnnouncementSettingsPanel() {
 
           <div className="space-y-1.5">
             <Label className="text-xs text-foreground">
-              Silencio final <span className="text-faint">(segundos)</span>
+              Final instrumental <span className="text-faint">(segundos)</span>
             </Label>
             <Input
               type="number"
               inputMode="numeric"
               min={0}
-              max={30}
-              value={settings.trailingSilenceSeconds}
+              max={1}
+              value={Math.min(1, settings.trailingSilenceSeconds)}
               disabled={saving}
               onChange={(event) => void patch({ trailingSilenceSeconds: Number(event.target.value) })}
             />
-            <p className="text-xs leading-snug text-faint">Evita que Liquidsoap corte la pista.</p>
+            <p className="text-xs leading-snug text-faint">Solo con música. El fundido final dura como máximo un segundo.</p>
           </div>
         </div>
       </div>

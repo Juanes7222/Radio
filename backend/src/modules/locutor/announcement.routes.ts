@@ -2,9 +2,10 @@ import { Router, type Request, type Response } from "express";
 import { prisma } from "../../infrastructure/database/prisma";
 import { requireAuth, requirePermission } from "../auth/auth.middleware";
 import { getSettings, toPublicSettings, updateSettings } from "./settings.service";
-import { buildPlan, getDayAnalysis, replanAnnouncements } from "./announcementPlan.service";
+import { buildPlan, getDayAnalysis } from "./announcementPlan.service";
 import { evaluateLiveState, fetchScheduledPlaylistNames } from "./liveState.service";
 import { rescheduleAnnouncements } from "./playback.job";
+import { currentTrack } from "./liquidsoap.service";
 import { logger } from "../../shared/logger/logger";
 import { getStationTime } from "../../shared/utils/date";
 
@@ -40,17 +41,18 @@ router.put("/settings", async (req: Request, res: Response) => {
  * ahora. Es la pantalla que explica por qué una hora no sonó.
  */
 router.get("/live-state", async (_req: Request, res: Response) => {
-  const settings = await getSettings();
+  const track = await currentTrack();
   const verdict = await evaluateLiveState({
-    respectLiveStreamer: settings.respectLiveStreamer,
-    respectScheduledPrograms: settings.respectScheduledPrograms,
+    respectLiveStreamer: true,
+    respectScheduledPrograms: true,
+    playlistId: track?.playlist,
   });
   const analysis = await getDayAnalysis();
 
   res.json({
-    wouldAnnounceNow: verdict.allowed,
-    reason: verdict.reason,
-    detail: verdict.detail,
+    wouldAnnounceNow: !!track && !track.live && verdict.allowed,
+    reason: !track ? "unknown" : track.live ? "live_streamer" : verdict.reason,
+    detail: !track ? "Sin pista confirmada por Liquidsoap" : verdict.detail,
     liveStreamer: verdict.liveStreamer,
     playingPlaylist: verdict.playingPlaylist,
     degraded: verdict.degraded,
@@ -170,12 +172,9 @@ router.get("/run-log", async (req: Request, res: Response) => {
  * siguiente ciclo automático.
  */
 router.post("/plan/rebuild", async (_req: Request, res: Response) => {
-  const count = await replanAnnouncements();
   const registered = await rescheduleAnnouncements();
-
-  logger.info("AnnouncementAdmin", "Plan rebuilt manually", { persisted: count, registered });
-
-  res.json({ persisted: count, registered });
+  logger.info("AnnouncementAdmin", "Plan rebuilt manually", { registered });
+  res.json({ persisted: registered, registered });
 });
 
 /** Alterna el sistema de avisos sin perder el plan ya calculado. */

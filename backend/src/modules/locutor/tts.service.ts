@@ -4,7 +4,7 @@ import { promisify } from "util";
 import path from "path";
 import { config } from "../../config";
 import { logger } from "../../shared/logger/logger";
-import { elevenLabsProvider, getElevenLabsStatus } from "./tts/elevenLabs.provider";
+import { elevenLabsProvider, getElevenLabsStatus, SARAH_VOICE } from "./tts/elevenLabs.provider";
 import { isKokoroReachable, kokoroProvider } from "./tts/kokoro.provider";
 import { getTextSetting } from "../settings/settings.cache";
 import {
@@ -36,6 +36,7 @@ function voiceProviderMode(): VoiceProviderMode {
 }
 
 let lastProvider: TtsProviderId | null = null;
+let lastVoice: string | null = null;
 let lastProviderAt: Date | null = null;
 let fallbackCount = 0;
 
@@ -117,6 +118,10 @@ export async function synthesize({
         getAudioDuration(outputPath),
         fs.stat(outputPath),
       ]);
+      if (!Number.isFinite(duration) || duration <= 0) {
+        await fs.unlink(outputPath).catch(() => {});
+        throw new Error("No se pudo verificar la duración de la locución");
+      }
 
       if (provider.id !== firstChoice) {
         fallbackCount += 1;
@@ -129,6 +134,7 @@ export async function synthesize({
       }
 
       lastProvider = provider.id;
+      lastVoice = output.voice;
       lastProviderAt = new Date();
 
       return {
@@ -156,6 +162,7 @@ export async function synthesize({
 export interface TtsRuntimeStatus {
   preferredProvider: TtsProviderId;
   lastProvider: TtsProviderId | null;
+  lastVoice: string | null;
   lastProviderAt: string | null;
   fallbackCount: number;
   kokoroReachable: boolean;
@@ -171,6 +178,7 @@ export async function getTtsStatus(): Promise<TtsRuntimeStatus> {
   return {
     preferredProvider: preferredProviderId(null),
     lastProvider,
+    lastVoice: lastVoice === SARAH_VOICE ? "Sarah" : lastVoice,
     lastProviderAt: lastProviderAt ? lastProviderAt.toISOString() : null,
     fallbackCount,
     kokoroReachable: await isKokoroReachable(),
@@ -178,7 +186,7 @@ export async function getTtsStatus(): Promise<TtsRuntimeStatus> {
   };
 }
 
-async function getAudioDuration(filePath: string): Promise<number> {
+export async function getAudioDuration(filePath: string): Promise<number> {
   try {
     const { stdout } = await execFileAsync("ffprobe", [
       "-v",
@@ -226,11 +234,7 @@ export interface MixWithBedParams {
   tailSeconds?: number;
 }
 
-/**
- * Mixes a voice track over an instrumental bed, with a fade-in on
- * the voice, a fade-out before the end, and a bed-only tail so the
- * transition back to the auto-DJ is seamless.
- */
+/** Fade only the bed so the last spoken syllable stays audible. */
 export async function mixWithBed({
   voicePath,
   bedPath,
@@ -240,11 +244,10 @@ export async function mixWithBed({
   tailSeconds = 3,
 }: MixWithBedParams): Promise<void> {
   const totalSeconds = durationSeconds + tailSeconds;
-  const fadeOutStart = Math.max(0, durationSeconds - 0.5);
 
   const filter = [
-    `[0:a]volume=${bedVolume}[bed];`,
-    `[1:a]afade=t=in:d=0.3,afade=t=out:st=${fadeOutStart}:d=0.5[voice];`,
+    `[0:a]volume=${bedVolume},afade=t=in:d=0.25,afade=t=out:st=${Math.max(0, totalSeconds - 0.6)}:d=0.6[bed];`,
+    "[1:a]anull[voice];",
     `[voice][bed]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[out]`,
   ].join("");
 

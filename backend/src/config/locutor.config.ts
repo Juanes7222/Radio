@@ -9,6 +9,7 @@ import {
 const DEFAULT_KOKORO_VOICE = "ef_dora";
 
 export const locutorConfig = {
+  bridgeDir: envOr("LOCUTOR_BRIDGE_DIR", "/var/azuracast/stations/1/locutor"),
   kokoroUrl: envOr("KOKORO_URL", "http://localhost:8880"),
   mediaDir: envOr(
     "MEDIA_DIR",
@@ -22,7 +23,7 @@ export const locutorConfig = {
   harborBufferSeconds: Math.max(0, Math.min(60, intEnvOr("LIQUIDSOAP_HARBOR_BUFFER_SECONDS", 5))),
   streamerUser: envOr("LOCUTOR_STREAMER_USER", ""),
   streamerPassword: envOr("LOCUTOR_STREAMER_PASSWORD", ""),
-  bedsDir: envOr("LOCUTOR_BEDS_DIR", "../packages/assets/audio"),
+  bedsDir: envOr("LOCUTOR_BEDS_DIR", "../packages/assets/audios"),
   bedVolume: floatEnvOr("LOCUTOR_BED_VOLUME", 0.15),
   announcementsPerHour: intEnvOr("LOCUTOR_ANNOUNCEMENTS_PER_HOUR", 2),
   minAnnouncementGapMinutes: intEnvOr("LOCUTOR_ANNOUNCEMENT_MIN_GAP_MINUTES", 20),
