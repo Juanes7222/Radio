@@ -6,6 +6,8 @@
   /* ─── Design tokens (dark only) ─────────────────────────────────────── */
 
   :root {
+    color-scheme: dark;
+    scroll-padding-block: 5rem calc(5rem + env(safe-area-inset-bottom));
     /* ── Public — indigo/blue (logo-matched) — admin keeps its own amber in .admin-theme ── */
     --background: 222.2 84% 4.9%;
     --foreground: 0 0% 100%;
@@ -17,37 +19,37 @@
     --popover-foreground: 0 0% 100%;
 
     /* Indigo primary — matches logo blue, kept separate from admin signal-amber */
-    --primary: 244 83% 74%;
+    --primary: 244 86% 79%;
     --station-signal: var(--primary);
     --primary-foreground: 222.2 84% 4.9%;
 
     --secondary: 215 28% 17%;
-    --secondary-foreground: 244 83% 74%;
+    --secondary-foreground: 244 86% 79%;
 
     --muted: 215 28% 17%;
     --muted-foreground: 215 20% 65%;
 
     --accent: 215 28% 17%;
-    --accent-foreground: 244 83% 74%;
+    --accent-foreground: 244 86% 79%;
 
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 100%;
+    --destructive: 4 90% 76%;
+    --destructive-foreground: var(--background);
 
     --border: 215 16% 27%;
     --input: 215 16% 27%;
-    --ring: 244 83% 74%;
+    --ring: 244 86% 79%;
 
     --radius: 1rem;
 
     /* Sidebar (kept in sync with card) */
     --sidebar-background: 222.2 84% 4.9%;
     --sidebar-foreground: 0 0% 100%;
-    --sidebar-primary: 244 83% 74%;
+    --sidebar-primary: 244 86% 79%;
     --sidebar-primary-foreground: 222.2 84% 4.9%;
     --sidebar-accent: 215 28% 17%;
     --sidebar-accent-foreground: 0 0% 100%;
     --sidebar-border: 215 16% 27%;
-    --sidebar-ring: 244 83% 74%;
+    --sidebar-ring: 244 86% 79%;
 
     --brand: 188 35% 47%;
     --brand-foreground: 183 77% 22%;
@@ -58,7 +60,7 @@
     --success: 152 48% 52%;
     --warning: 36 92% 56%;
     --info: 199 85% 62%;
-    --faint: 218 12% 57%;
+    --faint: 218 15% 66%;
     --surface-sunken: 222 22% 12%;
 
     /* Social brand colors */
@@ -82,8 +84,8 @@
     --vinyl-label: #1e1b4b;
     --vinyl-label-ring: rgba(99, 102, 241, 0.35);
     --vinyl-hole: #030712;
-    --vinyl-groove: rgba(255, 255, 255, 0.045);
-    --vinyl-sheen: rgba(255, 255, 255, 0.07);
+    --vinyl-groove: hsl(var(--primary) / 0.22);
+    --vinyl-sheen: hsl(var(--primary) / 0.15);
 
     /* Waveform — indigo/blue, matches logo */
     --wave-start: #60a5fa;
@@ -97,6 +99,16 @@
 
   * {
     @apply border-border;
+  }
+
+  ::selection {
+    background: hsl(var(--primary));
+    color: hsl(var(--primary-foreground));
+  }
+
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 3px;
   }
 
   body {
@@ -127,8 +139,8 @@
     --accent-foreground: 210 20% 96%;
 
     /* Destructive, tuned for dark-surface text contrast */
-    --destructive: 358 70% 58%;
-    --destructive-foreground: 0 0% 100%;
+    --destructive: 358 85% 72%;
+    --destructive-foreground: var(--background);
 
     /* Borders and outlines */
     --border: 220 13% 17%;
@@ -497,8 +509,13 @@ button.nav-row:active:not(:disabled) {
 /* ─── Base document behavior ─────────────────────────────────────────── */
 
 html {
-  scroll-behavior: smooth;
   overscroll-behavior-x: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
 body {
@@ -514,6 +531,25 @@ body {
 .pl-safe { padding-left: env(safe-area-inset-left); }
 .pr-safe { padding-right: env(safe-area-inset-right); }
 .mb-safe { margin-bottom: env(safe-area-inset-bottom); }
+
+.listener-field {
+  @apply block w-full rounded-xl border border-border bg-card/50 px-4 py-3 text-base leading-relaxed text-foreground transition-colors duration-150 placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-60;
+}
+
+.listener-field[aria-invalid="true"] {
+  @apply border-destructive;
+}
+
+.prayer-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.prayer-dialog::backdrop {
+  background: hsl(var(--background) / 0.8);
+  backdrop-filter: blur(6px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
 
 /* Reserve space for the fixed MiniPlayer (h-16) plus the iOS home indicator */
 .bottom-player-clearance {
@@ -589,6 +625,24 @@ button,
 .admin-theme [role='button'] {
   min-height: 0;
   min-width: 0;
+}
+
+html:has(.admin-drawer[open]) {
+  overflow: hidden;
+}
+
+.admin-drawer {
+  padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .admin-drawer[open] {
+    animation: open-admin-menu 180ms var(--ease-out);
+  }
+}
+
+@keyframes open-admin-menu {
+  from { transform: translateX(-100%); }
 }
 
 /* ─── Reduced motion ────────────────────────────────────────────────── */
@@ -670,11 +724,11 @@ button,
 
 /* Skip link for a11y */
 .skip-link {
-  position: absolute;
+  position: fixed;
   top: -100%;
   left: 1rem;
   z-index: 9999;
-  padding: 0.5rem 1rem;
+  padding: 0.75rem 1rem;
   background: hsl(var(--primary));
   color: hsl(var(--primary-foreground));
   border-radius: 0.5rem;
@@ -702,15 +756,83 @@ button,
 /* ─── Typography helpers ────────────────────────────────────────────── */
 
 .fluid-title {
-  font-size: clamp(2.2rem, 5vw, 3.5rem);
+  font-size: clamp(2.5rem, 1.8rem + 2.6vw, 3.75rem);
   font-family: 'Instrument Serif', 'IBM Plex Sans Variable', serif;
   letter-spacing: -0.02em;
-  line-height: 0.95;
+  line-height: 1.05;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .display-serif {
   font-family: 'Instrument Serif', serif;
   letter-spacing: -0.02em;
+}
+
+.document-index {
+  scroll-target-group: auto;
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--border)) transparent;
+}
+
+.document-index a:is(:target-current, .current-section) {
+  border-color: hsl(var(--primary));
+  color: hsl(var(--primary));
+  font-weight: 600;
+}
+
+.schedule-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.125rem;
+  border-block: 1px solid hsl(var(--border));
+}
+
+.schedule-marker {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 0.75rem;
+}
+
+.schedule-marker::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  background: hsl(var(--border));
+}
+
+.schedule-row:first-child .schedule-marker::before { inset-block-start: 50%; }
+.schedule-row:last-child .schedule-marker::before { inset-block-end: 50%; }
+
+.schedule-marker::after {
+  content: '';
+  position: relative;
+  width: 0.625rem;
+  height: 0.625rem;
+  border: 2px solid hsl(var(--muted-foreground));
+  border-radius: 50%;
+  background: hsl(var(--background));
+}
+
+.schedule-marker[data-current="true"]::after {
+  border-color: hsl(var(--primary));
+  background: hsl(var(--primary));
+  outline: 5px solid hsl(var(--primary) / 0.18);
+}
+
+@media (max-width: 22rem) {
+  .schedule-week {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (forced-colors: active) {
+  [aria-pressed="true"],
+  [aria-current="page"] {
+    text-decoration: underline;
+  }
 }
 
 .mono-meta {

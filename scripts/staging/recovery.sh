@@ -224,6 +224,24 @@ mkdir -p "$app/apps/web/dist/assets"
 printf '%s\n' legacy > "$app/apps/web/dist/index.html"
 printf '%s\n' 'legacy js' > "$app/apps/web/dist/assets/legacy.js"
 
+handoff() { bash "$app/scripts/deploy.sh" --prepare-backend-state > "$fixture/deploy-output" 2>&1; }
+legacy_commit="$(git -C "$app" rev-parse HEAD)"
+touch "$app/backend/storage.pre-releases"
+if handoff; then exit 1; fi
+grep -q 'storage. Its .pre-releases copy already exists.' "$fixture/deploy-output"
+[[ -f /var/lib/radio/backend/.imported && ! -e /var/lib/radio/backend/.ready ]]
+[[ $(sqlite3 -readonly "$backend_db" 'PRAGMA integrity_check;') == ok ]]
+if systemctl is-active --quiet radio-backend; then exit 1; fi
+rm -- "$app/backend/storage.pre-releases"
+handoff
+handoff
+[[ $(git -C "$app" rev-parse HEAD) == "$legacy_commit" && ! -e "$state" ]]
+[[ ! -L "$app/backend/dist" && ! -e "$app/frontend/current" && $(cat "$app/apps/web/dist/index.html") == legacy ]]
+[[ $(/usr/bin/curl -fsS http://127.0.0.1:3000/health) == legacy ]]
+[[ $(sqlite3 -readonly "$backend_db" 'SELECT value FROM notes;') == legacy ]]
+if grep -q '^pnpm ' "$TRACE"; then exit 1; fi
+echo 'Legacy data handoff, recovery on retry and restart without deploying passed.'
+
 if FAIL_WEB_BUILD=1 deploy --frontend; then exit 1; fi
 [[ ! -e "$app/backend/.fixture-prisma-generated" && $(http /) == legacy ]]
 if REJECT_BACKEND=v1 deploy --backend; then exit 1; fi

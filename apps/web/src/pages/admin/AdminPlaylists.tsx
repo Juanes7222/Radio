@@ -47,14 +47,17 @@ export default function AdminPlaylists() {
   const [contentPlaylist, setContentPlaylist] = useState<AdminPlaylist | null>(null);
   const [schedulePlaylist, setSchedulePlaylist] = useState<AdminPlaylist | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      const data = await getPlaylists();
-      setPlaylists(data as AdminPlaylist[]);
-    } finally {
-      setLoading(false);
-    }
-  }, [getPlaylists]);
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  const load = useCallback(() =>
+    getPlaylists()
+      .then((data) => {
+        setPlaylists(data);
+        setLoadFailed(false);
+      })
+      .catch(() => setLoadFailed(true))
+      .finally(() => setLoading(false)),
+    [getPlaylists]);
 
   const handleRefresh = useCallback(() => {
     setLoading(true);
@@ -115,14 +118,14 @@ export default function AdminPlaylists() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Playlists</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-[1_1_20rem]">
+          <h1 className="text-2xl font-semibold tracking-tight">Playlists</h1>
           <p className="text-sm mt-0.5 text-faint">
-            {playlists.length} playlist{playlists.length !== 1 ? 's' : ''}
+            {loadFailed ? 'Listado no disponible' : `${playlists.length} playlist${playlists.length !== 1 ? 's' : ''}`}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={handleRefresh} disabled={loading} className="gap-2">
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             Actualizar
@@ -219,7 +222,11 @@ export default function AdminPlaylists() {
         </motion.div>
       )}
 
-      {loading && playlists.length === 0 ? (
+      {loadFailed && !loading ? (
+        <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+          No se pudieron cargar las playlists. Pulsa Actualizar para volver a intentarlo.
+        </p>
+      ) : loading && playlists.length === 0 ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {[...Array(6)].map((_, i) => (
             <Card key={i} className="animate-pulse border-border bg-muted/60">

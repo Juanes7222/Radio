@@ -1,5 +1,4 @@
-import { Link } from 'react-router';
-import { ScrollReveal } from '@/components/layout/ScrollReveal';
+import { NavLink } from 'react-router';
 import { MmmLogo } from './OptimizedLogo';
 import { LEGAL_LINKS } from '@/lib/navigation';
 
@@ -9,31 +8,26 @@ interface AppFooterProps {
 
 export function AppFooter({ stationName }: AppFooterProps) {
   return (
-    <footer className="border-t border-border/50 bg-card/20 px-4 py-8">
-      <ScrollReveal className="max-w-6xl mx-auto flex flex-col items-center gap-4">
-        <div className="h-7 w-auto opacity-70">
-          <MmmLogo className="h-7 w-auto object-contain" />
+    <footer className="border-t border-border/70 bg-card/20">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-10 gap-y-5 px-5 py-7 sm:px-8">
+        <div className="flex min-w-0 items-center gap-4">
+          <NavLink to="/info/who-we-are" className="shrink-0 rounded-sm" aria-label="Conoce la emisora">
+            <MmmLogo className="h-11 w-auto object-contain opacity-80" />
+          </NavLink>
+          <div className="text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+            <p className="font-semibold text-foreground">Movimiento Misionero Mundial</p>
+            <p>Cartago · {stationName || 'La Voz de la Verdad'} · {new Date().getFullYear()}</p>
+          </div>
         </div>
-        <div className="text-center space-y-1">
-          <p className="text-xs font-mono tracking-widest uppercase text-muted-foreground">
-            Movimiento Misionero Mundial · Cartago
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {new Date().getFullYear()} {stationName || 'La Voz de la Verdad'} — 24/7 Online
-          </p>
-        </div>
-        <nav className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs" aria-label="Legal">
+        <nav className="grid w-full gap-x-4 text-sm min-[360px]:grid-cols-2 sm:flex sm:w-auto sm:flex-wrap sm:gap-x-6" aria-label="Legal">
           {LEGAL_LINKS.map(({ to, label }) => (
-            <Link
-              key={to}
-              to={to}
-              className="text-muted-foreground hover:text-foreground transition-colors underline underline-offset-4 decoration-border hover:decoration-primary"
-            >
+            <NavLink key={to} to={to}
+              className="inline-flex min-h-11 items-center text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline aria-[current=page]:font-semibold aria-[current=page]:text-primary aria-[current=page]:underline">
               {label}
-            </Link>
+            </NavLink>
           ))}
         </nav>
-      </ScrollReveal>
+      </div>
     </footer>
   );
 }

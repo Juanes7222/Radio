@@ -50,7 +50,7 @@ export function OnAirStrip({ compact = false }: OnAirStripProps) {
       />
 
       <span
-        className={`font-mono text-[10px] font-medium uppercase tracking-[0.14em] ${
+        className={`shrink-0 font-mono text-[11px] font-medium uppercase tracking-[0.14em] ${
           isLive ? 'text-tally' : 'text-faint'
         }`}
       >
@@ -60,11 +60,11 @@ export function OnAirStrip({ compact = false }: OnAirStripProps) {
       {!compact && (
         <>
           {isLive ? (
-            <span className="truncate text-xs font-medium text-foreground">
+            <span className="hidden truncate text-xs sm:block font-medium text-foreground">
               {streamerName || 'Streamer'}
             </span>
           ) : song ? (
-            <span className="max-w-[150px] truncate text-xs font-medium text-foreground lg:max-w-[240px]">
+            <span className="hidden sm:block max-w-[150px] truncate text-xs font-medium text-foreground lg:max-w-[240px]">
               {song.title || 'Sin título'}
             </span>
           ) : null}
@@ -81,8 +81,8 @@ export function OnAirStrip({ compact = false }: OnAirStripProps) {
       {!isLive && song && duration > 0 && (
         <span aria-hidden className="absolute inset-x-0 bottom-0 h-px bg-border">
           <span
-            className="block h-full bg-primary transition-all duration-1000"
-            style={{ width: `${progress}%` }}
+            className="block h-full bg-primary origin-left transition-transform duration-1000"
+            style={{ transform: `scaleX(${progress / 100})` }}
           />
         </span>
       )}

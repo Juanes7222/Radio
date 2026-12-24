@@ -4,7 +4,6 @@ import {
   DesktopSocialLinks,
   MobileSocialLinks,
   FacebookLivePlayer,
-  AppFooter,
 } from '@/components/ui-custom';
 import { useGlobalAudio } from '@/hooks/useGlobalAudio';
 import { getSocialLinksWithLiveStatus } from '@/utils/socialLinks';
@@ -62,7 +61,6 @@ function App() {
         <MobileSocialLinks links={socialLinks} />
         <DesktopSocialLinks links={socialLinks} />
 
-        <AppFooter stationName={data?.station?.name} />
       </main>
 
       <Suspense fallback={null}>

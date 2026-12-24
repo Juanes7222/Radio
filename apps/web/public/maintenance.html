@@ -13,17 +13,19 @@
       min-height: 100dvh; box-sizing: border-box; display: grid;
       grid-template-rows: auto 1fr auto; gap: 2rem;
     }
-    header { display: flex; align-items: center; gap: .75rem; }
+    header { display: flex; align-items: center; gap: .75rem; font: 1.35rem Georgia, serif; }
+    strong { font-weight: 400; }
     section { align-self: center; }
-    h1 { font: 400 clamp(2rem, 1.4rem + 4vw, 4.5rem)/1.05 Georgia, serif; margin: 0; }
-    p { line-height: 1.6; }
-    svg { width: min(100%, 24rem); height: auto; color: LinkText; }
-    a { display: inline-flex; min-height: 44px; align-items: center; padding-inline: .25rem; }
+    h1 { font: 400 clamp(2rem, 1.4rem + 3.5vw, 4.25rem)/1.08 Georgia, serif; margin: 0; text-wrap: balance; overflow-wrap: anywhere; letter-spacing: -.04em; }
+    p { line-height: 1.65; text-wrap: pretty; max-width: 42ch; margin: 1.25rem 0; }
+    svg { display: block; width: min(100%, 16rem); height: auto; margin: 0 auto 1.25rem; color: LinkText; }
+    a { display: inline-flex; min-height: 44px; align-items: center; padding-inline: .25rem; text-underline-offset: .25em; }
+    section a { background: LinkText; color: Canvas; padding-inline: 1.25rem; border-radius: .6rem; font-weight: 600; text-decoration: none; }
     a:focus-visible { outline: 2px solid LinkText; outline-offset: 4px; }
     nav { display: flex; flex-wrap: wrap; gap: .75rem; border-top: 1px solid GrayText; padding-block: .5rem; }
     @media (min-width: 52rem) {
       section { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .85fr); gap: 2rem; align-items: center; }
-      svg { grid-column: 2; grid-row: 1; }
+      svg { grid-column: 2; grid-row: 1; width: 100%; margin: 0; }
       section > div { grid-column: 1; grid-row: 1; }
     }
   </style>

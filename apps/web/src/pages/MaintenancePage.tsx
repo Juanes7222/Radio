@@ -36,7 +36,7 @@ export default function MaintenancePage({
       <div className="service-composition">
         <SignalArtwork state={state} className="service-artwork" />
         <div className="service-copy min-w-0">
-          {!offline && !unverified && status.title.trim() && (
+          {state === 'maintenance' && title.toLocaleLowerCase('es') !== 'mantenimiento' && (
             <p className="mb-3 font-mono text-sm tracking-wide text-primary">
               <span className="mr-2 inline-block h-px w-5 align-middle bg-primary" aria-hidden />
               Mantenimiento

@@ -176,7 +176,7 @@ export default function AdminSchedule() {
           </div>
 
           {/* Tira de métricas sutil */}
-          <div className="mt-5 grid grid-cols-3 gap-3">
+          <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="rounded-xl border border-border bg-sunken px-4 py-3">
               <p className="font-mono text-[11px] uppercase tracking-widest text-faint">En curso ahora</p>
               <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold">
@@ -264,7 +264,7 @@ export default function AdminSchedule() {
         </Card>
       ) : (
         <Card className="overflow-hidden">
-          <div className="flex items-center justify-between border-b border-border bg-sunken/40 px-4 py-3 sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-sunken/40 px-4 py-3 sm:px-5">
             <h2 className="text-sm font-semibold tracking-tight">Semana · {DAY_FULL[getBogotaDayOfWeek(new Date())]} es hoy</h2>
             <span className="flex items-center gap-3 font-mono text-xs text-faint">
               <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded bg-primary" aria-hidden /> Playlist</span>
@@ -283,7 +283,7 @@ export default function AdminSchedule() {
                 <p className="mt-1 text-xs text-faint">Crea horarios en AzuraCast → Playlists → Editar → Programación.</p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Programación semanal">
                 <div className="min-w-[760px] p-3 sm:p-4">
                   {/* Cabecera días */}
                   <div className="mb-2 grid grid-cols-[52px_repeat(7,1fr)] gap-1">

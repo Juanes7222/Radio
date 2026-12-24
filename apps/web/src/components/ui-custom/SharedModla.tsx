@@ -66,13 +66,13 @@ export function ShareModal({ open, onOpenChange, stationName }: ShareModalProps)
         </svg>
       ),
       action: () => openLink(links.whatsapp),
-      className: 'hover:bg-whatsapp hover:text-white',
+      className: 'hover:bg-whatsapp hover:text-background',
     },
     {
       label: 'Telegram',
       icon: Send,
       action: () => openLink(links.telegram),
-      className: 'hover:bg-telegram hover:text-white',
+      className: 'hover:bg-telegram hover:text-background',
     },
   ];
 
@@ -86,7 +86,7 @@ export function ShareModal({ open, onOpenChange, stationName }: ShareModalProps)
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid grid-cols-4 gap-2 py-4">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {networks.map(({ label, icon: Icon, action, className }) => (
             <button
               key={label}
@@ -100,8 +100,8 @@ export function ShareModal({ open, onOpenChange, stationName }: ShareModalProps)
         </div>
 
         <div className="flex items-center gap-2">
-          <Input value={url} readOnly className="text-sm text-muted-foreground" />
-          <Button size="icon" variant="outline" onClick={copyLink} className="shrink-0">
+          <Input aria-label="Enlace para compartir" value={url} readOnly className="text-sm text-muted-foreground" />
+          <Button size="icon" variant="outline" aria-label={copied ? 'Enlace copiado' : 'Copiar enlace'} onClick={copyLink} className="shrink-0">
             {copied ? <Check className="w-4 h-4 text-green-500" /> : <Copy className="w-4 h-4" />}
           </Button>
         </div>

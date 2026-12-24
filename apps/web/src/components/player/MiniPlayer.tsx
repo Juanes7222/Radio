@@ -70,7 +70,7 @@ function MiniDisc({ art, isSpinning, onArtError }: MiniDiscProps) {
 
 /**
  * Slim on-air strip: the console's vocabulary at a fraction of its height —
- * disc, mono state eyebrow, serif title, and the signal hairline on the edge
+ * disc, mono state label, title, and the signal hairline on the edge
  * that faces the content the bar floats over.
  */
 export function MiniPlayer({ variant = 'bottom' }: MiniPlayerProps) {
@@ -119,8 +119,8 @@ export function MiniPlayer({ variant = 'bottom' }: MiniPlayerProps) {
       animate={isTopDocked ? { transform: 'translateY(0)' } : undefined}
       exit={shouldSlide ? { transform: 'translateY(-100%)', transition: { duration: 0.16 } } : undefined}
       transition={{ duration: reduceMotion ? 0 : 0.22, ease: [0.23, 1, 0.32, 1] }}
-      className={`fixed left-0 right-0 z-50 border-border/50 bg-background/80 backdrop-blur-xl supports-[backdrop-filter]:bg-background/70 will-change-transform ${
-        isTopDocked ? 'top-0 border-b' : 'bottom-0 border-t pb-safe'
+      className={`fixed left-0 right-0 z-40 border-border/50 bg-background/80 backdrop-blur-xl supports-[backdrop-filter]:bg-background/70 will-change-transform ${
+        isTopDocked ? 'top-16 border-b' : 'bottom-0 border-t pb-safe'
       }`}
       role="region"
       aria-label="Reproductor minimizado"
@@ -151,7 +151,7 @@ export function MiniPlayer({ variant = 'bottom' }: MiniPlayerProps) {
             {isPlaying ? 'Al aire' : connectionLabel}
           </p>
           <p key={song.id} className="player-content-reveal mt-1 flex min-w-0 items-baseline gap-1.5 text-[15px] leading-tight md:text-base">
-            <span className="truncate font-display" title={title}>
+            <span className="truncate font-medium" title={title}>
               {title}
             </span>
             {artist && (
@@ -209,7 +209,6 @@ export function MiniPlayer({ variant = 'bottom' }: MiniPlayerProps) {
 
           <button
             onClick={togglePlay}
-            disabled={playerState.isLoading}
             aria-label={isPlaying ? 'Pausar' : playerState.isLoading ? 'Cancelar conexión' : 'Reproducir'}
             className="play-button-shadow flex size-11 items-center justify-center rounded-full bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-70"
           >

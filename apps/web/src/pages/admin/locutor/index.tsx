@@ -54,9 +54,7 @@ export default function LocutorAdminPanel() {
   return (
     <div>
       <header className="mb-5 space-y-1">
-        <p className="font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-faint">
-          Contenido · locutor
-        </p>
+        <h1 className="text-2xl font-semibold tracking-tight">Locutor</h1>
         <p className="text-sm text-muted-foreground">
           La estación anuncia la hora por voz sintetizada. Estos son los motores que la hablan, las
           horas en las que puede hablar y el texto que dice.

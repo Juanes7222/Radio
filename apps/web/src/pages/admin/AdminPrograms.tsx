@@ -37,36 +37,19 @@ export default function AdminPrograms() {
   const [uploadTo, setUploadTo] = useState<Program | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Program | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      const { programs: rows } = await getPrograms();
-      setPrograms(rows);
-    } catch (err) {
-      setMessage(errorMessage(err, 'No se pudieron cargar los programas.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [getPrograms]);
+  const [loadFailed, setLoadFailed] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
+  const load = useCallback(() =>
     getPrograms()
-      .then(({ programs: rows }) => {
-        if (cancelled) return;
-        setPrograms(rows);
+      .then(({ programs }) => {
+        setPrograms(programs);
+        setLoadFailed(false);
       })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setMessage(errorMessage(err, 'No se pudieron cargar los programas.'));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+      .catch(() => setLoadFailed(true))
+      .finally(() => setLoading(false)),
+    [getPrograms]);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [getPrograms]);
+  useEffect(() => { void load(); }, [load]);
 
   const handleSync = async (program: Program) => {
     setBusyId(program.id);
@@ -104,15 +87,15 @@ export default function AdminPrograms() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Programas</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-[1_1_20rem]">
+          <h1 className="text-2xl font-semibold tracking-tight">Programas</h1>
           <p className="text-sm mt-0.5 text-faint">
             Sube el audio de un episodio y la estación compone la intro y el outro, aplica los metadatos del
             programa, lo encola una vez y lo archiva al terminar.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -146,7 +129,11 @@ export default function AdminPrograms() {
         </p>
       )}
 
-      {loading && programs.length === 0 ? (
+      {loadFailed && !loading ? (
+        <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+          No se pudieron cargar los programas. Pulsa Actualizar para volver a intentarlo.
+        </p>
+      ) : loading && programs.length === 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {[...Array(4)].map((_, index) => (
             <Card key={index} className="animate-pulse border-border bg-muted/60">

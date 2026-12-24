@@ -1,5 +1,6 @@
-import { motion } from 'framer-motion';
-import { MapPin, BookOpen, Cross, Users, Flame } from 'lucide-react';
+import { ArrowUpRight, MapPin, BookOpen, Cross, Users, Flame } from 'lucide-react';
+import { Link } from 'react-router';
+import { SOCIAL_LINKS } from '@/utils/socialLinks';
 
 const beliefs = [
   {
@@ -14,148 +15,116 @@ const beliefs = [
   },
   {
     icon: Flame,
-    title: 'Poder Pentecostal',
+    title: 'Poder pentecostal',
     description: 'Somos una iglesia pentecostal que cree en el poder transformador del Espíritu Santo.',
   },
   {
     icon: Users,
-    title: 'Misión Mundial',
-    description: 'Parte del Movimiento Misionero Mundial, comprometidos con alcanzar a los perdidos.',
+    title: 'Misión mundial',
+    description: 'Como parte del Movimiento Misionero Mundial, llevamos el Evangelio de Jesucristo a quienes aún no lo conocen.',
   },
 ];
 
+function StationLandscape() {
+  return (
+    <svg viewBox="0 0 520 316" aria-hidden="true" fill="none"
+      className="mx-auto w-full max-w-[18rem] text-primary sm:max-w-lg">
+      <defs>
+        <radialGradient id="station-sky">
+          <stop stopColor="currentColor" stopOpacity=".34" />
+          <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="hill-fade" x2="0" y2="1">
+          <stop stopColor="currentColor" stopOpacity=".24" />
+          <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+        </linearGradient>
+        <pattern id="hatching" patternUnits="userSpaceOnUse" width="6" height="6">
+          <path d="M0 6L6 0" stroke="currentColor" strokeOpacity=".36" />
+        </pattern>
+      </defs>
+      <ellipse cx="254" cy="180" rx="254" ry="156" fill="url(#station-sky)" />
+      <circle cx="214" cy="174" r="76" fill="currentColor" opacity=".8" />
+      <g stroke="currentColor" strokeLinecap="round">
+        <path d="M80 113h36m-14 7h48m209 20h48m-24-8h50M111 84h6m-3-3v6m285-26h6m-3-3v6" opacity=".6" />
+        <path d="M12 241l66-47 22 6 34-25 29 9 40-34 28 13 32-13 50 40 52-25 17 4 28-15 98 69" className="fill-background" />
+        <path d="M12 241l66-47 22 6 34-25 29 9 40-34 28 13 32-13 50 40 52-25 17 4 28-15 98 69L242 267Z" fill="url(#hatching)" stroke="none" />
+        <path d="M34 259L118 208L150 209L192 187L257 220L302 192L337 181L370 195L403 191L492 259" className="fill-background" />
+        <path d="M34 259L118 208L150 209L192 187L257 220L302 192L337 181L370 195L403 191L492 259" fill="url(#hill-fade)" stroke="none" />
+        <g strokeWidth="2" strokeLinejoin="round">
+          <path d="M298 209L315 85L332 209M315 85V60M302 179L326 151L308 129L319 111M328 179L304 151L322 129L311 111M300 179H330M305 151H325M308 129H322M309 110H321" />
+          <circle cx="315" cy="60" r="5" fill="currentColor" />
+          {[19, 34, 50].map(radius => (
+            <path key={radius} opacity={1 - radius / 75}
+              d={`M${315 - radius * .7} ${60 - radius * .7}a${radius} ${radius} 0 0 0 0 ${radius * 1.4}M${315 + radius * .7} ${60 - radius * .7}a${radius} ${radius} 0 0 1 0 ${radius * 1.4}`} />
+          ))}
+        </g>
+        <path d="M22 275Q92 224 151 249C196 268 252 185 320 193Q389 200 492 271" className="fill-background" />
+        <path d="M22 275Q92 224 151 249C196 268 252 185 320 193Q389 200 492 271L255 303Z" fill="url(#hill-fade)" stroke="none" />
+        {[0, 1, 2, 3, 4].map(i => (
+          <path key={i} d={`M${75+i*24} ${264+i*7}Q175 ${293+i*4} 242 ${236+i*9}T${458-i*16} ${263+i*7}`} opacity={.45-i*.08} />
+        ))}
+      </g>
+    </svg>
+  );
+}
+
 export default function AboutPage() {
   return (
-    <div className="min-h-screen bg-background text-foreground transition-colors duration-300">
-
-      {/* Hero */}
-      <section className="relative px-4 pt-14 pb-12 text-center overflow-hidden bg-gradient-to-b from-secondary/50 to-background">
-        
-        {/* Glow - Usando variables de Tailwind para mapear automáticamente al color primario */}
-        <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-primary/15 via-transparent to-transparent" />
-
-        <motion.div
-          initial={{ scaleX: 0 }}
-          animate={{ scaleX: 1 }}
-          transition={{ duration: 0.6 }}
-          className="mx-auto mb-6 h-px w-20 bg-gradient-to-r from-transparent via-primary/50 to-transparent"
-        />
-
-        <motion.h1
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.15, duration: 0.5 }}
-          className="text-3xl sm:text-4xl md:text-6xl font-extrabold tracking-tight mb-3"
-        >
-          <span className="bg-clip-text text-transparent bg-gradient-to-r from-foreground via-foreground/80 to-foreground">
-            Sobre Nosotros
-          </span>
-        </motion.h1>
-
-        <motion.p
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.25, duration: 0.5 }}
-          className="text-sm sm:text-base max-w-lg mx-auto flex items-center justify-center gap-2 text-muted-foreground"
-        >
-          <span className="inline-block w-1 h-1 rounded-full bg-primary" />
-          Iglesia Cristiana Pentecostal — Movimiento Misionero Mundial
-          <span className="inline-block w-1 h-1 rounded-full bg-primary" />
-        </motion.p>
-
-        <motion.div
-          initial={{ scaleX: 0 }}
-          animate={{ scaleX: 1 }}
-          transition={{ duration: 0.6, delay: 0.3 }}
-          className="mx-auto mt-6 h-px w-16 bg-gradient-to-r from-transparent via-primary/30 to-transparent"
-        />
+    <main className="mx-auto max-w-6xl px-5 py-6 sm:px-8 sm:py-12">
+      <header className="grid items-center gap-4 md:grid-cols-[1.1fr_1fr] md:gap-8">
+        <div>
+          <h1 className="fluid-title">¿Quiénes somos?</h1>
+          <p className="mt-5 max-w-[48ch] text-pretty text-lg leading-relaxed sm:text-xl sm:leading-relaxed">
+            La Voz de la Verdad es la emisora de la Iglesia Cristiana Pentecostal del Movimiento Misionero Mundial en Cartago, Colombia.
+          </p>
+          <p className="mt-4 max-w-[52ch] text-pretty leading-7 text-muted-foreground">
+            Te acompañamos las 24 horas con alabanzas, lecturas bíblicas y mensajes de fe.
+          </p>
+        </div>
+        <StationLandscape />
+      </header>
+      <section className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-y border-border py-5 sm:mt-10 sm:py-6">
+        <div className="flex items-start gap-4">
+          <MapPin className="mt-1 size-6 shrink-0 text-primary" aria-hidden />
+          <div>
+            <h2 className="text-lg font-semibold">Visítanos en Cartago</h2>
+            <address className="mt-1 not-italic leading-relaxed text-muted-foreground">
+              Carrera 7 #13-35, barrio La Libertad, Valle del Cauca
+            </address>
+          </div>
+        </div>
+        <a href="https://maps.app.goo.gl/rvDGGceqMb1w8bgV7" target="_blank" rel="noopener noreferrer"
+          className="ml-10 inline-flex min-h-11 items-center gap-2 rounded-lg border border-primary/60 px-4 text-sm font-semibold text-primary transition-colors hover:bg-primary/10">
+          Ver en Google Maps <ArrowUpRight className="size-4" aria-hidden />
+          <span className="sr-only">(se abre en otra pestaña)</span>
+        </a>
       </section>
-
-      {/* Texto principal */}
-      <section className="px-4 py-10 max-w-2xl mx-auto">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.35, duration: 0.6 }}
-          className="rounded-2xl p-6 sm:p-8 border border-border bg-card shadow-sm"
-        >
-          <p className="text-base sm:text-lg leading-relaxed text-card-foreground">
-            Somos una <span className="font-semibold text-primary">Iglesia Cristiana Pentecostal</span> que
-            forma parte de la obra del <span className="font-semibold text-primary">Movimiento Misionero Mundial</span>.
-            Nuestra identidad y nuestra predicación se basan en la sana doctrina de la Palabra de Dios.
-          </p>
-          <p className="text-base sm:text-lg leading-relaxed mt-4 text-card-foreground">
-            Creemos en la Trinidad divina: el Padre, el Hijo y el Espíritu Santo, y en el poder transformador
-            del Evangelio de Jesucristo. A través de este medio, buscamos edificar a los creyentes y alcanzar
-            a los perdidos.
-          </p>
-          <p className="text-base sm:text-lg leading-relaxed mt-4 text-card-foreground">
-            Te invitamos a congregarte con nosotros y experimentar la presencia de Dios.
-          </p>
-        </motion.div>
-      </section>
-
-      {/* Creencias */}
-      <section className="px-4 pb-10 max-w-2xl mx-auto">
-        <motion.h2
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.4 }}
-          className="text-sm font-semibold uppercase tracking-widest mb-5 text-primary"
-        >
-          Lo que creemos
-        </motion.h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {beliefs.map((item, i) => (
-            <motion.div
-              key={item.title}
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.45 + i * 0.08 }}
-              className="flex gap-4 p-4 rounded-xl border border-border bg-card shadow-sm hover:border-primary/40 transition-colors group"
-            >
-              <div className="shrink-0 w-10 h-10 rounded-lg flex items-center justify-center bg-secondary group-hover:bg-primary/10 transition-colors">
-                <item.icon className="w-5 h-5 text-primary" />
-              </div>
-              <div>
-                <p className="font-semibold text-sm mb-0.5 text-card-foreground">{item.title}</p>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {item.description}
-                </p>
-              </div>
-            </motion.div>
+      <section className="grid gap-6 py-9 lg:grid-cols-[1fr_2fr] lg:gap-12 lg:py-12">
+        <h2 className="display-serif text-4xl sm:text-5xl">Lo que creemos</h2>
+        <div className="grid gap-7 sm:grid-cols-2 sm:gap-x-10">
+          {beliefs.map(({ icon: Icon, title, description }) => (
+            <div key={title}>
+              <h3 className="flex items-center gap-3 text-lg font-semibold">
+                <Icon className="size-5 shrink-0 text-primary" aria-hidden />{title}
+              </h3>
+              <p className="mt-2 text-pretty leading-relaxed text-muted-foreground">{description}</p>
+            </div>
           ))}
         </div>
       </section>
-
-      {/* Dirección */}
-      <section className="px-4 pb-14 max-w-2xl mx-auto">
-        <motion.a
-          href="https://maps.app.goo.gl/rvDGGceqMb1w8bgV7"
-          target="_blank"
-          rel="noopener noreferrer"
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.7 }}
-          className="flex items-start sm:items-center gap-4 p-5 rounded-2xl border border-border bg-secondary/30 hover:bg-secondary transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 group"
-        >
-          <div className="shrink-0 w-11 h-11 rounded-xl flex items-center justify-center bg-background border border-border shadow-sm group-hover:border-primary/30 transition-colors">
-            <MapPin className="w-5 h-5 text-primary" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider mb-0.5 text-primary">
-              Visítanos
-            </p>
-            <p className="font-semibold text-sm sm:text-base text-foreground">
-              Carrera 7 #13-35, Barrio La Libertad
-            </p>
-            <p className="text-xs mt-0.5 text-muted-foreground group-hover:text-foreground transition-colors">
-              Ver en Google Maps →
-            </p>
-          </div>
-        </motion.a>
+      <section className="grid gap-4 border-t border-border py-7 lg:grid-cols-[1fr_2fr] lg:gap-12">
+        <h2 className="display-serif text-4xl sm:text-5xl">Sigamos en contacto</h2>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <Link to="/opiniones" className="inline-flex min-h-11 items-center font-semibold text-primary hover:underline">Escríbenos</Link>
+          {SOCIAL_LINKS.filter(link => link.label !== 'Google Play').map(({ label, href }) => (
+            <a key={label} href={href} target="_blank" rel="noopener noreferrer"
+              className="inline-flex min-h-11 items-center gap-1 text-muted-foreground hover:text-foreground">
+              {label} <ArrowUpRight className="size-4" aria-hidden />
+              <span className="sr-only">(se abre en otra pestaña)</span>
+            </a>
+          ))}
+        </div>
       </section>
-
-    </div>
+    </main>
   );
 }

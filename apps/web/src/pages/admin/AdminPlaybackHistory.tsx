@@ -203,9 +203,9 @@ export default function AdminPlaybackHistory() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Historial de reproducción</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-[1_1_20rem]">
+          <h1 className="text-2xl font-semibold tracking-tight">Historial de reproducción</h1>
           <p className="text-sm mt-0.5 text-faint">
             Qué se emitió, a qué hora y cuántas veces se reprodujo cada audio.
           </p>

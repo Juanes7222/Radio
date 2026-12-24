@@ -8,6 +8,7 @@
 #
 # USAGE:
 #   bash deploy.sh [--backend] [--frontend] [--skip-audit] [--force]
+#   bash deploy.sh --prepare-backend-state
 #   bash deploy.sh --rollback-frontend
 #   bash deploy.sh --rollback-backend
 #
@@ -70,6 +71,7 @@ FORCE_DEPLOY=false
 DEPLOY_BACKEND=false
 DEPLOY_FRONTEND=false
 DEPLOY_NGINX=false
+PREPARE_BACKEND_STATE=false
 ROLLBACK_FRONTEND=false
 ROLLBACK_BACKEND=false
 
@@ -77,12 +79,14 @@ usage() {
   cat <<'EOF'
 Usage:
   bash deploy.sh [--backend] [--frontend] [--skip-audit] [--force]
+  bash deploy.sh --prepare-backend-state
   bash deploy.sh --rollback-frontend
   bash deploy.sh --rollback-backend
 
 Options:
   --backend      Deploy only the backend
   --frontend     Deploy only the frontend
+  --prepare-backend-state  Move legacy backend data without deploying a release
   --rollback-frontend  Activate the previous frontend release
   --rollback-backend   Activate the previous compatible backend release
   --skip-audit   Skip pnpm audit
@@ -96,6 +100,7 @@ for arg in "$@"; do
     --force)      FORCE_DEPLOY=true ;;
     --backend)    DEPLOY_BACKEND=true ;;
     --frontend)   DEPLOY_FRONTEND=true ;;
+    --prepare-backend-state) PREPARE_BACKEND_STATE=true ;;
     --rollback-frontend) ROLLBACK_FRONTEND=true ;;
     --rollback-backend)  ROLLBACK_BACKEND=true ;;
     -h|--help)    usage; exit 0 ;;
@@ -103,12 +108,12 @@ for arg in "$@"; do
   esac
 done
 
-if [[ ( "$ROLLBACK_FRONTEND" == "true" || "$ROLLBACK_BACKEND" == "true" ) && "$#" != 1 ]]; then
-  error "Use a rollback option by itself."
+if [[ ( "$PREPARE_BACKEND_STATE" == "true" || "$ROLLBACK_FRONTEND" == "true" || "$ROLLBACK_BACKEND" == "true" ) && "$#" != 1 ]]; then
+  error "Use the data handoff or rollback option by itself."
   exit 1
 fi
 
-if [[ "$ROLLBACK_FRONTEND" == "false" && "$ROLLBACK_BACKEND" == "false" && "$DEPLOY_BACKEND" == "false" && "$DEPLOY_FRONTEND" == "false" ]]; then
+if [[ "$PREPARE_BACKEND_STATE" == "false" && "$ROLLBACK_FRONTEND" == "false" && "$ROLLBACK_BACKEND" == "false" && "$DEPLOY_BACKEND" == "false" && "$DEPLOY_FRONTEND" == "false" ]]; then
   DEPLOY_BACKEND=true
   DEPLOY_FRONTEND=true
 fi
@@ -226,7 +231,7 @@ recover_backend() {
     fi
   fi
   if [[ "$BACKEND_LEGACY_STOPPED" == "true" && -f "$BACKEND_STATE_DIR/.imported" && ! -f "$BACKEND_STATE_READY" ]]; then
-    error "The persistent data handoff is incomplete. Rerun deployment to finish it before starting the backend."
+    error "The persistent data handoff is incomplete. Rerun the handoff before starting the backend."
     return 1
   fi
   if [[ "$BACKEND_ACTIVATION_STARTED" == "true" ]]; then
@@ -308,7 +313,9 @@ cleanup() {
     echo "[$DEPLOY_START → $(date '+%Y-%m-%d %H:%M:%S')] FAILED (exit: $exit_code)" >> "$DEPLOY_LOG" || true
     if [[ "$BACKEND_ACTIVATION_STARTED" == "true" || "$BACKEND_LEGACY_STOPPED" == "true" || "$MIGRATION_STARTED" == "true" || "$FRONTEND_ACTIVATION_STARTED" == "true" || "$NGINX_UPDATE_STARTED" == "true" ]]; then
       if ! rollback; then
-        rm -f -- "$DEPLOY_STATE"
+        if [[ "$PREPARE_BACKEND_STATE" == "false" ]]; then
+          rm -f -- "$DEPLOY_STATE"
+        fi
         [[ -z "$PENDING_STATE" ]] || rm -f -- "$PENDING_STATE"
         exit "$exit_code"
       fi
@@ -373,9 +380,40 @@ if [[ "$ROLLBACK_BACKEND" == "true" ]]; then
   exit 0
 fi
 
+command -v systemctl >/dev/null || { error "systemctl not found"; exit 1; }
+
+if [[ "$PREPARE_BACKEND_STATE" == "true" ]]; then
+  if [[ -f "$BACKEND_STATE_READY" ]]; then
+    wait_for_backend
+    info "Persistent backend data is already in place."
+    exit 0
+  fi
+  command -v sqlite3 >/dev/null || { error "sqlite3 not found"; exit 1; }
+  if [[ $(systemctl show "$BACKEND_SERVICE" --property=LoadState --value) != loaded ]]; then
+    error "Load the backend systemd unit before moving persistent data."
+    exit 1
+  fi
+  if [[ ! -s "$BACKEND_DIR/prisma/dev.db" && ( ! -f "$BACKEND_STATE_DIR/.imported" || ! -s "$BACKEND_SQLITE" ) ]]; then
+    error "No existing SQLite database found for the data handoff."
+    exit 1
+  fi
+  if [[ ! -f "$BACKEND_STATE_DIR/.imported" ]] && ! systemctl is-active --quiet "$BACKEND_SERVICE"; then
+    error "The existing backend must be active before starting the data handoff."
+    exit 1
+  fi
+  bash "$SCRIPT_DIR/install-service-permissions.sh" --prepare-build
+  BACKEND_LEGACY_STOPPED=true
+  systemctl stop "$BACKEND_SERVICE"
+  prepare_backend_state
+  systemctl start "$BACKEND_SERVICE"
+  wait_for_backend
+  BACKEND_LEGACY_STOPPED=false
+  info "Persistent backend data is ready. The existing backend is running."
+  exit 0
+fi
+
 command -v "$PNPM_BIN" >/dev/null || { error "pnpm not found"; exit 1; }
 command -v git >/dev/null || { error "git not found"; exit 1; }
-command -v systemctl >/dev/null || { error "systemctl not found"; exit 1; }
 
 echo "" >> "$DEPLOY_LOG"
 echo "═══════════════════════════════════════════" >> "$DEPLOY_LOG"

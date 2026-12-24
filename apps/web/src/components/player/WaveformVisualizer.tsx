@@ -103,13 +103,13 @@ export function WaveformVisualizer({
     const bars = 30;
 
     return (
-      <div className="flex items-end justify-center gap-1 h-16">
+      <div className="flex h-10 items-center justify-center gap-1">
         {Array.from({ length: bars }).map((_, i) => (
           <div
             key={i}
             className={`w-2 rounded-t will-change-transform ${isPlaying ? 'wave-bar-active' : 'wave-bar-idle'}`}
             style={{
-              height: isPlaying ? `${20 + Math.sin(i * 0.5) * 16}px` : '4px',
+              height: isPlaying ? `${20 + Math.sin(i * 0.5) * 16}px` : '3px',
             }}
           />
         ))}
@@ -122,7 +122,7 @@ export function WaveformVisualizer({
   }
 
   return (
-    <div className="relative w-full h-16 overflow-hidden">
+    <div className="relative w-full h-10 overflow-hidden">
       <canvas
         ref={canvasRef}
         width={800}
@@ -133,7 +133,7 @@ export function WaveformVisualizer({
       {!isPlaying && (
         <div className="absolute inset-0 flex items-center justify-center">
           <span className="text-sm font-mono text-muted-foreground">
-            Pulsa play para escuchar
+            Pulsa reproducir para escuchar
           </span>
         </div>
       )}

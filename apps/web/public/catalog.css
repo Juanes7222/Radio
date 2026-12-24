@@ -21,6 +21,7 @@
 }
 
 html {
+  color-scheme: dark;
   -webkit-text-size-adjust: 100%;
 }
 
@@ -33,144 +34,188 @@ body {
   line-height: 1.65;
 }
 
+.brand,
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1.25rem;
+  width: min(100% - 2.5rem, 68rem);
+  margin-inline: auto;
+  padding-block: .8rem;
+}
+
+.brand {
+  border-bottom: 1px solid var(--catalog-border);
+}
+
+.brand a:first-child {
+  font: 1.45rem/1.2 Georgia, serif;
+  color: var(--catalog-text);
+  gap: .6rem;
+  letter-spacing: -.04em;
+}
+
+footer {
+  justify-content: center;
+  border-top: 1px solid var(--catalog-border);
+  padding-block: 1rem 2rem;
+}
+
 main {
-  max-width: 46rem;
-  margin: 0 auto;
-  padding: 2.5rem 1.25rem 4rem;
+  overflow-wrap: anywhere;
+  max-width: 50rem;
+  margin-inline: auto;
+  padding: clamp(2rem, 5vw, 4rem) 1.25rem;
+}
+
+h1, h2 {
+  text-wrap: balance;
+  margin: 0 0 .75rem;
+  line-height: 1.15;
 }
 
 h1 {
-  margin: 0 0 0.5rem;
-  font-size: clamp(1.75rem, 1.3rem + 2vw, 2.5rem);
-  line-height: 1.2;
-  letter-spacing: -0.01em;
+  font: 400 clamp(2.1rem, 1.5rem + 3vw, 3.6rem)/1.12 Georgia, serif;
+  letter-spacing: -.04em;
 }
 
 h2 {
-  margin: 2rem 0 0.75rem;
+  margin-top: 2rem;
   font-size: 1.25rem;
-  line-height: 1.3;
+  letter-spacing: -.02em;
 }
 
-p {
-  margin: 0 0 1rem;
-}
+p { margin: 0 0 1rem; }
 
 a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
   color: var(--catalog-accent);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  text-underline-offset: .25em;
+  text-decoration: none;
 }
 
-a:hover {
-  text-decoration-thickness: 2px;
-}
-
+a:hover { text-decoration: underline; }
 a:focus-visible {
   outline: 3px solid var(--catalog-accent);
-  outline-offset: 3px;
-  border-radius: 2px;
+  outline-offset: 2px;
 }
 
 ul {
+  list-style: none;
   margin: 0;
-  padding-left: 1.15rem;
+  padding: 0;
 }
 
-li {
-  margin: 0.3rem 0;
-}
-
-.meta {
+.meta, .song-album, .song-genre, .count, footer a {
   color: var(--catalog-muted);
-  font-size: 0.9rem;
+  font-size: .925rem;
 }
 
-/* The verses keep a readable measure: the line never runs wider than the
-   column of the page, so the eye returns to the left edge on every line. */
 .verses {
-  margin: 1.5rem 0 2rem;
+  border-top: 1px solid var(--catalog-border);
+  margin: 1.75rem 0;
+  padding-top: 1.75rem;
 }
 
 .verse {
-  margin: 0 0 0.9rem;
-  max-width: 42rem;
+  position: relative;
+  font: clamp(1.15rem, 1rem + .5vw, 1.35rem)/1.8 Georgia, serif;
+  text-wrap: pretty;
+  padding-left: 2.5rem;
+  margin-bottom: .85rem;
 }
 
 .verse-number {
-  margin-right: 0.4rem;
+  position: absolute;
+  left: 0;
+  top: .55em;
   color: var(--catalog-accent);
-  font-size: 0.75em;
-  font-weight: 600;
-  vertical-align: super;
+  font: 600 .85rem/1.5 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 
-.chapters ul {
-  columns: 2 11rem;
-  column-gap: 2rem;
+.chapters ul, .testament ul {
+  display: grid;
+  gap: 0 1.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
 }
 
-.siblings {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1.5rem;
-  margin: 1.75rem 0;
-  padding: 0.85rem 0;
-  border-top: 1px solid var(--catalog-border);
+.chapters li, .testament li, .songs li, .artists li, .videos li {
   border-bottom: 1px solid var(--catalog-border);
+  padding-block: .3rem;
 }
 
-.siblings .next {
+.chapters a, .testament a, .artists a, .videos a {
+  width: 100%;
+  font-weight: 500;
+  color: var(--catalog-text);
+}
+
+.chapters a:hover, .testament a:hover, .artists a:hover, .videos a:hover {
+  color: var(--catalog-accent);
+}
+
+.chapters a::after, .testament a::after {
+  content: "";
   margin-left: auto;
+  width: .45rem;
+  height: .45rem;
+  border-top: 1px solid var(--catalog-accent);
+  border-right: 1px solid var(--catalog-accent);
+  transform: rotate(45deg);
+  flex-shrink: 0;
+  margin-right: .5rem;
 }
 
-.songs,
-.artists,
-.videos {
-  list-style: none;
-  padding-left: 0;
-}
-
-.songs li,
-.artists li,
-.videos li {
-  padding: 0.35rem 0;
-  border-bottom: 1px solid var(--catalog-border);
-}
-
-.song-album,
-.song-genre,
-.count {
-  color: var(--catalog-muted);
-  font-size: 0.9rem;
-}
-
-.sections ul {
-  list-style: none;
+.siblings, .sections ul, .artists li {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 1.25rem;
-  padding-left: 0;
+  align-items: center;
+  gap: .25rem 1.25rem;
 }
+
+.siblings, .sections {
+  margin-top: 1.75rem;
+  padding: .85rem 0;
+  border-top: 1px solid var(--catalog-border);
+}
+
+.siblings .next { margin-left: auto; }
+.siblings .previous::before { content: "←"; margin-right: .5rem; }
+.siblings .next::after { content: "→"; margin-left: .5rem; }
+.artists a { width: auto; flex: 1 1 12rem; }
+.videos a { font-size: 1.12rem; }
+.videos .meta { margin-bottom: .6rem; }
+
+.song-title {
+  display: block;
+  font-weight: 600;
+  margin-top: .5rem;
+}
+
+.song-genre { margin-left: .5rem; }
 
 .player {
-  margin-top: 3rem;
-  padding: 1.25rem 1.5rem;
-  border: 1px solid var(--catalog-border);
-  border-radius: 0.75rem;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 1rem;
+  margin-top: 2rem;
+  padding: 1rem clamp(1rem, 4vw, 1.75rem) 1.5rem;
+  border-block: 1px solid var(--catalog-border);
   background-color: var(--catalog-surface);
 }
 
-.player h2 {
-  margin-top: 0;
-}
+.player h2, .player p { margin: 0; }
+.player audio { width: 100%; grid-column: 1 / -1; grid-row: 2; margin-top: .5rem; }
 
-.player audio {
-  width: 100%;
-}
-
-@media (max-width: 32rem) {
-  .chapters ul {
-    columns: 1;
-  }
+@media (max-width: 30rem) {
+  .brand a:first-child { font-size: 1.15rem; }
+  .brand img { display: none; }
+  .brand a:last-child { font-size: .875rem; }
+  .player { display: block; }
 }

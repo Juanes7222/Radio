@@ -172,6 +172,7 @@ function SignalWell({
 
 export function MobileNavDrawer({ stationName, onOpenShare, onOpenPrayer }: MobileNavDrawerProps) {
   const [open, setOpen] = useState(false);
+  const pendingPrayer = useRef(false);
   const location = useLocation();
   const reducedMotion = useReducedMotion() === true;
   const { data, playerState, analyserRef } = useGlobalAudio();
@@ -199,6 +200,12 @@ export function MobileNavDrawer({ stationName, onOpenShare, onOpenPrayer }: Mobi
 
       <SheetContent
         side="right"
+        onCloseAutoFocus={() => {
+          // Let the drawer restore focus to its trigger before opening the modal.
+          if (!pendingPrayer.current) return;
+          pendingPrayer.current = false;
+          onOpenPrayer();
+        }}
         className="nav-drawer w-[86vw] max-w-[360px] p-0 gap-0"
         closeButtonClassName="nav-drawer__close"
       >
@@ -249,8 +256,8 @@ export function MobileNavDrawer({ stationName, onOpenShare, onOpenPrayer }: Mobi
                 </button>
               </li>
               <li>
-                <button type="button" className="nav-row" onClick={() => { setOpen(false); onOpenPrayer(); }}>
-                  <span className="nav-row__lamp text-rose-400" aria-hidden>
+                <button type="button" className="nav-row" onClick={() => { pendingPrayer.current = true; setOpen(false); }}>
+                  <span className="nav-row__lamp text-primary" aria-hidden>
                     <Heart className="size-[18px]" />
                   </span>
                   Pedir una oración

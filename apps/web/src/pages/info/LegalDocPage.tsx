@@ -1,144 +1,154 @@
-import { motion } from 'framer-motion';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowUp, ChevronDown, List } from 'lucide-react';
 import { Link } from 'react-router';
-import { Shield } from 'lucide-react';
-import type { LegalDocument } from '@/legal/legal-docs';
+import type { LegalDocument, LegalSection } from '@/legal/legal-docs';
 
 interface LegalDocPageProps {
   doc: LegalDocument;
 }
 
-interface ParagraphProps {
-  text: string;
-}
-
 const INLINE_LINK = /\[([^\]]+)\]\((\/[^)]+)\)/g;
 
-function LegalParagraph({ text }: ParagraphProps) {
+function LegalParagraph({ text }: { text: string }) {
   const parts = text.split(INLINE_LINK);
-
-  if (parts.length === 1) {
-    return <p className="text-sm sm:text-base leading-relaxed text-muted-foreground">{text}</p>;
-  }
-
   return (
-    <p className="text-sm sm:text-base leading-relaxed text-muted-foreground">
+    <p>
       {parts.map((part, i) => {
-        if (i % 3 === 0) {
-          return <span key={i}>{part}</span>;
-        }
-        if (i % 3 === 1) {
-          return (
-            <Link
-              key={i}
-              to={parts[i + 1] ?? ''}
-              className="text-primary font-medium underline underline-offset-2 hover:opacity-80"
-            >
-              {part}
-            </Link>
-          );
-        }
-        return null;
+        if (i % 3 === 0) return part;
+        if (i % 3 === 2) return null;
+        return <Link key={i} to={parts[i + 1]} className="font-medium text-primary underline underline-offset-4">{part}</Link>;
       })}
     </p>
   );
 }
 
-function LegalSection({ heading, paragraphs, lists, after }: { heading: string; paragraphs: string[]; lists?: string[]; after?: string[] }) {
+function DocumentSection({ section, id }: { section: LegalSection; id: string }) {
+  const { heading, paragraphs, lists, after } = section;
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 16 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: '-60px' }}
-      transition={{ duration: 0.35 }}
-      className="rounded-2xl p-6 sm:p-8 border bg-card shadow-sm"
-    >
-      <h2 className="font-semibold text-sm sm:text-base text-primary uppercase tracking-wider mb-3">
+    <section id={id} tabIndex={-1} className="border-t border-border py-7 outline-none sm:py-9">
+      <h2 className="mb-4 text-balance text-xl font-semibold leading-snug tracking-tight sm:text-2xl">
         {heading}
       </h2>
-      <div className="space-y-3">
-        {paragraphs.map((paragraph, i) => (
-          <LegalParagraph key={`${heading}-${i}`} text={paragraph} />
-        ))}
+      <div className="space-y-4 text-pretty leading-[1.75] text-foreground/85 sm:text-[1.0625rem] sm:leading-[1.75]">
+        {paragraphs.map((text, i) => <LegalParagraph key={i} text={text} />)}
         {lists && (
-          <ul className="space-y-2">
-            {lists.map((item, i) => (
-              <li key={`${heading}-list-${i}`} className="flex gap-2.5 text-sm sm:text-base leading-relaxed text-muted-foreground">
-                <span className="shrink-0 mt-2 w-1.5 h-1.5 rounded-full bg-primary/60" />
-                <span>{item}</span>
-              </li>
-            ))}
+          <ul className="list-disc space-y-2 pl-5 marker:text-primary">
+            {lists.map((item, i) => <li key={i} className="pl-1">{item}</li>)}
           </ul>
         )}
-        {after && after.map((paragraph, i) => (
-          <LegalParagraph key={`${heading}-after-${i}`} text={paragraph} />
+        {after?.map((text, i) => <LegalParagraph key={i} text={text} />)}
+      </div>
+    </section>
+  );
+}
+
+function sectionId(index: number) {
+  return `apartado-${index + 1}`;
+}
+
+function Contents({ doc }: LegalDocPageProps) {
+  const [expanded, setExpanded] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const links = Array.from(list.querySelectorAll('a'));
+    const nativeTracking = CSS.supports('scroll-target-group: auto') && CSS.supports('selector(:target-current)');
+    const mark = (active: HTMLAnchorElement | null) => {
+      for (const link of links) {
+        if (!nativeTracking) link.classList.toggle('current-section', link === active);
+        if (link === active) link.setAttribute('aria-current', 'true');
+        else link.removeAttribute('aria-current');
+      }
+      if (!active || list.clientHeight === 0) return;
+      const top = active.offsetTop;
+      if (top < list.scrollTop || top + active.offsetHeight > list.scrollTop + list.clientHeight) {
+        list.scrollTop = top - list.clientHeight / 2;
+      }
+    };
+    const target = document.getElementById(window.location.hash.slice(1));
+    if (target && target.id.startsWith('apartado-')) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ behavior: 'instant' });
+    }
+    if (nativeTracking) {
+      let frame = 0;
+      const sync = () => {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => {
+          const current = list.querySelector<HTMLAnchorElement>('a:target-current');
+          mark(current ?? links.find(link => link.hash === window.location.hash) ?? links[0]);
+        });
+      };
+      sync();
+      document.addEventListener('scrollend', sync);
+      window.addEventListener('hashchange', sync);
+      window.addEventListener('resize', sync);
+      return () => {
+        cancelAnimationFrame(frame);
+        document.removeEventListener('scrollend', sync);
+        window.removeEventListener('hashchange', sync);
+        window.removeEventListener('resize', sync);
+      };
+    }
+    const observer = new IntersectionObserver(() => {
+      const current = links.find(link => {
+        const section = document.getElementById(link.hash.slice(1));
+        return section && section.getBoundingClientRect().bottom > 100;
+      });
+      mark(current ?? links[links.length - 1]);
+    }, { rootMargin: '-100px 0px 0px 0px' });
+    links.forEach(link => {
+      const section = document.getElementById(link.hash.slice(1));
+      if (section) observer.observe(section);
+    });
+    return () => observer.disconnect();
+  }, [doc]);
+
+  return (
+    <nav aria-label="Índice del documento" className="border-y border-border lg:sticky lg:row-span-2 lg:col-start-1 lg:row-start-1 lg:top-24 lg:self-start lg:border-0">
+      <button type="button" className="flex min-h-14 w-full items-center gap-3 text-left font-medium lg:hidden"
+        aria-controls="apartados" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        <List className="size-5 text-primary" aria-hidden />
+        Índice del documento
+        <ChevronDown className={`ml-auto size-5 ${expanded ? 'rotate-180' : ''}`} aria-hidden />
+      </button>
+      <p className="mb-4 hidden items-center gap-2 font-semibold lg:flex">
+        <List className="size-5 text-primary" aria-hidden /> En esta página
+      </p>
+      <div id="apartados" ref={listRef}
+        className={`document-index relative pb-3 lg:block lg:max-h-[calc(100dvh-14rem)] lg:overflow-y-auto lg:pb-0 lg:pr-2 ${expanded ? '' : 'hidden'}`}>
+        {doc.sections.map(({ heading }, index) => (
+          <a key={heading} href={`#${sectionId(index)}`} onClick={() => setExpanded(false)}
+            className="flex min-h-11 items-center border-l-2 border-border py-2 pl-4 text-sm leading-snug text-muted-foreground hover:text-foreground focus-visible:-outline-offset-2 lg:min-h-9">
+            {heading}
+          </a>
         ))}
       </div>
-    </motion.div>
+    </nav>
   );
 }
 
 export default function LegalDocPage({ doc }: LegalDocPageProps) {
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <section className="relative px-4 pt-14 pb-12 text-center overflow-hidden bg-gradient-to-b from-secondary to-background">
-        <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(ellipse_at_top,_hsl(var(--primary)_/_0.15)_0%,_transparent_65%)]" />
-
-        <motion.div
-          initial={{ scaleX: 0 }}
-          animate={{ scaleX: 1 }}
-          transition={{ duration: 0.6 }}
-          className="mx-auto mb-6 h-px w-20 bg-gradient-to-r from-transparent via-primary to-transparent"
-        />
-
-        <motion.h1
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.15, duration: 0.5 }}
-          className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight mb-3"
-        >
-          <span className="bg-clip-text text-transparent bg-gradient-to-r from-foreground via-primary to-foreground">
-            {doc.title}
-          </span>
-        </motion.h1>
-
-        <motion.p
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.25, duration: 0.5 }}
-          className="text-sm sm:text-base max-w-lg mx-auto flex items-center justify-center gap-2 text-muted-foreground"
-        >
-          <span className="inline-block w-1 h-1 rounded-full bg-primary" />
-          Última actualización: {doc.updatedAt}
-          <span className="inline-block w-1 h-1 rounded-full bg-primary" />
-        </motion.p>
-      </section>
-
-      <section className="px-4 py-10 max-w-2xl mx-auto">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.35, duration: 0.6 }}
-          className="rounded-2xl p-6 sm:p-8 border bg-card shadow-sm"
-        >
-          <div className="flex items-center gap-3 mb-4">
-            <div className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0 bg-primary/10">
-              <Shield className="w-5 h-5 text-primary" />
-            </div>
-            <p className="font-semibold text-sm text-primary uppercase tracking-wider">
-              La Voz de la Verdad
-            </p>
-          </div>
-          <p className="text-base sm:text-lg leading-relaxed text-muted-foreground">
-            {doc.intro}
-          </p>
-        </motion.div>
-
-        <div className="mt-6 space-y-4">
-          {doc.sections.map((section) => (
-            <LegalSection key={section.heading} {...section} />
+    <main id="documento" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-7 outline-none [overflow-wrap:anywhere] sm:px-8 sm:py-12">
+      <div className="mx-auto grid max-w-[68ch] gap-6 lg:max-w-none lg:grid-cols-[16rem_minmax(0,1fr)] lg:gap-x-16">
+        <header className="lg:col-start-2">
+          <h1 className="fluid-title">{doc.title}</h1>
+          <p className="mt-4 text-sm text-muted-foreground">Última actualización: {doc.updatedAt}</p>
+        </header>
+        <Contents key={doc.slug} doc={doc} />
+        <article className="min-w-0 max-w-[68ch]">
+          <p className="mb-7 text-pretty text-lg leading-relaxed sm:text-xl sm:leading-relaxed">{doc.intro}</p>
+          {doc.sections.map((section, index) => (
+            <DocumentSection key={section.heading} section={section} id={sectionId(index)} />
           ))}
-        </div>
-      </section>
-    </div>
+          <a href="#documento" className="inline-flex min-h-11 items-center gap-2 font-medium text-primary hover:underline">
+            <ArrowUp className="size-4" aria-hidden /> Volver al inicio del documento
+          </a>
+        </article>
+      </div>
+    </main>
   );
 }

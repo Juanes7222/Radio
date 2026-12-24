@@ -93,14 +93,14 @@ export default function AdminNotificationPrograms() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Programas notificables</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-[1_1_20rem]">
+          <h1 className="text-2xl font-semibold tracking-tight">Programas notificables</h1>
           <p className="text-sm mt-0.5 text-faint">
             {notifiableCount} notificable{notifiableCount !== 1 ? 's' : ''} · {defaultCount} predeterminado{defaultCount !== 1 ? 's' : ''} · Define qué programas ve la app móvil
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"

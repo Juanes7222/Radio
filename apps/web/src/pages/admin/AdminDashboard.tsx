@@ -59,7 +59,9 @@ export default function AdminDashboard() {
       if (listData.status === 'fulfilled') setListeners(listData.value as ListenerDetail[]);
       if (status.status === 'fulfilled') {
         const s = status.value as { is_online?: boolean };
-        setIsOnline(s?.is_online ?? false);
+        setIsOnline(s?.is_online ?? null);
+      } else {
+        setIsOnline(null);
       }
       if (historyRes.status === 'fulfilled') setHistory(historyRes.value.rows);
       setLastRefresh(new Date());
@@ -100,15 +102,15 @@ export default function AdminDashboard() {
   return (
     <div className="space-y-6">
       {/* Encabezado */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Dashboard</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-[1_1_20rem]">
+          <h1 className="text-2xl font-semibold tracking-tight">Resumen</h1>
           <p className="mt-0.5 text-sm text-muted-foreground">
             Última actualización:{' '}
             <span className="font-mono tabular-nums">{lastRefresh.toLocaleTimeString()}</span>
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -118,7 +120,7 @@ export default function AdminDashboard() {
             title="Saltar canción actual"
           >
             <SkipForward className={`h-4 w-4 ${skipLoading ? 'animate-pulse' : ''}`} />
-            <span className="hidden sm:inline">Saltar</span>
+            <span className="max-[355px]:sr-only">Saltar</span>
           </Button>
           <Button
             variant="outline"
@@ -129,11 +131,11 @@ export default function AdminDashboard() {
             title="Reiniciar la estación (desconecta oyentes momentáneamente)"
           >
             <RotateCcw className={`h-4 w-4 ${restartLoading ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">Reiniciar</span>
+            <span className="max-[355px]:sr-only">Reiniciar</span>
           </Button>
           <Button variant="outline" size="sm" onClick={handleRefresh} disabled={loading} className="gap-1.5">
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">Actualizar</span>
+            <span className="max-[355px]:sr-only">Actualizar</span>
           </Button>
         </div>
       </div>
@@ -166,7 +168,7 @@ export default function AdminDashboard() {
             }
           >
             {isOnline === null
-              ? 'Consultando...'
+              ? loading ? 'Consultando…' : 'Estado no disponible'
               : isOnline
                 ? nowPlaying?.live?.is_live
                   ? `En vivo con ${nowPlaying?.live?.streamer_name ?? 'un streamer'}`
@@ -176,7 +178,7 @@ export default function AdminDashboard() {
         }
         slots={[
           <FaceplateReading key="song" label="Sonando">
-            <span className="max-w-[14rem] truncate" title={song?.title ?? undefined}>
+            <span className="block max-w-[14rem] truncate" title={song?.title ?? undefined}>
               {song?.title ?? '—'}
             </span>
           </FaceplateReading>,
@@ -190,11 +192,11 @@ export default function AdminDashboard() {
       />
 
       {/* Tarjetas de estadísticas */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.0 }}>
           <StatCard
             title="Estado"
-            value={isOnline === null ? '...' : isOnline ? 'En línea' : 'Offline'}
+            value={isOnline === null ? '—' : isOnline ? 'En línea' : 'Sin señal'}
             icon={Wifi}
             tone={isOnline === true ? 'primary' : 'default'}
           />

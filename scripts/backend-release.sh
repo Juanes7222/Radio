@@ -11,7 +11,10 @@ link_legacy_data() {
     return 0
   fi
   if [[ -e "$source" || -L "$source" ]]; then
-    [[ ! -e "$source.pre-releases" && ! -L "$source.pre-releases" ]] || return 1
+    if [[ -e "$source.pre-releases" || -L "$source.pre-releases" ]]; then
+      error "Cannot preserve $source. Its .pre-releases copy already exists."
+      return 1
+    fi
     mv -T -- "$source" "$source.pre-releases" || return 1
   fi
   ln -s -- "$target" "$source"
@@ -69,8 +72,8 @@ prepare_backend_state() {
   link_legacy_data "$BACKEND_DIR/backend/storage" "$BACKEND_STATE_DIR/storage"
   link_legacy_data "$BACKEND_DIR/data/worker-releases" "$BACKEND_STATE_DIR/data/worker-releases"
   link_legacy_data "$DEPLOY_DIR/live-state.json" "$BACKEND_STATE_DIR/data/live-state.json"
-  touch "$BACKEND_STATE_READY"
   prepare_backend_data_permissions
+  touch "$BACKEND_STATE_READY"
 }
 
 backend_db_environment() {

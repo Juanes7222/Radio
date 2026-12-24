@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { PUBLIC_DESTINATIONS } from '@/lib/navigation';
 import { ShareModal } from './SharedModla';
 import { StationLogo } from './OptimizedLogo';
@@ -18,7 +18,6 @@ interface HeaderProps {
 }
 
 export function Header({ stationName = 'La Voz de la Verdad', onOpenPrayer }: HeaderProps) {
-  const navigate = useNavigate();
   const location = useLocation();
   const isHome = location.pathname === '/';
 
@@ -35,30 +34,21 @@ export function Header({ stationName = 'La Voz de la Verdad', onOpenPrayer }: He
       <motion.header
         initial={{ opacity: 0, y: -8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35, ease: [0.23, 1, 0.32, 1] }}
+        transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
         className="sticky top-0 z-50 w-full border-b backdrop-blur-xl bg-background/70 border-border/50 supports-[backdrop-filter]:bg-background/60 will-change-transform"
       >
-        <div className="container mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+          <Link to="/" aria-label={`${stationName}, inicio`} className="flex min-h-11 min-w-0 items-center gap-2 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
             {!isHome && (
-              <motion.div
-                whileTap={{ scale: 0.97 }}
-                transition={{ duration: 0.14, ease: [0.23, 1, 0.32, 1] }}
-                className="w-[72px] h-10 rounded-xl overflow-hidden flex items-center justify-center cursor-pointer p-1 will-change-transform"
-                onClick={() => navigate('/')}
-                role="button"
-                tabIndex={0}
-                aria-label="Ir al inicio"
-                onKeyDown={(e) => e.key === 'Enter' && navigate('/')}
-              >
+              <span className="hidden h-10 w-[72px] shrink-0 items-center justify-center sm:flex lg:hidden xl:flex">
                 <StationLogo className="w-full h-full object-contain" />
-              </motion.div>
+              </span>
             )}
-            <div>
-              <h1 className="font-display text-[15px] sm:text-[17px] leading-tight tracking-tight">{stationName}</h1>
-              <p className="text-[11px] font-mono tracking-widest uppercase text-muted-foreground">24/7 · Cartago</p>
-            </div>
-          </div>
+            <span className="min-w-0">
+              <span className="block truncate font-display text-xl leading-tight sm:text-2xl">{stationName}</span>
+              <span className="block font-mono text-[11px] uppercase tracking-widest text-muted-foreground">24/7 · Cartago</span>
+            </span>
+          </Link>
 
           {/* Destinations read from the same source as the drawer and the
               footer, so a route added there lands here too. The hairline

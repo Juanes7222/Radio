@@ -118,7 +118,7 @@ export const SongRequest = memo(function SongRequest({ isOpen, onClose, requestS
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent
-        className="max-w-md w-full flex flex-col gap-0 p-0 max-h-[85vh] overflow-hidden bg-slate-900 border-slate-700"
+        className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden border-border bg-background p-0 sm:max-w-md"
         onOpenAutoFocus={(e) => {
           e.preventDefault();
           inputRef.current?.focus();
@@ -141,10 +141,11 @@ export const SongRequest = memo(function SongRequest({ isOpen, onClose, requestS
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
               ref={inputRef}
-              placeholder="Buscar canción o artista..."
+              aria-label="Buscar canción o artista"
+              placeholder="Buscar canción o artista…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-10"
+              className="min-h-11 bg-card pl-10"
             />
           </div>
           <p className="text-xs text-muted-foreground mt-2">
@@ -167,12 +168,12 @@ export const SongRequest = memo(function SongRequest({ isOpen, onClose, requestS
                 </div>
               ))
             ) : searchQuery.length < 3 ? (
-              <div className="text-center py-8 text-slate-400">
+              <div className="text-center py-8 text-muted-foreground">
                 <Music className="w-12 h-12 mx-auto mb-3 opacity-50" />
                 <p>Busca una canción para solicitar</p>
               </div>
             ) : searchResults.length === 0 ? (
-              <div className="text-center py-8 text-slate-400">
+              <div className="text-center py-8 text-muted-foreground">
                 <AlertCircle className="w-12 h-12 mx-auto mb-3 opacity-50" />
                 <p>No se encontraron canciones</p>
               </div>
@@ -181,19 +182,21 @@ export const SongRequest = memo(function SongRequest({ isOpen, onClose, requestS
                 {searchResults.map((item, index) => {
                   const art = resolveArtworkUrl(item.song.art);
                   return (
-                  <motion.div
+                  <motion.button
+                    type="button"
+                    disabled={requestedSongs.has(item.request_id) || loadingSong === item.request_id}
                     key={item.request_id}
                     initial={{ opacity: 0, x: -8, scale: 0.98 }}
                     animate={{ opacity: 1, x: 0, scale: 1 }}
                     exit={{ opacity: 0, x: 8, scale: 0.98 }}
                     transition={{ delay: Math.min(index * 0.04, 0.2), duration: 0.24, ease: [0.23, 1, 0.32, 1] }}
                     onClick={() => handleRequest(item)}
-                    className={`flex items-center gap-3 p-3 rounded-lg cursor-pointer select-none transition-[transform,background-color,border-color,opacity] duration-150 ease-out will-change-transform ${
+                    className={`flex w-full items-center gap-3 p-3 text-left rounded-lg cursor-pointer select-none transition-[transform,background-color,border-color,opacity] duration-150 ease-out will-change-transform ${
                       requestedSongs.has(item.request_id)
                         ? 'bg-green-500/15 border border-green-500/30'
                         : loadingSong === item.request_id
-                        ? 'bg-slate-800/50 opacity-70'
-                        : 'bg-slate-800/50 hover:bg-slate-700/70 active:scale-[0.97]'
+                        ? 'bg-card/60 opacity-70'
+                        : 'bg-card/60 hover:bg-muted/70 active:scale-[0.97]'
                     }`}
                   >
                     {/* Carátula mini */}
@@ -208,7 +211,7 @@ export const SongRequest = memo(function SongRequest({ isOpen, onClose, requestS
                           }}
                         />
                       ) : (
-                        <div className="w-full h-full flex items-center justify-center bg-slate-700">
+                        <div className="w-full h-full flex items-center justify-center bg-muted">
                           <Music className="w-5 h-5 opacity-50" />
                         </div>
                       )}
@@ -231,7 +234,7 @@ export const SongRequest = memo(function SongRequest({ isOpen, onClose, requestS
                       }`} title={item.song.title}>
                         {item.song.title}
                       </p>
-                      <p className="text-sm truncate text-slate-400" title={item.song.artist}>
+                      <p className="text-sm truncate text-muted-foreground" title={item.song.artist}>
                         {item.song.artist}
                       </p>
                     </div>
@@ -240,7 +243,7 @@ export const SongRequest = memo(function SongRequest({ isOpen, onClose, requestS
                     <div className={`flex-shrink-0 ${
                       requestedSongs.has(item.request_id)
                         ? 'text-green-500'
-                        : 'text-slate-500'
+                        : 'text-muted-foreground'
                     }`}>
                       {requestedSongs.has(item.request_id) ? (
                         <CheckCircle className="w-5 h-5" />
@@ -250,7 +253,7 @@ export const SongRequest = memo(function SongRequest({ isOpen, onClose, requestS
                         <Send className="w-4 h-4 opacity-50 group-hover:opacity-100" />
                       )}
                     </div>
-                  </motion.div>
+                  </motion.button>
                   );
                 })}
               </AnimatePresence>
@@ -262,6 +265,7 @@ export const SongRequest = memo(function SongRequest({ isOpen, onClose, requestS
         <AnimatePresence>
           {requestStatus && (
             <motion.div
+              role="status"
               initial={{ opacity: 0, y: 8, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.97 }}

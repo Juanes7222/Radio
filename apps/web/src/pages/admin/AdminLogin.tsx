@@ -33,6 +33,7 @@ export default function AdminLogin() {
   const [firebaseError, setFirebaseError] = useState<string | null>(null);
 
   useEffect(() => {
+    document.title = 'Acceso al panel · La Voz de la Verdad';
     if (user) navigate('/admin/dashboard', { replace: true });
   }, [user, navigate]);
 
@@ -60,7 +61,7 @@ export default function AdminLogin() {
   const displayError = error ?? firebaseError;
 
   return (
-    <div className="admin-theme relative flex min-h-screen items-center justify-center overflow-hidden bg-background p-4 text-foreground">
+    <main className="admin-theme relative flex min-h-screen items-center justify-center overflow-hidden bg-background p-4 text-foreground">
       {/* Ambient signal glow */}
       <div
         aria-hidden
@@ -73,7 +74,7 @@ export default function AdminLogin() {
       <motion.div
         initial={{ opacity: 0, y: 24 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4 }}
+        transition={{ duration: 0.2 }}
         className="relative w-full max-w-sm"
       >
         <div className="mb-8 flex items-center justify-center gap-3">
@@ -81,19 +82,19 @@ export default function AdminLogin() {
             <Radio className="h-8 w-8 text-primary" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold">Panel Admin</h1>
-            <p className="text-sm text-muted-foreground">Gestión de la estación</p>
+            <h1 className="text-2xl font-bold">Panel de la emisora</h1>
+            <p className="text-sm text-muted-foreground">La Voz de la Verdad</p>
           </div>
         </div>
 
         <Card>
-          <CardHeader className="pb-4 text-center">
+          <CardHeader className="text-center">
             <div className="mb-1 flex items-center justify-center gap-2">
               <ShieldCheck className="h-5 w-5 text-primary" />
               <h2 className="text-lg font-semibold">Acceso seguro</h2>
             </div>
             <p className="text-sm text-muted-foreground">
-              Solo cuentas Google autorizadas pueden acceder
+              Accede con una cuenta de Google autorizada.
             </p>
           </CardHeader>
 
@@ -126,15 +127,8 @@ export default function AdminLogin() {
               {isLoading ? 'Verificando acceso...' : 'Iniciar sesión con Google'}
             </button>
 
-            {isLoading && (
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-                Verificando acceso...
-              </div>
-            )}
-
             {displayError && (
-              <div className="flex w-full items-start gap-2 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+              <div role="alert" className="flex w-full items-start gap-2 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>{displayError}</span>
               </div>
@@ -146,6 +140,6 @@ export default function AdminLogin() {
           </CardContent>
         </Card>
       </motion.div>
-    </div>
+    </main>
   );
 }

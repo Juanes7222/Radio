@@ -128,7 +128,8 @@ export function StationConsole({
   const favoriteNotify = useFavoriteNotify(currentSongForNotify, favoriteSongKeys);
 
   const isLive = stationData?.live?.is_live ?? false;
-  const listeners = stationData?.listeners?.current ?? 0;
+  const listeners = stationData?.listeners?.current;
+  const hasQueue = Boolean(stationData?.playing_next || stationData?.song_history?.some(entry => entry.song?.id !== songData?.id));
 
   const toggleFavorite = useCallback(() => {
     if (!currentSongKey) return;
@@ -163,9 +164,6 @@ export function StationConsole({
       <ShareModal open={shareOpen} onOpenChange={setShareOpen} stationName={stationData?.station?.name || 'La Voz de la Verdad'} />
       <BiblePanel isOpen={bibleOpen} onClose={() => setBibleOpen(false)} />
 
-      {/* Skip link for keyboard users */}
-      <a href="#station-console" className="skip-link focus:not-sr-only">Saltar al reproductor</a>
-
       <section
         id="station-console"
         aria-label="Consola de la estación"
@@ -198,15 +196,15 @@ export function StationConsole({
                 <span className={`w-1.5 h-1.5 rounded-full ${playerState.isPlaying ? 'bg-tally animate-pulse' : 'bg-muted-foreground/40'}`} />
                 {playerState.isPlaying ? 'Al aire' : 'En espera'}
               </span>
-              {isLive ? (
-                <Badge variant="destructive" className="h-5 px-2 text-[11px] tracking-widest uppercase">En vivo</Badge>
+              {stationData && (isLive ? (
+                <Badge variant="outline" className="h-5 border-tally/60 bg-tally/10 px-2 text-[11px] uppercase tracking-widest">En vivo</Badge>
               ) : (
                 <Badge variant="secondary" className="h-5 px-2 text-[11px] tracking-widest uppercase">AutoDJ</Badge>
-              )}
-              <span className="inline-flex items-center gap-1 text-muted-foreground">
+              ))}
+              {listeners != null && <span className="inline-flex items-center gap-1 text-muted-foreground">
                 <Wifi className="w-3 h-3" aria-hidden />
-                <span className="font-mono tabular-nums">{listeners}</span> oyentes
-              </span>
+                <span className="font-mono tabular-nums">{listeners}</span> {listeners === 1 ? 'oyente' : 'oyentes'}
+              </span>}
             </div>
           </div>
           {/* Signal hairline progress — scaleX for GPU */}
@@ -222,21 +220,19 @@ export function StationConsole({
           )}
         </div>
 
-        <div className="relative mx-auto w-full max-w-6xl xl:max-w-[1400px] 2xl:max-w-[1640px] flex-1 flex flex-col justify-center px-4 md:px-6 xl:px-8 py-6 md:py-8">
-          <div className="grid w-full grid-cols-1 gap-y-8 lg:gap-y-10 lg:grid-cols-12 lg:gap-x-10 lg:items-center xl:gap-x-14">
-            {/* Logo — se ancla con col-start/col-end, no con col-span: el shorthand
-                `grid-column: span N / span N` de col-span pisa el col-start de otro breakpoint. */}
-            <div
-              className="flex justify-center lg:col-start-6 lg:col-end-13 lg:row-start-1 xl:col-start-5 xl:col-end-11 2xl:col-end-10"
-            >
-              <div className="w-40 sm:w-52 md:w-64 xl:w-[22rem] 2xl:w-[26rem] max-w-full mb-2 md:mb-5">
+        <div className="relative mx-auto flex w-full max-w-[1440px] flex-1 flex-col justify-center px-4 py-6 sm:px-8 md:py-10">
+          <div className={`mx-auto grid w-full grid-cols-1 items-center gap-y-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-x-12 ${
+            hasQueue ? 'xl:grid-cols-[minmax(0,1.5fr)_minmax(0,2.5fr)_minmax(0,1fr)]' : 'max-w-5xl'
+          }`}>
+            <div className="flex justify-center lg:col-start-2 lg:row-start-1 lg:self-end">
+              <div className="w-40 sm:w-48 lg:w-56 xl:w-64">
                 <StationLogo priority className="w-full h-auto" />
               </div>
             </div>
 
             {/* Dial de luz — firma del rediseño */}
             <div
-              className="lg:col-start-1 lg:col-end-6 lg:row-start-2 xl:col-end-5 2xl:col-end-5 flex flex-col items-center gap-2 md:gap-3 justify-center"
+              className="flex flex-col items-center justify-center gap-8 lg:col-start-1 lg:row-span-2 lg:row-start-1"
             >
               <div className="relative">
                 {/* Halo Dial de Luz — único indicador vivo, sin duplicar botón */}
@@ -293,7 +289,7 @@ export function StationConsole({
 
                   <div
                     data-spinning={playerState.isPlaying && !playerState.isLoading}
-                    className="player-disc relative w-48 h-48 md:w-[min(clamp(268px,34vh,480px),30vw)] md:h-[min(clamp(268px,34vh,480px),30vw)] rounded-full overflow-hidden shadow-console ring-1 ring-white/10"
+                    className="player-disc relative size-[clamp(11rem,26svh,15rem)] lg:size-[min(30vw,45vh,24rem)] xl:size-[min(25vw,45vh,23rem)] rounded-full overflow-hidden shadow-console ring-1 ring-white/10"
                   >
                     {artworkUrl ? (
                       <img
@@ -318,7 +314,7 @@ export function StationConsole({
 
                   <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-full" aria-hidden>
                     <div
-                      className={`absolute inset-0 rounded-full bg-background/55 transition-opacity duration-150 ease-out ${playerState.isPlaying ? 'opacity-0' : 'opacity-100'}`}
+                      className={`absolute inset-0 rounded-full bg-background/25 transition-opacity duration-150 ease-out ${playerState.isPlaying ? 'opacity-0' : 'opacity-100'}`}
                     />
                     {!playerState.isLoading && !playerState.isPlaying && <PlayIcon />}
                     {!playerState.isLoading && playerState.isPlaying && (
@@ -349,14 +345,14 @@ export function StationConsole({
                   <button onClick={sleepTimer.cancel} className="text-xs underline underline-offset-2 hover:opacity-80 ml-1">Cancelar</button>
                 </motion.div>
               )}
-              <p className="hidden md:block text-xs font-mono tracking-widest uppercase text-muted-foreground/60">
+              <p className="hidden text-xs font-mono tracking-widest uppercase text-muted-foreground lg:block">
                 Espacio para {playerState.isPlaying ? 'pausar' : 'reproducir'}
               </p>
             </div>
 
             {/* Metadata — centrado, compacto en mobile */}
             <div
-              className="lg:col-start-6 lg:col-end-13 lg:row-start-2 xl:col-start-5 xl:col-end-11 2xl:col-end-10 flex flex-col gap-2.5 md:gap-4 items-center text-center"
+              className="flex min-w-0 flex-col items-center gap-3 text-center lg:col-start-2 lg:row-start-2 lg:self-start"
             >
               <div
                 key={isLoading ? 'loading' : songData?.id ?? 'no-info'}
@@ -381,9 +377,9 @@ export function StationConsole({
                     )}
                     <MarqueeTitle
                       text={title || 'La Voz de la Verdad'}
-                      className="font-display text-[2rem] md:text-20xl 2xl:text-[3.5rem] font-normal leading-[1.05] tracking-tight text-foreground text-center"
+                      className="font-display text-[clamp(2.1rem,1.4rem+2.4vw,3.5rem)] [overflow-wrap:anywhere] font-normal leading-[1.05] tracking-tight text-foreground text-center"
                     />
-                    <p className="font-mono text-base text-muted-foreground min-h-[24px] text-center">
+                    <p className="text-base text-muted-foreground [overflow-wrap:anywhere] sm:text-lg">
                       {displayArtist || 'Radio cristiana · Cartago, Colombia'}
                     </p>
                     {currentSong?.playlist && (
@@ -419,13 +415,13 @@ export function StationConsole({
               </div>
 
               {/* Toolbar — centrada, sin duplicar play */}
-              <div className="flex flex-wrap items-center justify-center gap-2 xl:gap-2.5 w-full">
+              <div className="flex w-full flex-wrap items-center justify-center gap-2">
                 {/* Volume */}
-                <div className="flex items-center gap-2 bg-card border border-border rounded-full px-2 py-1">
-                  <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full" onClick={onToggleMute} aria-label={playerState.isMuted || playerState.volume === 0 ? 'Activar sonido' : 'Silenciar'}>
+                <div className="flex items-center gap-1 rounded-full border-border sm:border sm:bg-card sm:pr-3">
+                  <Button variant="ghost" size="icon" className="size-11 rounded-full max-sm:border max-sm:border-border max-sm:bg-card" onClick={onToggleMute} aria-label={playerState.isMuted || playerState.volume === 0 ? 'Activar sonido' : 'Silenciar'}>
                     {playerState.isMuted || playerState.volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                   </Button>
-                  <div className="w-20 hidden sm:block">
+                  <div className="hidden w-16 sm:block">
                     <Slider
                       value={[playerState.isMuted ? 0 : playerState.volume]}
                       onValueChange={([v]) => onSetVolume(v ?? 0)}
@@ -439,7 +435,7 @@ export function StationConsole({
                   </span>
                 </div>
 
-                <div className="flex items-center justify-center gap-1.5">
+                <div className="contents">
                   <TooltipProvider>
                     <Tooltip>
                       <TooltipTrigger asChild>
@@ -457,7 +453,7 @@ export function StationConsole({
                         <Button
                           variant="ghost"
                           size="icon"
-                          className={`rounded-full ${favoriteNotify.isEnabled ? 'text-amber-500' : ''}`}
+                          className={`rounded-full ${favoriteNotify.isEnabled ? 'text-primary' : ''}`}
                           onClick={() => favoriteNotify.isEnabled ? favoriteNotify.disable() : favoriteNotify.enable()}
                           aria-label={favoriteNotify.isEnabled ? 'Desactivar aviso de favoritas' : 'Activar aviso de favoritas'}
                           aria-pressed={favoriteNotify.isEnabled}
@@ -475,7 +471,7 @@ export function StationConsole({
                         <Button
                           variant="ghost"
                           size="icon"
-                          className={`rounded-full ${isFavorite ? 'text-tally' : ''}`}
+                          className={`rounded-full ${isFavorite ? 'text-primary' : ''}`}
                           onClick={toggleFavorite}
                           disabled={!currentSongKey}
                           aria-label={isFavorite ? 'Quitar de favoritos' : 'Añadir a favoritos'}
@@ -517,10 +513,9 @@ export function StationConsole({
                     </DropdownMenuContent>
                   </DropdownMenu>
 
-                  <Button onClick={onShowRequests} className="rounded-full gap-2 bg-primary text-primary-foreground hover:bg-primary/90" size="sm">
+                  <Button onClick={onShowRequests} className="w-full rounded-full gap-2 bg-primary sm:w-auto text-primary-foreground hover:bg-primary/90" size="sm">
                     <Send className="w-4 h-4" aria-hidden />
-                    <span className="hidden sm:inline">Pedir canción</span>
-                    <span className="sm:hidden">Pedir</span>
+                    <span>Pedir canción</span>
                   </Button>
                 </div>
               </div>

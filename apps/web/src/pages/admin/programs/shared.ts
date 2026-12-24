@@ -45,7 +45,7 @@ export const SCHEDULE_MODE_HINTS: Record<keyof typeof SCHEDULE_MODE_LABELS, stri
 /** Extrae el mensaje de error de una respuesta del panel admin. */
 export function errorMessage(err: unknown, fallback: string): string {
   if (axios.isAxiosError<{ error?: string }>(err)) {
-    return err.response?.data?.error ?? err.message ?? fallback;
+    return err.response?.data?.error ?? fallback;
   }
   return err instanceof Error ? err.message : fallback;
 }

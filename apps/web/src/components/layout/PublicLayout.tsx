@@ -1,8 +1,8 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import { Outlet, useLocation } from 'react-router';
+import { Outlet, useLocation, useNavigationType } from 'react-router';
 import { AnimatePresence } from 'framer-motion';
 import { MiniPlayer } from '@/components/player/MiniPlayer';
-import { Header } from '@/components/ui-custom';
+import { AppFooter, Header } from '@/components/ui-custom';
 import { useGlobalAudio } from '@/hooks/useGlobalAudio';
 import { Spinner } from '@/components/ui/spinner';
 import { StationHealthBanner } from './StationHealthBanner';
@@ -13,20 +13,7 @@ const PrayerRequestDialog = lazy(() =>
   import('@/components/prayer/PrayerRequestDialog').then((m) => ({ default: m.PrayerRequestDialog })),
 );
 
-const HERO_ID = 'station-console';
-
-/**
- * Dock once this fraction of the hero remains visible: the console controls
- * live in the middle of the hero, so when a third of it is left the user has
- * no usable player on screen and the docked bar must take over.
- */
-const DOCK_VISIBLE_RATIO = 0.35;
-
-function isHeroOutOfSight(hero: HTMLElement): boolean {
-  const rect = hero.getBoundingClientRect();
-  const visibleHeight = Math.min(Math.max(rect.bottom, 0), window.innerHeight);
-  return visibleHeight < rect.height * DOCK_VISIBLE_RATIO;
-}
+const DIAL_SELECTOR = '#station-console .station-dial';
 
 /**
  * Placeholder while a route chunk arrives. Bounded to the content area on
@@ -52,6 +39,7 @@ function RoutePending() {
  */
 export function PublicLayout() {
   const location = useLocation();
+  const navigationType = useNavigationType();
   const isHome = location.pathname === '/';
   const { data } = useGlobalAudio();
   const [dock, setDock] = useState<{ route: string; docked: boolean }>({
@@ -70,12 +58,18 @@ export function PublicLayout() {
   const heroDocked = dock.route === location.pathname && dock.docked;
 
   useEffect(() => {
+    if (navigationType === 'POP' || location.hash) return;
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    document.getElementById('contenido')?.focus({ preventScroll: true });
+  }, [location.pathname, location.hash, navigationType]);
+
+  useEffect(() => {
     if (!isHome) return;
 
     const syncDockState = () => {
-      const hero = document.getElementById(HERO_ID);
-      if (!hero) return;
-      const docked = isHeroOutOfSight(hero);
+      const dial = document.querySelector(DIAL_SELECTOR);
+      if (!dial) return;
+      const docked = dial.getBoundingClientRect().bottom <= 64;
       // Returning the previous state when nothing moved is what keeps a scroll
       // event from re-rendering the whole public tree: a fresh object with the
       // same values is still a new state value for React.
@@ -91,7 +85,7 @@ export function PublicLayout() {
      * whatever the route it came from said, so measure again when it lands.
      */
     const pendingHero = new MutationObserver(() => {
-      if (!document.getElementById(HERO_ID)) return;
+      if (!document.querySelector(DIAL_SELECTOR)) return;
       pendingHero.disconnect();
       syncDockState();
     });
@@ -113,9 +107,10 @@ export function PublicLayout() {
 
   return (
     <div className="flex flex-col min-h-screen">
+      <a className="skip-link" href="#contenido">{isHome ? 'Saltar al reproductor' : 'Saltar al contenido'}</a>
       <StationHealthBanner />
       <Header stationName={data?.station?.name} onOpenPrayer={openPrayer} />
-      <div className={isHome ? 'flex-1 overflow-hidden' : 'bottom-player-clearance flex-1 overflow-hidden'}>
+      <div id="contenido" tabIndex={-1} className="flex-1 overflow-x-clip outline-none">
         {/*
           The Suspense boundary belongs around the Outlet, not around Routes.
           Route chunks are lazy, so a boundary higher up replaced the entire
@@ -127,6 +122,9 @@ export function PublicLayout() {
             <Outlet />
           </PageTransition>
         </Suspense>
+      </div>
+      <div className={isHome ? undefined : 'bottom-player-clearance'}>
+        <AppFooter stationName={data?.station?.name} />
       </div>
 
       {/* Home: docked bar under the header, only while the full console is

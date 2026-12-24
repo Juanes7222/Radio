@@ -73,22 +73,19 @@ export default function AdminScheduleCategories() {
   const [formLoading, setFormLoading] = useState(false);
   const [formError, setFormError] = useState('');
 
-  const load = useCallback(async () => {
-    const data = await getScheduleCategories();
-    setCategories(data);
-  }, [getScheduleCategories]);
+  const [loadFailed, setLoadFailed] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
+  const load = useCallback(() =>
     getScheduleCategories()
       .then((data) => {
-        if (!cancelled) setCategories(data);
+        setCategories(data);
+        setLoadFailed(false);
       })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => { cancelled = true; };
-  }, [getScheduleCategories]);
+      .catch(() => setLoadFailed(true))
+      .finally(() => setLoading(false)),
+    [getScheduleCategories]);
+
+  useEffect(() => { void load(); }, [load]);
 
   const openCreate = () => {
     setEditing(null);
@@ -173,15 +170,14 @@ export default function AdminScheduleCategories() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Tipos de programa</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-[1_1_20rem]">
+          <h1 className="text-2xl font-semibold tracking-tight">Tipos de programa</h1>
           <p className="text-sm mt-0.5 text-faint">
-            {categories.length} categoría{categories.length !== 1 ? 's' : ''} · Se asignan
-            automáticamente según el título del programa
+            Las categorías se asignan automáticamente según el título del programa.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => { setLoading(true); void load(); }} disabled={loading} className="gap-2">
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             Actualizar
@@ -320,7 +316,11 @@ export default function AdminScheduleCategories() {
         </motion.div>
       )}
 
-      {loading && categories.length === 0 ? (
+      {loadFailed && !loading ? (
+        <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+          No se pudieron cargar las categorías. Pulsa Actualizar para volver a intentarlo.
+        </p>
+      ) : loading && categories.length === 0 ? (
         <div className="space-y-3">
           {[...Array(5)].map((_, i) => (
             <div key={i} className="h-14 rounded-lg animate-pulse bg-muted" />

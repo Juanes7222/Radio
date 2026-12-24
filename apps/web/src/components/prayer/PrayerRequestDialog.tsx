@@ -1,17 +1,6 @@
-import { useState, useCallback, memo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Send, CheckCircle, AlertCircle, Loader2, Heart } from 'lucide-react';
-import { Link } from 'react-router';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { Checkbox } from '@/components/ui/checkbox';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { Loader2, Send, ShieldCheck, X } from 'lucide-react';
+import { DataConsent } from '@/components/feedback/DataConsent';
 import { Button } from '@/components/ui/button';
 import { API_BASE_URL } from '@/config';
 
@@ -20,187 +9,165 @@ interface PrayerRequestDialogProps {
   onClose: () => void;
 }
 
-export const PrayerRequestDialog = memo(function PrayerRequestDialog({
-  isOpen,
-  onClose,
-}: PrayerRequestDialogProps) {
+/** Matches the open book illustration in the mobile prayer flow. */
+function PrayerLight() {
+  return (
+    <svg aria-hidden viewBox="0 0 150 120" className="mx-auto w-20 text-primary sm:w-24" fill="none">
+      <path d="M75 109C62 94 42 90 12 90C29 58 49 32 75 19C101 32 121 58 138 90C108 90 88 94 75 109Z"
+        fill="currentColor" fillOpacity=".12" />
+      <path d="M15 91C41 91 61 96 75 110C89 96 109 91 135 91M23 79C48 81 65 91 75 105C85 91 102 81 127 79M33 66C53 71 67 83 75 101C83 83 97 71 117 66M43 52C59 61 68 75 75 95C82 75 91 61 107 52"
+        stroke="currentColor" strokeWidth="1.6" />
+      <path d="M75 7V19M54 18L60 26M96 18L90 26" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      <circle cx="75" cy="41" r="6" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function PrayerRequestDialog({ isOpen, onClose }: PrayerRequestDialogProps) {
+  const titleId = useId();
+  const requestId = useId();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const requestRef = useRef<HTMLTextAreaElement>(null);
+  const consentRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [request, setRequest] = useState('');
-  const [acceptsDataTreatment, setAcceptsDataTreatment] = useState(false);
-  const [acceptsCommunications, setAcceptsCommunications] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [status, setStatus] = useState<'idle' | 'success' | 'error'>('idle');
-  const [message, setMessage] = useState('');
+  const [consent, setConsent] = useState(false);
+  const [attempted, setAttempted] = useState(false);
+  const [status, setStatus] = useState<'editing' | 'sending' | 'sent' | 'failed'>('editing');
+  const sending = status === 'sending';
+  const invalidRequest = attempted && !request.trim();
 
-  const apiBaseUrl = API_BASE_URL;
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (!dialog.open) {
+      dialog.showModal();
+      requestRef.current?.focus({ preventScroll: true });
+      dialog.scrollTop = 0;
+    }
+  }, [isOpen]);
 
-  const handleSubmit = useCallback(async () => {
-    const trimmedName = name.trim();
-    const trimmedRequest = request.trim();
+  function handleClose() {
+    setAttempted(false);
+    setConsent(false);
+    if (status === 'sent') setStatus('editing');
+    onClose();
+  }
 
-    if (!trimmedName || !trimmedRequest) {
-      setStatus('error');
-      setMessage('Por favor completa todos los campos.');
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sending) return;
+    setAttempted(true);
+    if (!request.trim()) {
+      requestRef.current?.focus();
+      return;
+    }
+    if (!consent) {
+      consentRef.current?.focus();
       return;
     }
 
-    if (!acceptsDataTreatment) {
-      setStatus('error');
-      setMessage('Debes aceptar la Política de Tratamiento de Datos Personales.');
-      return;
-    }
-
-    setLoading(true);
-    setStatus('idle');
+    setStatus('sending');
     try {
-      const res = await fetch(`${apiBaseUrl}/api/prayer`, {
+      const response = await fetch(`${API_BASE_URL}/api/prayer`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: trimmedName, request: trimmedRequest }),
+        body: JSON.stringify({ name: name.trim() || 'Sin nombre', request: request.trim() }),
+        signal: AbortSignal.timeout(20_000),
       });
-
-      if (res.ok) {
-        setStatus('success');
-        setMessage('Tu petición ha sido enviada. ¡Oraremos por ti!');
-        setName('');
-        setRequest('');
-        setAcceptsCommunications(false);
-      } else {
-        setStatus('error');
-        setMessage('No pudimos confirmar el envío. Tu petición sigue aquí.');
+      if (!response.ok) {
+        setStatus('failed');
+        return;
       }
+      setName('');
+      setRequest('');
+      setConsent(false);
+      setAttempted(false);
+      setStatus('sent');
     } catch {
-      setStatus('error');
-      setMessage('No pudimos confirmar el envío. Tu petición sigue aquí.');
-    } finally {
-      setLoading(false);
+      setStatus('failed');
     }
-  }, [name, request, acceptsDataTreatment, apiBaseUrl]);
+  }
 
-  const handleClose = () => {
-    setStatus('idle');
-    setMessage('');
-    onClose();
-  };
+  if (!isOpen) return null;
 
   return (
-    <Dialog open={isOpen} onOpenChange={handleClose}>
-      <DialogContent className="max-w-md w-full flex flex-col gap-0 p-0 max-h-[85vh] overflow-hidden bg-slate-900 border-slate-700">
-        <DialogHeader className="px-6 pt-6 pb-4 shrink-0">
-          <DialogTitle className="flex items-center gap-2">
-            <Heart className="w-5 h-5 text-rose-500" />
-            Petición de oración
-          </DialogTitle>
-          <DialogDescription className="sr-only">
-            Envía tu petición de oración y nuestro equipo intercederá por ti
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="px-6 pb-6 space-y-4 overflow-y-auto">
-          <div className="space-y-2">
-            <label className="text-sm font-medium text-slate-300">
-              Nombre
-            </label>
-            <Input
-              placeholder="Tu nombre"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              disabled={loading}
-              className="bg-slate-800 border-slate-700"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <label className="text-sm font-medium text-slate-300">
-              Petición
-            </label>
-            <Textarea
-              placeholder="Escribe tu petición de oración..."
-              value={request}
-              onChange={(e) => setRequest(e.target.value)}
-              disabled={loading}
-              rows={4}
-              className="bg-slate-800 border-slate-700"
-            />
-            <p className="text-xs leading-relaxed text-amber-400/80">
-              Evita incluir datos personales sensibles (salud, situación familiar o económica) o información de otras personas que no sea necesaria para tu petición.
-            </p>
-          </div>
-
-          <div className="space-y-3 pt-1">
-            <label className="flex items-start gap-3 cursor-pointer">
-              <Checkbox
-                checked={acceptsDataTreatment}
-                onCheckedChange={(checked) => setAcceptsDataTreatment(checked === true)}
-                disabled={loading}
-                aria-label="Aceptar tratamiento de datos personales"
-                className="mt-0.5 bg-slate-800 border-slate-600"
-              />
-              <span className="text-xs leading-relaxed text-slate-400">
-                He leído y acepto la{' '}
-                <Link
-                  to="/info/data-treatment"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-primary hover:underline"
-                >
-                  Política de Tratamiento de Datos Personales
-                </Link>{' '}
-                y autorizo el tratamiento de mis datos para gestionar esta petición de oración.
-              </span>
-            </label>
-
-            <label className="flex items-start gap-3 cursor-pointer">
-              <Checkbox
-                checked={acceptsCommunications}
-                onCheckedChange={(checked) => setAcceptsCommunications(checked === true)}
-                disabled={loading}
-                aria-label="Autorizar comunicaciones de la emisora"
-                className="mt-0.5 bg-slate-800 border-slate-600"
-              />
-              <span className="text-xs leading-relaxed text-slate-400">
-                Autorizo el envío de comunicaciones relacionadas con la emisora y sus actividades.
-              </span>
-            </label>
-          </div>
-
-          <Button
-            onClick={handleSubmit}
-            disabled={loading}
-            className="w-full gap-2"
-          >
-            {loading ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Send className="w-4 h-4" />
-            )}
-            {loading ? 'Enviando...' : 'Enviar petición'}
-          </Button>
-
-          <AnimatePresence>
-            {status !== 'idle' && (
-              <motion.div
-                initial={{ opacity: 0, y: 8, scale: 0.97 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 8, scale: 0.97 }}
-                transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
-                className={`p-3 rounded-lg flex items-center gap-2 ${
-                  status === 'success'
-                    ? 'bg-green-500/10 text-green-500'
-                    : 'bg-red-500/10 text-red-500'
-                }`}
-              >
-                {status === 'success' ? (
-                  <CheckCircle className="w-5 h-5" />
-                ) : (
-                  <AlertCircle className="w-5 h-5" />
-                )}
-                <span className="text-sm">{message}</span>
-              </motion.div>
-            )}
-          </AnimatePresence>
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      onClose={handleClose}
+      {...{ closedby: 'any' }}
+      className="prayer-dialog m-auto max-h-[94dvh] w-[calc(100%-1.5rem)] max-w-xl overflow-y-auto rounded-2xl border border-border bg-background p-5 text-foreground shadow-xl sm:px-9 sm:py-7"
+    >
+      <form method="dialog" className="absolute right-2 top-2">
+        <button type="submit" aria-label="Cerrar" className="grid place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground">
+          <X className="size-5" aria-hidden />
+        </button>
+      </form>
+      <PrayerLight />
+      {status === 'sent' ? (
+        <div className="py-5 text-center">
+          <h1 id={titleId} ref={node => { node?.focus(); }} tabIndex={-1} className="display-serif text-4xl outline-none">
+            Petición recibida
+          </h1>
+          <p className="mt-3 text-muted-foreground">Gracias por confiar en nosotros. Oraremos por ti.</p>
+          <form method="dialog" className="mt-7">
+            <Button type="submit" className="px-8">Listo</Button>
+          </form>
         </div>
-      </DialogContent>
-    </Dialog>
+      ) : (
+        <>
+          <h1 id={titleId} className="display-serif mt-2 text-balance text-center text-4xl sm:text-5xl">
+            Oremos contigo
+          </h1>
+          <form aria-labelledby={titleId} onSubmit={handleSubmit} noValidate className="mt-5 space-y-4">
+            <div>
+              <label htmlFor={requestId} className="block font-medium">Tu petición</label>
+              <textarea
+                id={requestId}
+                ref={requestRef}
+                required
+                rows={3}
+                placeholder="¿Por qué podemos orar contigo?"
+                className="listener-field mt-2 min-h-28 resize-y"
+                value={request}
+                onChange={event => setRequest(event.target.value)}
+                disabled={sending}
+                aria-invalid={invalidRequest}
+                aria-describedby={invalidRequest ? `${requestId}-error ${requestId}-hint` : `${requestId}-hint`}
+              />
+              {invalidRequest && (
+                <p role="alert" id={`${requestId}-error`} className="mt-2 text-sm text-destructive">
+                  Escribe tu petición antes de enviarla.
+                </p>
+              )}
+              <p id={`${requestId}-hint`} className="mt-2 flex gap-2 text-sm leading-relaxed text-muted-foreground">
+                <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
+                Evita compartir datos sensibles o información de otras personas.
+              </p>
+            </div>
+            <label className="block font-medium">
+              Tu nombre <span className="text-sm font-normal text-muted-foreground">(opcional)</span>
+              <input autoComplete="name" placeholder="Puedes dejarlo en blanco"
+                className="listener-field mt-2 font-normal" value={name}
+                onChange={event => setName(event.target.value)} disabled={sending} />
+            </label>
+            <DataConsent inputRef={consentRef} checked={consent} disabled={sending}
+              onChange={setConsent} invalid={attempted && !consent}>
+              Acepto la política de tratamiento de datos y autorizo el uso de mis datos para gestionar esta petición de oración.
+            </DataConsent>
+            {status === 'failed' && (
+              <p role="alert" className="text-sm text-destructive">
+                No pudimos confirmar el envío. Tu petición sigue aquí. Inténtalo de nuevo.
+              </p>
+            )}
+            <Button type="submit" disabled={sending} className="min-h-12 w-full rounded-xl text-base font-semibold">
+              {sending ? <Loader2 aria-hidden className="size-5 animate-spin" /> : <Send aria-hidden className="size-5" />}
+              {sending ? 'Enviando…' : 'Enviar petición'}
+            </Button>
+          </form>
+        </>
+      )}
+    </dialog>
   );
-});
+}

@@ -803,15 +803,18 @@ export default function AdminRotations() {
   const [alignRotationItem, setAlignRotationItem] = useState<PlaylistRotation | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PlaylistRotation | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      const [rotationsData, playlistsData] = await Promise.all([getRotations(), getPlaylists()]);
-      setRotations(rotationsData);
-      setPlaylists(playlistsData as { id: number; name: string }[]);
-    } finally {
-      setLoading(false);
-    }
-  }, [getRotations, getPlaylists]);
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  const load = useCallback(() =>
+    Promise.all([getRotations(), getPlaylists()])
+      .then(([rotations, playlists]) => {
+        setRotations(rotations);
+        setPlaylists(playlists);
+        setLoadFailed(false);
+      })
+      .catch(() => setLoadFailed(true))
+      .finally(() => setLoading(false)),
+    [getRotations, getPlaylists]);
 
   useEffect(() => {
     void load();
@@ -851,14 +854,14 @@ export default function AdminRotations() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Rotaciones</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-[1_1_20rem]">
+          <h1 className="text-2xl font-semibold tracking-tight">Rotaciones</h1>
           <p className="text-sm mt-0.5 text-faint">
             Playlists que se reconstruyen solas cada día con los siguientes audios de una playlist fuente.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => { setLoading(true); void load(); }} disabled={loading} className="gap-2">
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             Actualizar
@@ -876,7 +879,11 @@ export default function AdminRotations() {
         </p>
       )}
 
-      {loading && rotations.length === 0 ? (
+      {loadFailed && !loading ? (
+        <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+          No se pudieron cargar las rotaciones. Pulsa Actualizar para volver a intentarlo.
+        </p>
+      ) : loading && rotations.length === 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {[...Array(4)].map((_, i) => (
             <Card key={i} className="animate-pulse border-border bg-muted/60">

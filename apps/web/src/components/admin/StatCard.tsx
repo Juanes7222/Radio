@@ -27,15 +27,15 @@ export default function StatCard({
   const classes = STAT_TONE_CLASSES[tone];
 
   return (
-    <Card>
-      <CardContent className="pt-6">
-        <div className="flex items-start justify-between">
-          <div>
+    <Card className="h-full py-4">
+      <CardContent className="px-4">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 [overflow-wrap:anywhere]">
             <p className="text-sm font-medium text-muted-foreground">{title}</p>
-            <p className={`mt-1 text-3xl font-bold ${classes.value}`}>{value}</p>
+            <p className={`mt-1 text-2xl font-semibold tabular-nums sm:text-3xl ${classes.value}`}>{value}</p>
             {description && <p className="mt-1 text-xs text-faint">{description}</p>}
           </div>
-          <div className={`rounded-md p-2.5 ${classes.chip}`}>
+          <div className={`hidden rounded-md p-2.5 sm:block ${classes.chip}`}>
             <Icon className={`h-5 w-5 ${classes.icon}`} />
           </div>
         </div>

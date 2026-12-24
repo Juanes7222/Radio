@@ -131,9 +131,9 @@ export default function AdminReadingHistory() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Lectura bíblica</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-[1_1_20rem]">
+          <h1 className="text-2xl font-semibold tracking-tight">Lectura bíblica</h1>
           <p className="text-sm mt-0.5 text-faint">
             Capítulos emitidos cada día por las rotaciones bíblicas.
           </p>

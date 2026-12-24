@@ -121,9 +121,12 @@ export default function AdminHealth() {
     ).finally(() => setRunning(false));
   }, [runHealthCycle]);
 
+  const heading = <h1 className="text-2xl font-semibold tracking-tight">Salud de la emisora</h1>;
+
   if (loading) {
     return (
       <div className="space-y-4">
+        {heading}
         <Skeleton className="h-28 w-full rounded-2xl" />
         <div className="grid gap-3 md:grid-cols-2">
           {Array.from({ length: 6 }).map((_, i) => (
@@ -138,7 +141,7 @@ export default function AdminHealth() {
     return (
       <Card>
         <CardContent className="grid place-items-center gap-2 px-6 py-16 text-center">
-          <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-faint">Error</p>
+          {heading}
           <p className="text-sm text-muted-foreground">{loadError ?? "Sin datos"}</p>
           <Button variant="outline" size="sm" onClick={load}>
             <RefreshCw className="mr-2 size-4" /> Reintentar
@@ -157,6 +160,7 @@ export default function AdminHealth() {
 
   return (
     <div className="space-y-5">
+      {heading}
       {/* The panel's faceplate: the aggregate health verdict at top-bar scale,
           with the run action attached like any unit's action row. */}
       <div className="flex flex-wrap items-center justify-between gap-3">

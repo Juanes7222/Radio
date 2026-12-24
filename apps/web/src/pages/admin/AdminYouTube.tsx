@@ -198,9 +198,9 @@ export default function AdminYouTube() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">YouTube y workers</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-[1_1_20rem]">
+          <h1 className="text-2xl font-semibold tracking-tight">YouTube y workers</h1>
           <p className="text-sm text-faint mt-1">
             Canales que la estación sigue, los videos que entraron y quién los procesa.
           </p>
@@ -225,13 +225,13 @@ export default function AdminYouTube() {
 
       <Card className="border-border bg-muted/60">
         <CardHeader>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <CardTitle className="flex items-center gap-2 text-base">
               <Film className="w-4 h-4 text-destructive" />
               Jobs de procesamiento
             </CardTitle>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-44 bg-card border-input">
+              <SelectTrigger aria-label="Filtrar por estado" className="w-44 max-w-full bg-card border-input">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

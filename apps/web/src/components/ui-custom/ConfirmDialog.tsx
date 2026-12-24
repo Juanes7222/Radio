@@ -51,7 +51,7 @@ export function ConfirmDialog({
               onConfirm();
             }}
             disabled={loading}
-            className={destructive ? 'bg-destructive hover:bg-destructive/90 text-white' : undefined}
+            className={destructive ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90' : undefined}
           >
             {loading ? 'Procesando...' : confirmLabel}
           </AlertDialogAction>
