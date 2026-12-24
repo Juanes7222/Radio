@@ -1,5 +1,5 @@
 import type { AppError as AppErrorRow, Prisma } from "@prisma/client";
-import type { TelemetryRecentError, TelemetrySnapshot } from "@radio/types";
+import { DATA_POLICY_VERSION, type DiagnosticError, type TelemetryRecentError, type TelemetrySnapshot } from "@radio/types";
 import { prisma } from "../../infrastructure/database/prisma";
 import { AppError } from "../../shared/errors/app-error";
 import { getStationTime } from "../../shared/utils/date";
@@ -21,12 +21,8 @@ export interface ActivityInput {
   readonly platform: string | null;
 }
 
-export interface ErrorInput {
-  readonly deviceId: string | null;
-  readonly message: string;
-  readonly stack: string | null;
-  readonly appVersion: string | null;
-  readonly platform: string | null;
+export interface ErrorInput extends ActivityInput {
+  readonly category: DiagnosticError;
 }
 
 const RECENT_ERRORS_LIMIT = 20;
@@ -65,48 +61,37 @@ function buildErrorWhere(filters: ErrorFilters): Prisma.AppErrorWhereInput {
 export async function recordActivity(input: ActivityInput): Promise<string> {
   const day = getStationTime().dayKey;
 
-  await prisma.deviceActivity.upsert({
-    where: { deviceId_day: { deviceId: input.deviceId, day } },
-    create: {
-      deviceId: input.deviceId,
-      day,
-      appVersion: input.appVersion,
-      platform: input.platform,
-    },
-    update: {
-      appVersion: input.appVersion,
-      platform: input.platform,
-    },
+  await prisma.$transaction(async (tx) => {
+    await checkDiagnosticsConsent(tx, input.deviceId);
+    await tx.deviceActivity.upsert({
+      where: { deviceId_day: { deviceId: input.deviceId, day } },
+      create: { ...input, day },
+      update: { appVersion: input.appVersion, platform: input.platform },
+    });
   });
 
   return day;
 }
 
-/**
- * Groups a JavaScript failure by fingerprint. The message and the stack of the
- * first occurrence are kept: later occurrences are the same failure with a
- * different call site, and overwriting them would make triage harder.
- */
-export async function recordError(input: ErrorInput): Promise<void> {
-  const fingerprint = fingerprintError(input.message, input.stack);
+async function checkDiagnosticsConsent(tx: Prisma.TransactionClient, deviceId: string): Promise<void> {
+  const result = await tx.device.updateMany({
+    where: { deviceId, diagnosticsConsentVersion: DATA_POLICY_VERSION },
+    data: { lastSeen: new Date() },
+  });
+  if (result.count === 0) throw new AppError(403, "Los diagnósticos están desactivados.");
+}
 
-  await prisma.appError.upsert({
-    where: { fingerprint },
-    create: {
-      fingerprint,
-      message: input.message,
-      stack: input.stack,
-      appVersion: input.appVersion,
-      platform: input.platform,
-      deviceId: input.deviceId,
-    },
-    update: {
-      occurrences: { increment: 1 },
-      lastSeenAt: new Date(),
-      appVersion: input.appVersion,
-      platform: input.platform,
-      deviceId: input.deviceId,
-    },
+export async function recordError(input: ErrorInput): Promise<void> {
+  const { category, appVersion, platform } = input;
+  const fingerprint = fingerprintError(JSON.stringify([category, platform, appVersion]), null);
+
+  await prisma.$transaction(async (tx) => {
+    await checkDiagnosticsConsent(tx, input.deviceId);
+    await tx.appError.upsert({
+      where: { fingerprint },
+      create: { fingerprint, message: category, appVersion, platform },
+      update: { occurrences: { increment: 1 }, lastSeenAt: new Date() },
+    });
   });
 }
 

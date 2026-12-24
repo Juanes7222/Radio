@@ -23,15 +23,15 @@ router.post("/", async (req: Request, res: Response) => {
   try {
     const entry = await createFeedback(validation.data);
 
+    res.setHeader("Cache-Control", "no-store");
     res.status(201).json({
       id: entry.id,
+      deletionCode: entry.deletionCode,
       categoria: entry.categoria,
       createdAt: entry.createdAt,
     });
-  } catch (err) {
-    logger.error("FeedbackRoutes", "Error creating feedback message", {
-      error: err instanceof Error ? err.message : String(err),
-    });
+  } catch {
+    logger.error("FeedbackRoutes", "Error creating feedback message");
     res.status(500).json({ error: "Error al guardar el mensaje" });
   }
 });

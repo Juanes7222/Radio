@@ -1,16 +1,19 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
+import { DATA_POLICY_VERSION, isDiagnosticError, type DiagnosticError } from '@radio/types';
 import { BACKEND_URL } from '@/constants/api';
-import { getDeviceId } from '@/lib/device';
+import { getExistingInstallation, getInstallation } from '@/lib/device';
+import { privacyRequest } from '@/lib/privacyRequest';
 import {
   createSessionDeduper,
-  errorDedupeKey,
   shouldReportOpen,
   stationDay,
 } from '@/lib/telemetry';
 
 const LAST_OPEN_DAY_KEY = '@radio/telemetryLastOpenDay';
+const DIAGNOSTICS_KEY = '@radio/diagnostics';
+const REVOCATION_KEY = '@radio/diagnosticsRevocationPending';
 const REQUEST_TIMEOUT_MS = 8000;
 
 interface ErrorUtilsLike {
@@ -28,21 +31,69 @@ function currentAppVersion(): string {
   return Constants.expoConfig?.version ?? '0.0.0';
 }
 
-async function post(path: string, body: unknown): Promise<void> {
+export async function readDiagnosticsEnabled(): Promise<boolean> {
+  return (await AsyncStorage.getItem(DIAGNOSTICS_KEY)) === DATA_POLICY_VERSION;
+}
+
+let pendingDiagnosticsPreference = Promise.resolve();
+
+export function setDiagnosticsEnabled(enabled: boolean): Promise<void> {
+  const saved = pendingDiagnosticsPreference.then(() => saveDiagnosticsPreference(enabled));
+  pendingDiagnosticsPreference = saved.catch(() => {});
+  return saved;
+}
+
+async function saveDiagnosticsPreference(enabled: boolean): Promise<void> {
+  if (!enabled) {
+    await AsyncStorage.setItem(REVOCATION_KEY, 'true');
+    await AsyncStorage.multiRemove([DIAGNOSTICS_KEY, LAST_OPEN_DAY_KEY]);
+  }
+  const installation = enabled ? await getInstallation() : await getExistingInstallation();
+  if (installation) {
+    const response = await privacyRequest('/privacy/diagnostics', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'x-installation-token': installation.token },
+      body: JSON.stringify({ deviceId: installation.deviceId, enabled, adult: enabled, policyVersion: DATA_POLICY_VERSION }),
+    });
+    if (!response.ok) throw new Error('Diagnostics preference not saved');
+  }
+  await AsyncStorage.removeItem(REVOCATION_KEY);
+  if (enabled) {
+    await AsyncStorage.setItem(DIAGNOSTICS_KEY, DATA_POLICY_VERSION);
+    void reportAppOpen();
+  }
+}
+
+export function clearDiagnosticsPreference(): Promise<void> {
+  return AsyncStorage.multiRemove([DIAGNOSTICS_KEY, REVOCATION_KEY, LAST_OPEN_DAY_KEY]);
+}
+
+export async function retryDiagnosticsRevocation(): Promise<void> {
+  const retry = pendingDiagnosticsPreference.then(async () => {
+    if (await AsyncStorage.getItem(REVOCATION_KEY)) await saveDiagnosticsPreference(false);
+  });
+  pendingDiagnosticsPreference = retry.catch(() => {});
+  await retry;
+}
+
+async function post(path: string, data: Record<string, unknown>): Promise<boolean> {
+  if (!(await readDiagnosticsEnabled())) return false;
+  const installation = await getExistingInstallation();
+  if (!installation) return false;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
     const response = await fetch(`${BACKEND_URL}/api/telemetry/${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json', 'x-installation-token': installation.token },
+      body: JSON.stringify({
+        ...data, deviceId: installation.deviceId, appVersion: currentAppVersion(), platform: Platform.OS,
+      }),
       signal: controller.signal,
     });
 
-    if (!response.ok) {
-      throw new Error(`backend responded ${response.status}`);
-    }
+    return response.ok;
   } finally {
     clearTimeout(timeout);
   }
@@ -60,28 +111,19 @@ export async function reportAppOpen(): Promise<void> {
 
     if (!shouldReportOpen(lastReportedDay, today)) return;
 
-    await post('open', {
-      deviceId: await getDeviceId(),
-      appVersion: currentAppVersion(),
-      platform: Platform.OS,
-    });
-    await AsyncStorage.setItem(LAST_OPEN_DAY_KEY, today);
-  } catch (error) {
-    console.warn('[Telemetry] app open not reported:', error);
+    if (await post('open', {}) && await readDiagnosticsEnabled()) {
+      await AsyncStorage.setItem(LAST_OPEN_DAY_KEY, today);
+    }
+  } catch {
+    // A later foreground session retries the daily report.
   }
 }
 
-async function sendError(message: string, stack: string | null): Promise<void> {
+async function sendError(category: DiagnosticError): Promise<boolean> {
   try {
-    await post('error', {
-      deviceId: await getDeviceId(),
-      message,
-      stack,
-      appVersion: currentAppVersion(),
-      platform: Platform.OS,
-    });
-  } catch (error) {
-    console.warn('[Telemetry] error not reported:', error);
+    return await post('error', { category });
+  } catch {
+    return false;
   }
 }
 
@@ -102,11 +144,10 @@ export function installErrorReporting(): void {
 
   errorUtils.setGlobalHandler((error: Error, isFatal?: boolean) => {
     try {
-      const message = error?.message ?? String(error);
-      const stack = error?.stack ?? null;
-
-      if (shouldSend(errorDedupeKey(message, stack))) {
-        void sendError(message, stack);
+      const name: unknown = error?.name;
+      const category = isDiagnosticError(name) ? name : 'Error';
+      if (shouldSend(category)) {
+        void sendError(category);
       }
     } finally {
       previousHandler(error, isFatal);

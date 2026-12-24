@@ -124,7 +124,7 @@ Abrir la captura en [Perfetto](https://ui.perfetto.dev/), buscar el proceso de l
 
 Mantener desactivadas grabaciones y capturas de pantalla. Excluir peticiones de oración, comentarios, búsquedas, textos de lectura, tokens, identificadores y cuerpos de HTTP. Usar nombres de ruta fijos, duraciones, estado de red y versión. Revisar la carga real que sale del equipo antes de habilitar telemetría y fijar muestreo y retención.
 
-El piloto de [Sentry Application Metrics](https://docs.sentry.io/platforms/react-native/metrics/) registra únicamente distribuciones `radio.mobile.*`. En un build release, configurar `EXPO_PUBLIC_PERFORMANCE_SENTRY_DSN` y `EXPO_PUBLIC_PERFORMANCE_ENV=staging` para activarlo. Muestrea el 5 % de los procesos y emite hasta 20 observaciones por tipo. Las etiquetas son plataforma, versión de app, actualización instalada y, si corresponde, tipo de intento y resultado. La sesión de Sentry, la recogida de errores, la instrumentación automática y las integraciones nativas están deshabilitadas en este piloto. El flujo de reporte de errores existente y Android vitals siguen cubriendo sus áreas habituales. Para producción, configurar el DSN y el ambiente de producción después de verificar la recepción y el coste en staging.
+El piloto de Sentry se retiró del build actual. Las medidas detalladas de rendimiento se pueden consultar localmente con las herramientas de desarrollo. Los diagnósticos remotos de la emisora requieren autorización en Privacidad y datos y registran aperturas y categorías de errores de JavaScript. Android vitals sigue disponible en Play Console.
 
 ## Resultado de la ejecución local
 

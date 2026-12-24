@@ -27,7 +27,7 @@ import { PrayerAnswersProvider } from '@/hooks/usePrayerAnswers';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { useOffline } from '@/hooks/useOffline';
 import { useNotificationNavigation } from '@/hooks/useNotificationNavigation';
-import { ensureNotificationChannels, registerDevice, updateFCMToken } from '@/lib/device';
+import { ensureNotificationChannels, syncPushPermission, updateFCMToken } from '@/lib/device';
 import { NoticeOverlay } from '@/components/NoticeOverlay';
 import { MaintenanceScreen } from '@/components/MaintenanceScreen';
 import { ServiceNotice } from '@/components/ServiceNotice';
@@ -36,8 +36,7 @@ import { BACKEND_URL } from '@/constants/api';
 import { SERVICE_MESSAGES } from '@radio/types';
 import { PerfOverlay } from '@/components/PerfOverlay';
 import { initPerf, markStartupStage } from '@/lib/perf';
-import { installPerformanceReporting } from '@/lib/performanceReporting';
-import { installErrorReporting, reportAppOpen } from '@/lib/telemetryClient';
+import { installErrorReporting, reportAppOpen, retryDiagnosticsRevocation } from '@/lib/telemetryClient';
 import { StationEventSource } from '@/lib/ssePolyfill';
 
 // Polyfill global EventSource para useAzuraCast (packages/api usa EventSource global)
@@ -50,7 +49,6 @@ if (typeof globalThis.EventSource === 'undefined') {
 
 SplashScreen.preventAutoHideAsync();
 initPerf();
-installPerformanceReporting();
 // Installed before the first render so a failure during startup is reported.
 installErrorReporting();
 
@@ -111,16 +109,19 @@ export default function RootLayout() {
 
   useEffect(() => {
     void reportAppOpen();
-    // Android needs the channel before acquiring the push token.
-    void ensureNotificationChannels()
-      .then(registerDevice)
-      .then(() => markStartupStage('device_registration_finished'))
-      .catch((error) => console.warn('[Device] background registration failed:', error));
+    void ensureNotificationChannels();
+    void syncPushPermission().catch(() => {});
+    void retryDiagnosticsRevocation().catch(() => {});
   }, []);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       setForeground(state === 'active');
+      if (state === 'active') {
+        void syncPushPermission().catch(() => {});
+        void retryDiagnosticsRevocation().catch(() => {});
+        void reportAppOpen();
+      }
     });
     return () => subscription.remove();
   }, []);
@@ -147,7 +148,7 @@ export default function RootLayout() {
     const sub = Notifications.addPushTokenListener((tokenData) => {
       const token = tokenData.data;
       if (token && typeof token === 'string') {
-        updateFCMToken(token);
+        void updateFCMToken(token).catch(() => {});
       }
     });
     return () => sub.remove();

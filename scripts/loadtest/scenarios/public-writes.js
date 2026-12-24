@@ -20,6 +20,7 @@ function requireEnv(name) {
 
 const marker = requireEnv("K6_MARKER");
 const categoria = requireEnv("K6_FEEDBACK_CATEGORY");
+const policyVersion = requireEnv("K6_DATA_POLICY_VERSION");
 const baseUrl = (config.path === "origin" ? config.originUrl : config.baseUrl).replace(/\/$/, "");
 const jsonHeaders = { headers: { "Content-Type": "application/json" } };
 
@@ -39,15 +40,15 @@ function postPrayer(payload) {
 
 export default function () {
   if (__VU === 1 && __ITER === 0) {
-    const invalid = postPrayer(invalidPrayerPayload(marker));
+    const invalid = postPrayer(invalidPrayerPayload(marker, policyVersion));
     check(invalid, {
       "prayer without request is rejected": (result) => result.status === 400,
       "validator names the missing field": (result) =>
-        (result.body ?? "").includes("La peticion es obligatoria"),
+        (result.body ?? "").includes("Escribe una petición"),
     });
   }
 
-  const payloads = buildWritePayload(marker, categoria);
+  const payloads = buildWritePayload(marker, categoria, policyVersion);
   const prayer = postPrayer(payloads.prayer);
   check(prayer, { "prayer created": (result) => result.status === 201 });
 

@@ -202,6 +202,63 @@ if [[ "$ASSUME_YES" != "true" ]]; then
   [[ "$confirm" == "RESTORE" ]] || { echo "Aborted."; exit 1; }
 fi
 
+# Reconcile against the latest stopped database before making a backup live.
+# A restored snapshot must not revive submissions or installation data removed
+# after the snapshot, or re-enable a preference that was since revoked.
+reconcile_privacy() {
+  local current_db=$1
+  local restored_db=$2
+  local current_sql_path
+  current_sql_path=${current_db//\'/\'\'}
+  local table
+  {
+    printf 'PRAGMA foreign_keys = ON;\nATTACH DATABASE '\''%s'\'' AS current;\nBEGIN IMMEDIATE;\n' "$current_sql_path"
+    for table in prayer_requests feedback_messages device_activity app_errors devices; do
+      if [[ "$(sqlite3 -readonly "$current_db" "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='$table';")" == "1" &&
+            "$(sqlite3 -readonly "$restored_db" "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='$table';")" == "1" ]]; then
+        printf 'DELETE FROM main.%s AS restored WHERE NOT EXISTS (SELECT 1 FROM current.%s AS live WHERE live.id = restored.id);\n' "$table" "$table"
+        if [[ "$table" == "app_errors" ]]; then
+          printf 'UPDATE main.app_errors AS restored SET device_id = live.device_id FROM current.app_errors AS live WHERE live.id = restored.id;\n'
+        fi
+      fi
+    done
+    if [[ "$(sqlite3 -readonly "$current_db" "SELECT count(*) FROM pragma_table_info('app_notices') WHERE name='audience_device_ids';")" == "1" &&
+          "$(sqlite3 -readonly "$restored_db" "SELECT count(*) FROM pragma_table_info('app_notices') WHERE name='audience_device_ids';")" == "1" ]]; then
+      cat <<'SQL'
+UPDATE main.app_notices AS restored
+SET audience_device_ids = (
+  SELECT json_group_array(recipient.value)
+  FROM json_each(restored.audience_device_ids) AS recipient
+  WHERE EXISTS (SELECT 1 FROM current.devices WHERE deviceId = recipient.value)
+)
+WHERE restored.audience = 'devices' AND json_valid(restored.audience_device_ids);
+SQL
+    fi
+    if [[ "$(sqlite3 -readonly "$current_db" "SELECT count(*) FROM pragma_table_info('devices') WHERE name='push_consent_at';")" == "1" &&
+          "$(sqlite3 -readonly "$restored_db" "SELECT count(*) FROM pragma_table_info('devices') WHERE name='push_consent_at';")" == "1" ]]; then
+      cat <<'SQL'
+UPDATE main.devices AS restored
+SET fcmToken = live.fcmToken,
+    push_consent_at = live.push_consent_at,
+    push_consent_version = live.push_consent_version,
+    diagnostics_consent_at = live.diagnostics_consent_at,
+    diagnostics_consent_version = live.diagnostics_consent_version,
+    subscriptions = live.subscriptions,
+    local_reminders_enabled = live.local_reminders_enabled,
+    zoneId = live.zoneId,
+    zone_source = live.zone_source,
+    zone_assigned_at = live.zone_assigned_at,
+    zone_region = live.zone_region,
+    zone_country = live.zone_country,
+    last_ip = live.last_ip,
+    last_ip_at = live.last_ip_at
+FROM current.devices AS live WHERE live.id = restored.id;
+SQL
+    fi
+    printf 'COMMIT;\n'
+  } | sqlite3 -batch -bail "$restored_db"
+}
+
 REPLACEMENT_DB="$(mktemp "$(dirname "$DB_FILE")/.restore.XXXXXX")"
 cat "$WORK/payload/dev.db" > "$REPLACEMENT_DB"
 
@@ -222,6 +279,7 @@ if [[ -f "$DB_FILE" ]]; then
   sqlite3 "$DB_FILE" ".backup '$SAFETY/dev.db'"
   [[ "$(sqlite3 "$SAFETY/dev.db" 'PRAGMA integrity_check;')" == "ok" ]] \
     || { error "Integrity check failed on the pre-restore snapshot."; exit 1; }
+  reconcile_privacy "$SAFETY/dev.db" "$REPLACEMENT_DB"
   [[ "$(sqlite3 "$DB_FILE" 'PRAGMA wal_checkpoint(TRUNCATE);')" == '0|'* ]] \
     || { error "Could not checkpoint the current database. Stop all SQLite writers before restoring."; exit 1; }
   chmod --reference="$DB_FILE" "$REPLACEMENT_DB"

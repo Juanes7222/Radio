@@ -8,9 +8,11 @@ import {
   FEEDBACK_CATEGORY_LABELS,
   FEEDBACK_LIMITS,
   FEEDBACK_MIN_MENSAJE,
+  SUBMISSION_CONSENT,
   type FeedbackCategory,
 } from '@radio/types';
 import { DataConsent } from '@/components/feedback/DataConsent';
+import { SubmissionCode } from '@/components/feedback/SubmissionCode';
 import { Button } from '@/components/ui/button';
 import { API_BASE_URL } from '@/config';
 
@@ -99,6 +101,7 @@ export default function OpinionesPage() {
   const [attempted, setAttempted] = useState(false);
   const [status, setStatus] = useState<'editing' | 'sending' | 'sent'>('editing');
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [deletionCode, setDeletionCode] = useState('');
   const sending = status === 'sending';
   const tooShort = message.trim().length < FEEDBACK_MIN_MENSAJE;
   const invalidMessage = attempted && tooShort;
@@ -124,7 +127,7 @@ export default function OpinionesPage() {
       mensaje: message.trim(),
       nombre: data.get('nombre')?.toString().trim() || undefined,
       contacto: data.get('contacto')?.toString().trim() || undefined,
-      consent: true,
+      ...SUBMISSION_CONSENT,
     });
     if (!result.success) {
       setSubmitError(result.errorMessage);
@@ -133,6 +136,7 @@ export default function OpinionesPage() {
     }
 
     setMessage('');
+    setDeletionCode(result.deletionCode);
     setConsent(false);
     setAttempted(false);
     setStatus('sent');
@@ -148,6 +152,7 @@ export default function OpinionesPage() {
         <p className="mt-4 leading-relaxed text-muted-foreground">
           Gracias por escribirnos. Tu mensaje ya está en la bandeja del equipo de la emisora.
         </p>
+        <SubmissionCode code={deletionCode} />
         <Button className="mt-7 rounded-xl px-6" onClick={() => setStatus('editing')}>Escribir otro mensaje</Button>
       </main>
     );
@@ -161,7 +166,7 @@ export default function OpinionesPage() {
           <ConversationMark />
         </div>
         <p className="mt-1 leading-relaxed text-muted-foreground sm:mt-2">
-          Tu mensaje es privado. Puedes escribirnos sin dar tu nombre.
+          El equipo de la emisora leerá tu mensaje en privado. El nombre y el contacto son opcionales. Envía solo datos propios y evita datos sensibles.
         </p>
       </header>
 
@@ -188,7 +193,7 @@ export default function OpinionesPage() {
           <ContactFields />
           <DataConsent inputRef={consentRef} checked={consent} onChange={setConsent}
             disabled={sending} invalid={attempted && !consent}>
-            Autorizo el uso de mis datos para gestionar mi mensaje y responderme si dejo mi contacto.
+            Confirmo que tengo 18 años o más y autorizo al equipo a gestionar mi mensaje y responderme si dejo mi contacto.
           </DataConsent>
           {submitError && <p role="alert" className="text-sm text-destructive">{submitError} Tu mensaje sigue aquí.</p>}
           <Button type="submit" className="min-h-12 w-full rounded-xl text-base font-semibold">

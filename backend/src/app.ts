@@ -28,6 +28,7 @@ import feedbackAdminRouter from "./modules/feedback/feedback.admin.routes";
 import devicesRouter from "./modules/devices/devices.routes";
 import { telemetryPublicRouter } from "./modules/telemetry/public.routes";
 import { telemetryAdminRouter } from "./modules/telemetry/admin.routes";
+import { privacyRouter } from "./modules/privacy/privacy.routes";
 import internalTestRouter from "./modules/internal/internalTest.routes";
 import scheduleCategoriesRouter from "./modules/schedule/category.routes";
 import programCatalogAdminRouter from "./modules/notifications/programCatalog.routes";
@@ -168,6 +169,7 @@ export function createApp(): Express {
   app.use("/api/devices", devicesRouter);
   app.use("/admin-api/devices", devicesAdminRouter);
   app.use("/api/telemetry", telemetryPublicRouter);
+  app.use("/api/privacy", privacyRouter);
   app.use("/admin-api/telemetry", telemetryAdminRouter);
   app.use("/admin-api/listeners", listenerHistoryRouter);
   app.use("/admin-api/rotations", rotationRouter);

@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Loader2, Send, ShieldCheck, X } from 'lucide-react';
+import { SUBMISSION_CONSENT, type SubmissionReceipt } from '@radio/types';
 import { DataConsent } from '@/components/feedback/DataConsent';
+import { SubmissionCode } from '@/components/feedback/SubmissionCode';
 import { Button } from '@/components/ui/button';
 import { API_BASE_URL } from '@/config';
 
@@ -32,6 +34,8 @@ export function PrayerRequestDialog({ isOpen, onClose }: PrayerRequestDialogProp
   const [name, setName] = useState('');
   const [request, setRequest] = useState('');
   const [consent, setConsent] = useState(false);
+  const [sensitiveConsent, setSensitiveConsent] = useState(false);
+  const [deletionCode, setDeletionCode] = useState('');
   const [attempted, setAttempted] = useState(false);
   const [status, setStatus] = useState<'editing' | 'sending' | 'sent' | 'failed'>('editing');
   const sending = status === 'sending';
@@ -50,6 +54,8 @@ export function PrayerRequestDialog({ isOpen, onClose }: PrayerRequestDialogProp
   function handleClose() {
     setAttempted(false);
     setConsent(false);
+    setSensitiveConsent(false);
+    setDeletionCode('');
     if (status === 'sent') setStatus('editing');
     onClose();
   }
@@ -72,16 +78,19 @@ export function PrayerRequestDialog({ isOpen, onClose }: PrayerRequestDialogProp
       const response = await fetch(`${API_BASE_URL}/api/prayer`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name.trim() || 'Sin nombre', request: request.trim() }),
+        body: JSON.stringify({ name: name.trim() || 'Sin nombre', request: request.trim(), ...SUBMISSION_CONSENT, sensitiveConsent }),
         signal: AbortSignal.timeout(20_000),
       });
       if (!response.ok) {
         setStatus('failed');
         return;
       }
+      const receipt = await response.json() as Partial<SubmissionReceipt>;
+      setDeletionCode(receipt.deletionCode ?? '');
       setName('');
       setRequest('');
       setConsent(false);
+      setSensitiveConsent(false);
       setAttempted(false);
       setStatus('sent');
     } catch {
@@ -96,11 +105,12 @@ export function PrayerRequestDialog({ isOpen, onClose }: PrayerRequestDialogProp
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={handleClose}
-      {...{ closedby: 'any' }}
+      onCancel={event => { if (sending) event.preventDefault(); }}
+      {...{ closedby: sending ? 'none' : 'any' }}
       className="prayer-dialog m-auto max-h-[94dvh] w-[calc(100%-1.5rem)] max-w-xl overflow-y-auto rounded-2xl border border-border bg-background p-5 text-foreground shadow-xl sm:px-9 sm:py-7"
     >
       <form method="dialog" className="absolute right-2 top-2">
-        <button type="submit" aria-label="Cerrar" className="grid place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground">
+        <button type="submit" aria-label="Cerrar" disabled={sending} className="grid place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground">
           <X className="size-5" aria-hidden />
         </button>
       </form>
@@ -111,6 +121,7 @@ export function PrayerRequestDialog({ isOpen, onClose }: PrayerRequestDialogProp
             Petición recibida
           </h1>
           <p className="mt-3 text-muted-foreground">Gracias por confiar en nosotros. Oraremos por ti.</p>
+          <SubmissionCode code={deletionCode} />
           <form method="dialog" className="mt-7">
             <Button type="submit" className="px-8">Listo</Button>
           </form>
@@ -128,6 +139,7 @@ export function PrayerRequestDialog({ isOpen, onClose }: PrayerRequestDialogProp
                 ref={requestRef}
                 required
                 rows={3}
+                maxLength={500}
                 placeholder="¿Por qué podemos orar contigo?"
                 className="listener-field mt-2 min-h-28 resize-y"
                 value={request}
@@ -143,18 +155,24 @@ export function PrayerRequestDialog({ isOpen, onClose }: PrayerRequestDialogProp
               )}
               <p id={`${requestId}-hint`} className="mt-2 flex gap-2 text-sm leading-relaxed text-muted-foreground">
                 <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
-                Evita compartir datos sensibles o información de otras personas.
+                El equipo autorizado leerá tu mensaje. Puedes pedir oración sin dar datos sensibles. Evita identificar a otras personas.
               </p>
             </div>
             <label className="block font-medium">
               Tu nombre <span className="text-sm font-normal text-muted-foreground">(opcional)</span>
-              <input autoComplete="name" placeholder="Puedes dejarlo en blanco"
+              <input autoComplete="name" maxLength={50} placeholder="Puedes dejarlo en blanco"
                 className="listener-field mt-2 font-normal" value={name}
                 onChange={event => setName(event.target.value)} disabled={sending} />
             </label>
+            <label className="flex min-h-11 items-start gap-3 text-sm leading-relaxed">
+              <input type="checkbox" checked={sensitiveConsent} disabled={sending}
+                onChange={event => setSensitiveConsent(event.target.checked)}
+                className="mt-0.5 size-5 shrink-0 accent-primary" />
+              <span>Si incluyo datos propios sobre mi salud o mis creencias, autorizo expresamente que el equipo los use para gestionar esta petición. Es opcional.</span>
+            </label>
             <DataConsent inputRef={consentRef} checked={consent} disabled={sending}
               onChange={setConsent} invalid={attempted && !consent}>
-              Acepto la política de tratamiento de datos y autorizo el uso de mis datos para gestionar esta petición de oración.
+              Confirmo que tengo 18 años o más y autorizo al equipo a tratar mis datos para gestionar y responder esta petición. Si no marco la casilla opcional, enviaré el texto sin datos sensibles.
             </DataConsent>
             {status === 'failed' && (
               <p role="alert" className="text-sm text-destructive">

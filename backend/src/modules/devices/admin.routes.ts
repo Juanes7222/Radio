@@ -1,4 +1,5 @@
 import { Router, type Request, type Response } from "express";
+import { DATA_POLICY_VERSION } from "@radio/types";
 import { prisma } from "../../infrastructure/database/prisma";
 import { requireAuth, requirePermission } from "../auth/auth.middleware";
 import { normalizeSearch } from "../../shared/utils/sanitize";
@@ -259,7 +260,7 @@ router.put("/:deviceId/zone", requireAuth, requirePermission("devices"), async (
 
   try {
     const device = await prisma.device.update({
-      where: { deviceId },
+      where: { deviceId, ...(zoneId ? { pushConsentVersion: DATA_POLICY_VERSION } : {}) },
       data: {
         zoneId,
         zoneSource: zoneId ? "MANUAL" : null,
@@ -268,7 +269,6 @@ router.put("/:deviceId/zone", requireAuth, requirePermission("devices"), async (
         zoneCountry: null,
       },
     });
-    logger.info("DevicesAdmin", "Zone manually assigned", { deviceId, zoneId });
     res.json({
       deviceId: device.deviceId,
       zoneId: device.zoneId,
@@ -278,7 +278,7 @@ router.put("/:deviceId/zone", requireAuth, requirePermission("devices"), async (
   } catch (err) {
     const error = err as { code?: string };
     if (error.code === "P2025") {
-      res.status(404).json({ error: "Dispositivo no encontrado" });
+      res.status(404).json({ error: "El dispositivo no está disponible para esta asignación de zona." });
       return;
     }
     logger.error("DevicesAdmin", "Error assigning zone", {
@@ -304,7 +304,6 @@ router.post("/send-notification", requireAuth, requirePermission("devices"), asy
         body: validation.input.body,
         audience: validation.input.audience,
         filters: JSON.stringify({
-          deviceIds: validation.input.deviceIds,
           zoneId: validation.input.zoneId,
           platform: validation.input.platform,
           program: validation.input.program,

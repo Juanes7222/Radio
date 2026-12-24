@@ -1,3 +1,5 @@
+import type { SubmissionConsent } from './privacy';
+
 export const FEEDBACK_CATEGORIES = {
   FELICITACION: 'FELICITACION',
   SUGERENCIA: 'SUGERENCIA',
@@ -50,12 +52,11 @@ export interface FeedbackMessage {
   updatedAt: string;
 }
 
-export interface CreateFeedbackPayload {
+export interface CreateFeedbackPayload extends SubmissionConsent {
   categoria: FeedbackCategory;
   mensaje: string;
   nombre?: string;
   contacto?: string;
-  consent: boolean;
 }
 
 export interface FeedbackUpdatePayload {

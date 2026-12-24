@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
+import { DATA_POLICY_VERSION } from "@radio/types";
 import { prisma } from "../../infrastructure/database/prisma";
 import { getFirebaseAdmin } from "../../infrastructure/firebase/firebase-admin";
 import { logger } from "../../shared/logger/logger";
@@ -14,6 +15,14 @@ const MAX_SUBSCRIPTION_LENGTH = 200;
 const recovering = new Set<string>();
 let recoveryWindowEnds = 0;
 
+router.get("/installation", asyncHandler(async (req, res) => {
+  const deviceId = req.headers["x-device-id"];
+  if (!requireInstallation(req, res, deviceId)) return;
+  const device = await prisma.device.findUnique({ where: { deviceId }, select: { id: true } });
+  res.setHeader("Cache-Control", "no-store");
+  res.sendStatus(device ? 204 : 404);
+}));
+
 /**
  * Best-effort zone auto-detection for devices that do not have a zone yet.
  * - Never overwrites an existing zoneId (MANUAL or previous AUTO).
@@ -27,15 +36,15 @@ async function assignZoneIfMissing(deviceId: string, ip: string | null, proxyCit
   try {
     const device = await prisma.device.findUnique({
       where: { deviceId },
-      select: { zoneId: true },
+      select: { zoneId: true, pushConsentVersion: true },
     });
-    if (!device || device.zoneId) return;
+    if (device?.pushConsentVersion !== DATA_POLICY_VERSION || device.zoneId) return;
 
     // Trusted proxy header has priority over IP lookup (only when
     // GEOIP_TRUST_PROXY_HEADERS=true, otherwise proxyCity is null).
     if (proxyCity) {
-      await prisma.device.update({
-        where: { deviceId },
+      await prisma.device.updateMany({
+        where: { deviceId, zoneId: null, pushConsentVersion: DATA_POLICY_VERSION },
         data: {
           zoneId: proxyCity,
           zoneSource: "CF",
@@ -44,7 +53,6 @@ async function assignZoneIfMissing(deviceId: string, ip: string | null, proxyCit
           zoneCountry: null,
         },
       });
-      logger.info("Devices", "Zone auto-assigned via trusted proxy", { deviceId, zone: proxyCity, source: "CF" });
       return;
     }
 
@@ -52,8 +60,8 @@ async function assignZoneIfMissing(deviceId: string, ip: string | null, proxyCit
     const result = await resolveZoneDetails(ip);
     if (!result) return;
 
-    await prisma.device.update({
-      where: { deviceId },
+    await prisma.device.updateMany({
+      where: { deviceId, zoneId: null, pushConsentVersion: DATA_POLICY_VERSION },
       data: {
         zoneId: result.city,
         zoneSource: result.source,
@@ -62,7 +70,6 @@ async function assignZoneIfMissing(deviceId: string, ip: string | null, proxyCit
         zoneCountry: result.country,
       },
     });
-    logger.info("Devices", "Zone auto-assigned", { deviceId, zone: result.city, source: result.source });
   } catch (err) {
     logger.warn("Devices", "Zone auto-assign failed", {
       error: err instanceof Error ? err.message : String(err),
@@ -153,33 +160,37 @@ router.post("/installation/confirm", asyncHandler(async (req, res) => {
 }));
 
 router.post("/", async (req, res) => {
-  const { deviceId, fcmToken, platform, appVersion } = req.body;
+  const { deviceId, fcmToken, platform, appVersion, pushEnabled, policyVersion, adult } =
+    (req.body ?? {}) as Record<string, unknown>;
 
   if (!requireInstallation(req, res, deviceId)) return;
 
-  const trimmedDeviceId = deviceId.trim();
-  const clientIp = getClientIp(req);
-  const proxyCity = getTrustedProxyCity(req);
+  const pushToken = typeof fcmToken === "string" && fcmToken.trim().length <= 4096 ? fcmToken.trim() : "";
+  if (pushEnabled === true && (!pushToken || adult !== true || policyVersion !== DATA_POLICY_VERSION)) {
+    res.status(400).json({ error: "Se requiere una autorización vigente para los avisos remotos." });
+    return;
+  }
+
+  const push = pushEnabled === true
+    ? { fcmToken: pushToken, pushConsentAt: new Date(), pushConsentVersion: DATA_POLICY_VERSION }
+    : pushEnabled === false
+      ? { fcmToken: null, pushConsentAt: null, pushConsentVersion: null, subscriptions: null, localRemindersEnabled: null,
+          zoneId: null, zoneSource: null, zoneAssignedAt: null, zoneRegion: null, zoneCountry: null,
+          lastIp: null, lastIpAt: null }
+      : {};
 
   try {
-    const device = await prisma.device.upsert({
-      where: { deviceId: trimmedDeviceId },
-      create: {
-        deviceId: trimmedDeviceId,
-        fcmToken: typeof fcmToken === "string" ? fcmToken : null,
-        platform: typeof platform === "string" ? platform : null,
-        appVersion: typeof appVersion === "string" ? appVersion : null,
-      },
-      update: {
-        fcmToken: typeof fcmToken === "string" ? fcmToken : undefined,
-        platform: typeof platform === "string" ? platform : undefined,
-        appVersion: typeof appVersion === "string" ? appVersion : undefined,
+    const device = await prisma.device.update({
+      where: { deviceId },
+      data: {
+        ...push,
+        platform: platform === "ANDROID" || platform === "IOS" ? platform : undefined,
+        appVersion: typeof appVersion === "string" && /^[\d.]{1,32}$/.test(appVersion) ? appVersion : undefined,
         lastSeen: new Date(),
       },
     });
 
-    logger.info("Devices", "Registered device", { deviceId: trimmedDeviceId });
-    void assignZoneIfMissing(trimmedDeviceId, clientIp, proxyCity);
+    if (pushEnabled === true) void assignZoneIfMissing(deviceId, getClientIp(req), getTrustedProxyCity(req));
     res.status(201).json({
       id: device.id,
       deviceId: device.deviceId,
@@ -188,6 +199,10 @@ router.post("/", async (req, res) => {
       lastSeen: device.lastSeen,
     });
   } catch (err) {
+    if ((err as { code?: string }).code === "P2025") {
+      res.sendStatus(404);
+      return;
+    }
     logger.error("Devices", "Error registering device", {
       error: err instanceof Error ? err.message : String(err),
     });
@@ -197,29 +212,26 @@ router.post("/", async (req, res) => {
 
 router.put("/:deviceId/token", async (req, res) => {
   const { deviceId } = req.params;
-  const { fcmToken } = req.body;
+  const { fcmToken } = req.body ?? {};
 
-  if (!fcmToken || typeof fcmToken !== "string" || fcmToken.trim().length === 0) {
+  if (typeof fcmToken !== "string" || fcmToken.trim().length === 0 || fcmToken.trim().length > 4096) {
     res.status(400).json({ error: "fcmToken es obligatorio" });
     return;
   }
 
   if (!requireInstallation(req, res, deviceId)) return;
 
-  const clientIp = getClientIp(req);
   try {
     const device = await prisma.device.update({
-      where: { deviceId },
+      where: { deviceId, pushConsentVersion: DATA_POLICY_VERSION },
       data: {
         fcmToken: fcmToken.trim(),
         lastSeen: new Date(),
       },
     });
 
-    logger.info("Devices", "Token updated", { deviceId });
-    void assignZoneIfMissing(deviceId, clientIp, getTrustedProxyCity(req));
     res.json({
-      deviceId: device.deviceId,
+      deviceId,
       lastSeen: device.lastSeen,
     });
   } catch (err) {
@@ -256,44 +268,28 @@ router.put("/:deviceId/subscriptions", async (req, res) => {
   const localReminders =
     typeof rawLocalReminders === "boolean" ? { localRemindersEnabled: rawLocalReminders } : {};
 
-  const trimmedDeviceId = deviceId.trim();
-  const clientIp = getClientIp(req);
-
   try {
-    const device = await prisma.device.upsert({
-      where: { deviceId: trimmedDeviceId },
-      create: {
-        deviceId: trimmedDeviceId,
-        subscriptions: JSON.stringify(subscriptions),
-        ...localReminders,
-      },
-      update: {
+    const device = await prisma.device.update({
+      where: { deviceId, pushConsentVersion: DATA_POLICY_VERSION },
+      data: {
         subscriptions: JSON.stringify(subscriptions),
         lastSeen: new Date(),
         ...localReminders,
       },
     });
 
-    logger.info("Devices", "Subscriptions updated", {
-      deviceId: trimmedDeviceId,
-      count: subscriptions.length,
-      ...localReminders,
-    });
-    void assignZoneIfMissing(trimmedDeviceId, clientIp, getTrustedProxyCity(req));
     res.json({
-      deviceId: device.deviceId,
+      deviceId,
       subscriptions,
       localRemindersEnabled: device.localRemindersEnabled,
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    const stack = err instanceof Error ? err.stack : undefined;
-    logger.error("Devices", "Error updating subscriptions", { error: msg, stack, deviceId: trimmedDeviceId });
-
-    if (msg.includes("no such column") || msg.includes("Unknown arg") || msg.includes("subscriptions")) {
-      logger.error("Devices", "Possible Migrations pending", { error: msg });
+    if ((err as { code?: string }).code === "P2025") {
+      res.sendStatus(404);
+      return;
     }
-    res.status(500).json({ error: "Error updating subscriptions", details: msg });
+    logger.error("Devices", "Error updating subscriptions");
+    res.status(500).json({ error: "Error al actualizar las suscripciones" });
   }
 });
 

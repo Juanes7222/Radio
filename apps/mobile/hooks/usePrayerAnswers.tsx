@@ -8,7 +8,7 @@ import React, {
 } from 'react';
 import { AppState } from 'react-native';
 import { BACKEND_URL } from '@/constants/api';
-import { getInstallation } from '@/lib/device';
+import { getExistingInstallation } from '@/lib/device';
 
 /**
  * An answer only changes when the team writes it, and the listener has no other
@@ -52,7 +52,12 @@ export function PrayerAnswersProvider({ children }: { children: React.ReactNode 
 
     const load = async () => {
       try {
-        const { deviceId, token } = await getInstallation();
+        const installation = await getExistingInstallation();
+        if (!installation) {
+          if (!disposed) setUnreadAnswerCount(0);
+          return;
+        }
+        const { deviceId, token } = installation;
         const response = await fetch(
           `${BACKEND_URL}/api/prayer/my/${encodeURIComponent(deviceId)}`,
           { headers: { 'x-installation-token': token } }

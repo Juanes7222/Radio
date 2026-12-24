@@ -2,11 +2,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { Alert, Linking, Platform } from 'react-native';
+import { DATA_POLICY_VERSION } from '@radio/types';
 import { BACKEND_URL } from '@/constants/api';
+import { privacyRequest } from '@/lib/privacyRequest';
 
 const DEVICE_ID_KEY = '@radio/deviceId';
 const FCM_TOKEN_KEY = '@radio/fcmToken';
 const INSTALLATION_KEY = '@radio/installation';
+const PUSH_ENABLED_KEY = '@radio/pushEnabled';
+const PUSH_REVOCATION_KEY = '@radio/pushRevocationPending';
 
 /**
  * Android channel every visible notification uses, local and server sent. It
@@ -16,42 +20,6 @@ const INSTALLATION_KEY = '@radio/installation';
  */
 export const NOTIFICATION_CHANNEL_ID = 'radio-announcements';
 const NOTIFICATION_CHANNEL_NAME = 'Avisos de la emisora';
-
-function generateUUID(): string {
-  const hex = '0123456789abcdef';
-  let uuid = '';
-  for (let i = 0; i < 36; i++) {
-    if (i === 8 || i === 13 || i === 18 || i === 23) {
-      uuid += '-';
-    } else if (i === 14) {
-      uuid += '4';
-    } else if (i === 19) {
-      uuid += hex[(Math.random() * 4) | 8];
-    } else {
-      uuid += hex[(Math.random() * 16) | 0];
-    }
-  }
-  return uuid;
-}
-
-let pendingDeviceId: Promise<string> | null = null;
-
-export function getDeviceId(): Promise<string> {
-  pendingDeviceId ??= loadDeviceId().catch((error: unknown) => {
-    pendingDeviceId = null;
-    throw error;
-  });
-  return pendingDeviceId;
-}
-
-async function loadDeviceId(): Promise<string> {
-  let deviceId = await AsyncStorage.getItem(DEVICE_ID_KEY);
-  if (!deviceId) {
-    deviceId = generateUUID();
-    await AsyncStorage.setItem(DEVICE_ID_KEY, deviceId);
-  }
-  return deviceId;
-}
 
 interface Installation {
   deviceId: string;
@@ -121,11 +89,18 @@ export function getInstallation(): Promise<Installation> {
 }
 
 async function loadInstallation(): Promise<Installation> {
-  const saved = await AsyncStorage.getItem(INSTALLATION_KEY);
-  if (saved) return readInstallation(JSON.parse(saved));
+  const saved = await getExistingInstallation();
+  if (saved) {
+    const response = await privacyRequest('/devices/installation', {
+      headers: { 'x-device-id': saved.deviceId, 'x-installation-token': saved.token },
+    });
+    if (response.ok) return saved;
+    if (response.status !== 404) throw new Error('Installation verification failed');
+    await clearInstallationStorage();
+  }
 
-  const deviceId = await getDeviceId();
-  const recovery = await recoverInstallation(deviceId);
+  const legacyDeviceId = await AsyncStorage.getItem(DEVICE_ID_KEY);
+  const recovery = legacyDeviceId ? await recoverInstallation(legacyDeviceId) : 'missing';
   let installation: Installation;
   if (typeof recovery === 'string') {
     const response = await requestInstallation('', {});
@@ -141,8 +116,40 @@ async function loadInstallation(): Promise<Installation> {
     [DEVICE_ID_KEY, installation.deviceId],
     [INSTALLATION_KEY, JSON.stringify(installation)],
   ]);
-  pendingDeviceId = Promise.resolve(installation.deviceId);
   return installation;
+}
+
+export async function getExistingInstallation(): Promise<Installation | null> {
+  const saved = await AsyncStorage.getItem(INSTALLATION_KEY);
+  return saved ? readInstallation(JSON.parse(saved)) : null;
+}
+
+export async function getInstallationForHistory(): Promise<Installation | null> {
+  const saved = await getExistingInstallation();
+  if (saved) return saved;
+  return (await AsyncStorage.getItem(DEVICE_ID_KEY)) ? getInstallation() : null;
+}
+
+export async function getInstallationForDeletion(): Promise<Installation | null> {
+  const saved = await getExistingInstallation();
+  if (saved) return saved;
+  const legacyDeviceId = await AsyncStorage.getItem(DEVICE_ID_KEY);
+  if (!legacyDeviceId) return null;
+  const recovered = await recoverInstallation(legacyDeviceId);
+  if (recovered === 'missing') return null;
+  if (recovered === 'unavailable') throw new Error('Old installation could not be verified');
+  return recovered;
+}
+
+function clearInstallationStorage(): Promise<void> {
+  return AsyncStorage.multiRemove([DEVICE_ID_KEY, INSTALLATION_KEY, FCM_TOKEN_KEY, PUSH_ENABLED_KEY, PUSH_REVOCATION_KEY]);
+}
+
+export async function clearInstallation(): Promise<void> {
+  const pushToken = await AsyncStorage.getItem(FCM_TOKEN_KEY);
+  await clearInstallationStorage();
+  pendingInstallation = null;
+  if (pushToken) await Notifications.unregisterForNotificationsAsync().catch(() => {});
 }
 
 // The push token does not require display notification permission (the token
@@ -213,70 +220,78 @@ export async function requestProgramNotificationAccess(): Promise<boolean> {
   return false;
 }
 
-export async function registerDevice(): Promise<void> {
-  try {
-    const { deviceId, token } = await getInstallation();
-    const fcmToken = await getFCMToken();
-
-    const response = await fetch(`${BACKEND_URL}/api/devices`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-installation-token': token },
-      body: JSON.stringify({
-        deviceId,
-        ...(fcmToken ? { fcmToken } : {}),
-        platform: Platform.OS === 'android' ? 'ANDROID' : 'IOS',
-        appVersion: Constants.expoConfig?.version ?? '1.0.0',
-      }),
-    });
-
-    if (response.ok) {
-      if (fcmToken) await AsyncStorage.setItem(FCM_TOKEN_KEY, fcmToken);
-      console.log('[Device] Registered successfully');
-    }
-  } catch (err) {
-    console.warn('[Device] Registration failed:', err);
-  }
+export async function readPushEnabled(): Promise<boolean> {
+  return (await AsyncStorage.getItem(PUSH_ENABLED_KEY)) === DATA_POLICY_VERSION;
 }
 
-// Android can emit several push-token events for the same token (app start,
-// each getDevicePushTokenAsync call, listener replay). Collapse them so the
-// backend only sees one request per real token change.
-let tokenUpdateInFlight: Promise<void> | null = null;
+let pendingPushPreference = Promise.resolve();
 
-export function updateFCMToken(newToken: string): Promise<void> {
-  return (async () => {
-    const existingToken = await AsyncStorage.getItem(FCM_TOKEN_KEY);
-    if (existingToken === newToken) return;
-    if (tokenUpdateInFlight) return tokenUpdateInFlight;
+function queuePushPreference(change: () => Promise<void>): Promise<void> {
+  const saved = pendingPushPreference.then(change);
+  pendingPushPreference = saved.catch(() => {});
+  return saved;
+}
 
-    tokenUpdateInFlight = (async () => {
-      try {
-        const { deviceId, token } = await getInstallation();
-        const response = await fetch(`${BACKEND_URL}/api/devices/${deviceId}/token`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json', 'x-installation-token': token },
-          body: JSON.stringify({ fcmToken: newToken }),
-        });
+export function setPushEnabled(enabled: boolean): Promise<void> {
+  return queuePushPreference(() => savePushPreference(enabled));
+}
 
-        if (response.ok) {
-          await AsyncStorage.setItem(FCM_TOKEN_KEY, newToken);
-          console.log('[Device] FCM token updated');
-        } else if (response.status === 404) {
-          // Device aún no existe en backend (fresh install o backend reiniciado)
-          // Fallback a registro completo para crear el documento
-          console.warn('[Device] Token update 404 -> fallback to registerDevice');
-          await AsyncStorage.removeItem(FCM_TOKEN_KEY);
-          await registerDevice();
-        } else {
-          console.warn('[Device] Token update failed:', response.status);
-        }
-      } catch (err) {
-        console.warn('[Device] Token update failed:', err);
-      } finally {
-        tokenUpdateInFlight = null;
-      }
-    })();
+async function savePushPreference(enabled: boolean): Promise<void> {
+  if (!enabled) {
+    await AsyncStorage.setItem(PUSH_REVOCATION_KEY, 'true');
+    await AsyncStorage.multiRemove([PUSH_ENABLED_KEY, FCM_TOKEN_KEY]);
+  }
+  const installation = enabled ? await getInstallation() : await getExistingInstallation();
+  if (installation) {
+    const fcmToken = enabled ? await getFCMToken() : null;
+    if (enabled && !fcmToken) throw new Error('Push token unavailable');
+    const response = await privacyRequest('/devices', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-installation-token': installation.token },
+      body: JSON.stringify({
+        deviceId: installation.deviceId,
+        fcmToken,
+        pushEnabled: enabled,
+        adult: enabled,
+        policyVersion: DATA_POLICY_VERSION,
+        platform: Platform.OS === 'android' ? 'ANDROID' : 'IOS',
+        appVersion: Constants.expoConfig?.version,
+      }),
+    });
+    if (!response.ok && (enabled || response.status !== 404)) throw new Error('Push preference not saved');
+    if (fcmToken) {
+      await AsyncStorage.multiSet([[FCM_TOKEN_KEY, fcmToken], [PUSH_ENABLED_KEY, DATA_POLICY_VERSION]]);
+    }
+  }
+  await AsyncStorage.removeItem(PUSH_REVOCATION_KEY);
+  if (!enabled && installation) await Notifications.unregisterForNotificationsAsync().catch(() => {});
+}
 
-    return tokenUpdateInFlight;
-  })();
+export function syncPushPermission(): Promise<void> {
+  return queuePushPreference(async () => {
+    if (await AsyncStorage.getItem(PUSH_REVOCATION_KEY)) {
+      await savePushPreference(false);
+      return;
+    }
+    if (!(await readPushEnabled())) return;
+    const permission = await Notifications.getPermissionsAsync();
+    if (permission.status !== 'granted') await savePushPreference(false);
+    else {
+      const token = await getFCMToken();
+      if (token) await updateFCMToken(token);
+    }
+  });
+}
+
+export async function updateFCMToken(newToken: string): Promise<void> {
+  if (!(await readPushEnabled()) || (await Notifications.getPermissionsAsync()).status !== 'granted') return;
+  if ((await AsyncStorage.getItem(FCM_TOKEN_KEY)) === newToken) return;
+  const installation = await getExistingInstallation();
+  if (!installation) return;
+  const response = await privacyRequest(`/devices/${installation.deviceId}/token`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'x-installation-token': installation.token },
+    body: JSON.stringify({ fcmToken: newToken }),
+  });
+  if (response.ok && await readPushEnabled()) await AsyncStorage.setItem(FCM_TOKEN_KEY, newToken);
 }

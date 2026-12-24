@@ -1,14 +1,11 @@
-// Minimal product telemetry. It lives in the same SQLite database as the
-// devices so retention can be computed without an external analytics service,
-// and it deliberately stores no personal data: a device identifier, the app
-// version, the platform and the calendar day.
+// Opt-in product telemetry. Daily activity is linked to the installation so
+// its owner can remove it by revoking consent or deleting the installation.
 
 // One row per device and station day. Keeping the day instead of a timestamp
 // makes the upsert idempotent and the retention query a plain set operation.
 model DeviceActivity {
   id         String   @id @default(uuid())
-  // No relation on purpose: the app can report before the device is
-  // registered, and a telemetry ping must never fail because of a missing row.
+  // A separate table lets the installation revoke this activity independently.
   deviceId   String   @map("device_id")
   // Station calendar day, YYYY-MM-DD.
   day        String
@@ -21,9 +18,8 @@ model DeviceActivity {
   @@map("device_activity")
 }
 
-// Unhandled JavaScript failures, grouped by fingerprint instead of stored per
-// occurrence. Native crashes and ANRs are not visible from JavaScript and are
-// covered by Android Vitals in Play Console.
+// Aggregate JavaScript failure categories. Stack and deviceId are nullable
+// legacy fields and are not populated by current reports.
 model AppError {
   id          String   @id @default(uuid())
   fingerprint String   @unique
@@ -31,8 +27,6 @@ model AppError {
   stack       String?
   appVersion  String?  @map("app_version")
   platform    String?
-  // Last device that reported this failure. Used for triage only, not as an
-  // identity: the same failure can come from several devices.
   deviceId    String?  @map("device_id")
   occurrences Int      @default(1)
   firstSeenAt DateTime @default(now()) @map("first_seen_at")

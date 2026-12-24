@@ -1,3 +1,4 @@
+import { DATA_POLICY_VERSION } from "@radio/types";
 import { prisma } from "../../infrastructure/database/prisma";
 import { normalizeSearch } from "../../shared/utils/sanitize";
 import { parseSubscriptions } from "../../shared/utils/subscriptions";
@@ -102,15 +103,14 @@ export async function getActiveNotices(ctx: NoticeFilters = {}) {
   let zoneId = ctx.zoneId;
   let platform = ctx.platform;
   if (ctx.deviceId && (!subscriptions || !zoneId)) {
-    const device = await (prisma as unknown as { device: { findUnique: (a: unknown) => Promise<never> } }).device.findUnique({
-      where: { deviceId: ctx.deviceId },
+    const device = await prisma.device.findUnique({
+      where: { deviceId: ctx.deviceId, pushConsentVersion: DATA_POLICY_VERSION },
       select: { subscriptions: true, zoneId: true, platform: true },
-    } as never) as { subscriptions: string | null; zoneId: string | null; platform: string | null } | null;
-    if (device) {
-      subscriptions = subscriptions ?? parseSubscriptions(device.subscriptions);
-      zoneId = zoneId ?? device.zoneId ?? undefined;
-      platform = platform ?? device.platform ?? undefined;
-    }
+    });
+    if (!device) return rows.filter((n) => n.audience === "all");
+    subscriptions = subscriptions ?? parseSubscriptions(device.subscriptions);
+    zoneId = zoneId ?? device.zoneId ?? undefined;
+    platform = platform ?? device.platform ?? undefined;
   }
 
   const enriched: NoticeFilters = { deviceId: ctx.deviceId, zoneId, platform, subscriptions };

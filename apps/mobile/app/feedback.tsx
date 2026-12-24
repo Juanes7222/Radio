@@ -21,9 +21,11 @@ import {
   FEEDBACK_CATEGORY_LABELS,
   FEEDBACK_LIMITS,
   FEEDBACK_MIN_MENSAJE,
+  SUBMISSION_CONSENT,
   type FeedbackCategory,
 } from '@radio/types';
 import { StationAction } from '@/components/station/StationAction';
+import { SubmissionCode } from '@/components/station/SubmissionCode';
 import { BACKEND_URL } from '@/constants/api';
 import { legalUrl } from '@/constants/legalDocuments';
 import { Entrances } from '@/constants/motion';
@@ -45,7 +47,7 @@ const CATEGORY_DETAILS: Record<FeedbackCategory, { icon: ComponentProps<typeof I
   PROBLEMA: { icon: 'warning-outline', prompt: 'Cuéntanos qué pasó y cuándo lo notaste.' },
 };
 const CONSENT_TEXT =
-  'Autorizo el tratamiento de los datos que escriba aquí, incluido mi nombre y mi contacto, para que la estación pueda responderme.';
+  'Confirmo que tengo 18 años o más y autorizo al equipo a gestionar mi mensaje y responderme si dejo mi contacto.';
 const POLICY_LABEL = 'política de tratamiento de datos';
 const CONSENT_ERROR = 'Autoriza el tratamiento de datos para enviar tu mensaje.';
 const RECEIPT_ENTRANCE = Entrances.enterBlock(0);
@@ -58,7 +60,8 @@ const INPUT_PROPS = {
 
 type EditableField = 'mensaje' | 'nombre' | 'contacto';
 type Submission =
-  | { status: 'idle' | 'sending' | 'sent' }
+  | { status: 'idle' | 'sending' }
+  | { status: 'sent'; deletionCode: string }
   | { status: 'failed'; detail: string };
 
 function getMessageError(message: string): string | null {
@@ -108,7 +111,6 @@ export default function FeedbackScreen() {
   const receiptRef = useRef<Text>(null);
 
   const sending = submission.status === 'sending';
-  const sent = submission.status === 'sent';
   const messageError = draft && validateMessage ? getMessageError(draft.mensaje) : null;
   const consentError = validateConsent && !acceptsDataTreatment;
   const remaining = FEEDBACK_LIMITS.mensaje - (draft?.mensaje.length ?? 0);
@@ -130,7 +132,7 @@ export default function FeedbackScreen() {
     const updated = { ...draftRef.current, ...changes };
     draftRef.current = updated;
     setDraft(updated);
-    saveFeedbackDraft(updated);
+    void saveFeedbackDraft(updated).catch(() => {});
   }
 
   function handleBack(): void {
@@ -170,7 +172,7 @@ export default function FeedbackScreen() {
         mensaje: current.mensaje.trim(),
         nombre: current.includeContact ? current.nombre.trim() || undefined : undefined,
         contacto: current.includeContact ? current.contacto.trim() || undefined : undefined,
-        consent: true,
+        ...SUBMISSION_CONSENT,
       });
 
       if (!result.success) {
@@ -179,10 +181,10 @@ export default function FeedbackScreen() {
       }
 
       success();
-      saveFeedbackDraft(null);
+      void saveFeedbackDraft(null).catch(() => {});
       draftRef.current = EMPTY_FEEDBACK_DRAFT;
       setDraft(EMPTY_FEEDBACK_DRAFT);
-      setSubmission({ status: 'sent' });
+      setSubmission({ status: 'sent', deletionCode: result.deletionCode });
     } catch {
       setSubmission({ status: 'failed', detail: 'Revisa tu conexión e inténtalo de nuevo.' });
     } finally {
@@ -215,7 +217,7 @@ export default function FeedbackScreen() {
         <Text style={styles.screenLabel}>Escríbenos</Text>
       </View>
 
-      {sent ? (
+      {submission.status === 'sent' ? (
         <ScrollView contentContainerStyle={[styles.receiptScroll, { paddingBottom: insets.bottom + Spacing.lg }]}>
           <Animated.View
             entering={reduceMotion ? undefined : RECEIPT_ENTRANCE}
@@ -234,6 +236,7 @@ export default function FeedbackScreen() {
               Mensaje recibido
             </Text>
             <Text style={styles.receiptBody}>Gracias por tomarte el tiempo de escribirle al equipo de La Voz de la Verdad.</Text>
+            <SubmissionCode code={submission.deletionCode} />
             <StationAction style={[styles.action, styles.actionPrimary, styles.receiptAction]} darkFocus onPress={handleBack} accessibilityRole="button">
               <Text style={styles.primaryText}>Volver a Estación</Text>
             </StationAction>
@@ -253,7 +256,7 @@ export default function FeedbackScreen() {
           <View style={styles.intro}>
             <View style={styles.introText}>
               <Text accessibilityRole="header" style={styles.title}>Queremos escucharte</Text>
-              <Text style={styles.body}>Escríbele directamente al equipo de la emisora.</Text>
+              <Text style={styles.body}>Solo el equipo de la emisora leerá tu mensaje. Envía datos propios y evita incluir datos sensibles.</Text>
             </View>
             {!singleColumn && <ConversationMark />}
           </View>

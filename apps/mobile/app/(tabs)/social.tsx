@@ -61,6 +61,12 @@ export default function StationScreen() {
 
         <View style={styles.legal}>
           <Text accessibilityRole="header" style={styles.legalHeading}>Documentos legales</Text>
+          <StationAction style={styles.legalRow} accessibilityRole="button" onPress={() => router.push('/privacy')}>
+            <View style={styles.legalText}>
+              <Text style={styles.legalTitle}>Privacidad y datos</Text>
+              <Text style={styles.legalNote}>Controla el envío y la eliminación de datos.</Text>
+            </View>
+          </StationAction>
           {Object.values(LEGAL_DOCUMENTS).map((document) => (
             <StationAction
               key={document.id}
@@ -69,7 +75,7 @@ export default function StationScreen() {
               accessibilityRole="link"
               accessibilityLabel={
                 document.requiredInApp
-                  ? `${document.label}. Consentimiento: se acepta al enviar una petición de oración.`
+                  ? `${document.label}. Se consulta al autorizar el tratamiento de datos.`
                   : document.label
               }
               accessibilityHint={`${document.note}. Se abre en el navegador`}

@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUp, ChevronDown, List } from 'lucide-react';
 import { Link } from 'react-router';
 import type { LegalDocument, LegalSection } from '@/legal/legal-docs';
 
 interface LegalDocPageProps {
   doc: LegalDocument;
+  children?: ReactNode;
 }
 
 const INLINE_LINK = /\[([^\]]+)\]\((\/[^)]+)\)/g;
@@ -130,7 +131,7 @@ function Contents({ doc }: LegalDocPageProps) {
   );
 }
 
-export default function LegalDocPage({ doc }: LegalDocPageProps) {
+export default function LegalDocPage({ doc, children }: LegalDocPageProps) {
   return (
     <main id="documento" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-7 outline-none [overflow-wrap:anywhere] sm:px-8 sm:py-12">
       <div className="mx-auto grid max-w-[68ch] gap-6 lg:max-w-none lg:grid-cols-[16rem_minmax(0,1fr)] lg:gap-x-16">
@@ -144,6 +145,7 @@ export default function LegalDocPage({ doc }: LegalDocPageProps) {
           {doc.sections.map((section, index) => (
             <DocumentSection key={section.heading} section={section} id={sectionId(index)} />
           ))}
+          {children}
           <a href="#documento" className="inline-flex min-h-11 items-center gap-2 font-medium text-primary hover:underline">
             <ArrowUp className="size-4" aria-hidden /> Volver al inicio del documento
           </a>

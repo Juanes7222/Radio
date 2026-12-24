@@ -11,6 +11,7 @@ import {
   type FeedbackStatusCounts,
 } from "@radio/types";
 import { prisma } from "../../infrastructure/database/prisma";
+import { issueSubmissionReceipt } from "../privacy/submission-consent";
 import type { FeedbackInput, Pagination } from "./feedback.validation";
 
 const CATEGORY_VALUES: readonly string[] = Object.values(FEEDBACK_CATEGORIES);
@@ -86,7 +87,8 @@ function emptyCounts(): FeedbackStatusCounts {
 
 export async function createFeedback(
   input: FeedbackInput
-): Promise<FeedbackMessage> {
+): Promise<FeedbackMessage & { deletionCode: string }> {
+  const { deletionCode, evidence } = issueSubmissionReceipt();
   const row = await prisma.feedbackMessage.create({
     data: {
       categoria: input.categoria,
@@ -94,9 +96,10 @@ export async function createFeedback(
       nombre: input.nombre,
       contacto: input.contacto,
       estado: "PENDIENTE",
+      ...evidence,
     },
   });
-  return toFeedbackMessage(row);
+  return { ...toFeedbackMessage(row), deletionCode };
 }
 
 export async function listFeedback(

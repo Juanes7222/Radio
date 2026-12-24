@@ -1,3 +1,4 @@
+import { DATA_POLICY_VERSION } from "@radio/types";
 import { prisma } from "../../infrastructure/database/prisma";
 import { logger } from "../../shared/logger/logger";
 import { resolveZoneDetails } from "./geoip.service";
@@ -65,7 +66,7 @@ export async function recalculateZones(
 
   const total = await prisma.device.count();
   const candidates = await prisma.device.findMany({
-    where: where as never,
+    where: { ...where, pushConsentVersion: DATA_POLICY_VERSION },
     select: {
       deviceId: true,
       zoneId: true,
@@ -130,7 +131,7 @@ export async function recalculateZones(
 
       if (!dryRun) {
         await prisma.device.update({
-          where: { deviceId: device.deviceId },
+          where: { deviceId: device.deviceId, pushConsentVersion: DATA_POLICY_VERSION },
           data: {
             zoneId: newZone,
             zoneSource: newSource,

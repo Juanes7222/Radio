@@ -1,3 +1,5 @@
+import { DATA_POLICY_VERSION } from "@radio/types";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../../infrastructure/database/prisma";
 import { sendPushToTokens } from "../../infrastructure/firebase/notification.service";
 import { normalizeSearch } from "../../shared/utils/sanitize";
@@ -37,8 +39,8 @@ interface DeviceWithToken {
   subscriptions: string | null;
 }
 
-function buildWhere(audience: PushAudience, input: PushCampaignInput) {
-  const where: Record<string, unknown> = { fcmToken: { not: null } };
+function buildWhere(audience: PushAudience, input: PushCampaignInput): Prisma.DeviceWhereInput {
+  const where: Prisma.DeviceWhereInput = { fcmToken: { not: null }, pushConsentVersion: DATA_POLICY_VERSION };
 
   switch (audience) {
     case "devices":
@@ -79,7 +81,7 @@ export async function sendPushCampaign(
   const where = buildWhere(input.audience, input);
 
   let devices: DeviceWithToken[] = await prisma.device.findMany({
-    where: where as never,
+    where,
     select: { deviceId: true, fcmToken: true, subscriptions: true },
   });
 
@@ -127,11 +129,11 @@ export async function previewPushCampaign(
 ): Promise<{ targeted: number }> {
   const where = buildWhere(input.audience, input);
 
-  let count = await prisma.device.count({ where: where as never });
+  let count = await prisma.device.count({ where });
 
   if (input.audience === "program" && input.program) {
     const devices = await prisma.device.findMany({
-      where: { fcmToken: { not: null }, subscriptions: { not: null } },
+      where: { ...where, subscriptions: { not: null } },
       select: { subscriptions: true },
     });
     count = devices.filter((device) =>

@@ -4,6 +4,10 @@ model PrayerRequest {
   device       Device?   @relation(fields: [deviceId], references: [deviceId])
   name         String
   request      String
+  consentVersion String? @map("consent_version")
+  consentAt      DateTime? @map("consent_at")
+  sensitiveConsent Boolean? @map("sensitive_consent")
+  deletionCodeHash String? @unique @map("deletion_code_hash")
   estado       String    @default("PENDIENTE")
   respuesta    String?
   answeredAt   DateTime?

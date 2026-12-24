@@ -1,4 +1,5 @@
 import cron from "node-cron";
+import { DATA_POLICY_VERSION } from "@radio/types";
 import { azuracastApi, STATION_ID } from "../azuracast/azuracast.client";
 import { prisma } from "../../infrastructure/database/prisma";
 import { sendPushToTokens } from "../../infrastructure/firebase/notification.service";
@@ -152,6 +153,7 @@ async function notifySubscribedDevices(program: UpcomingProgram): Promise<Delive
     where: {
       subscriptions: { not: null },
       fcmToken: { not: null },
+      pushConsentVersion: DATA_POLICY_VERSION,
       // Devices that schedule the reminder locally are skipped: pushing them
       // too would show the same reminder twice. Devices created before the
       // column existed stay NULL and keep receiving the server push.

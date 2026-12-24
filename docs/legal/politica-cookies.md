@@ -1,44 +1,23 @@
 # Política de Cookies y Almacenamiento Local
 
-**La Voz de la Verdad** · Última actualización: 1 de octubre de 2026
+**La Voz de la Verdad** · Última actualización: 24 de diciembre de 2026
 
-Esta página explica qué cookies y tecnologías de almacenamiento local utiliza nuestro sitio web y nuestra aplicación móvil, y cómo puedes controlarlas.
+Esta política explica qué guarda el sitio web o la app en tu dispositivo y cómo puedes controlarlo.
 
-## Qué son las cookies
+## Sitio web
 
-Las cookies son pequeños archivos de texto que los sitios web guardan en tu dispositivo al visitarlos, para recordar información de tu visita.
+Las cookies guardan información en el navegador. El sitio usa también almacenamiento local, almacenamiento de sesión y la caché de la aplicación web. Estos mecanismos mantienen preferencias de volumen y calidad, favoritos, avisos vistos, la opción de instalación y recursos de carga.
 
-## Cookies en este sitio web
-
-Este sitio web NO utiliza cookies de seguimiento, de publicidad ni de analítica externa. No usamos Google Analytics, Meta Pixel ni servicios de publicidad.
-
-En lugar de cookies, usamos almacenamiento local del navegador para:
-
-- Guardar la sesión del panel administrativo (solo personal autorizado de la emisora).
-- Recordar tus preferencias de reproducción: el volumen y la calidad del audio que elegiste.
-- Recordar qué canciones marcaste como favoritas y si activaste el aviso al volver a escucharlas.
-- Recordar qué avisos y encuestas ya viste, para no mostrártelos de nuevo.
-- Recordar que cerraste el aviso de instalación de la app, para no volver a mostrártelo.
-- Guardar en caché los recursos de la aplicación (service worker PWA) para que cargue más rápido.
-
-## Almacenamiento local de terceros en el sitio web
-
-Solo hay dos casos en los que un tercero puede guardar información en tu dispositivo, y en los dos hace falta una acción tuya: con solo visitar el sitio no ocurre ninguno.
-
-- El panel administrativo usa los servicios de autenticación de Google (Firebase), que pueden guardar sus propios datos localmente conforme a sus políticas. Esto ocurre únicamente si entras al panel, no al visitar el sitio público.
-- Cuando la emisora transmite en vivo, el sitio web muestra primero una portada propia y el reproductor solo se carga si pulsas el botón de reproducción. Hasta ese momento no se solicita nada a Facebook. Si lo pulsas, Facebook puede guardar cookies y otra información técnica de tu navegador.
-
-Puedes revisar y cambiar estas decisiones en cualquier momento: el enlace "Abrir en Facebook" te lleva a la transmisión sin pasar por nuestro reproductor, y si prefieres no ver el video en el sitio, puedes seguir escuchando la radio por el reproductor normal o desde la app.
+El panel administrativo guarda datos de sesión y puede guardar preferencias de interfaz. Firebase Authentication puede usar almacenamiento del navegador para la autenticación. El reproductor incrustado de Facebook se carga al activarlo. Facebook puede usar cookies y datos técnicos de tu navegador según su política.
 
 ## Aplicación móvil
 
-La aplicación móvil no usa cookies. Utiliza el almacenamiento propio de la app (AsyncStorage) para guardar en tu dispositivo:
+La app guarda localmente preferencias de lectura y escucha, favoritos, alarmas, avisos, temporizador, programas seleccionados y cachés de contenido. Si usas funciones que requieren identificación, guarda el identificador y la credencial de instalación. También conserva el estado de tus autorizaciones, el token tras activar avisos remotos y el día del último reporte de diagnóstico cuando corresponde.
 
-- Preferencias locales: suscripciones a programas, alarmas, temporizador de apagado, favoritos y calidad de audio.
-- Identificador de instalación y token de notificaciones (FCM).
+Opiniones guarda en el dispositivo un borrador con el texto y los datos de contacto que escribas, incluso antes del envío. El borrador se elimina al confirmar el envío o al usar la eliminación de datos de la instalación. La pantalla de oración puede recuperar y retirar un borrador local guardado por una versión anterior.
 
-Los datos personales que la app envía al servidor (como tu petición de oración o tus suscripciones) se tratan según la Política de Privacidad y la Política de Tratamiento de Datos Personales. Esta política se limita a las tecnologías de almacenamiento en tu dispositivo.
+## Cómo borrar o cambiar el almacenamiento
 
-## Cómo controlarlas
+En la web puedes borrar las cookies, los datos del sitio y la caché desde tu navegador. En la app puedes controlar los diagnósticos y los avisos remotos desde Privacidad y datos. Eliminar los datos de la instalación en esa pantalla retira su credencial y los borradores, además de los datos vinculados en la base activa. Para restablecer otras preferencias, usa los ajustes de almacenamiento del dispositivo.
 
-Puedes borrar el almacenamiento local del sitio desde la configuración de tu navegador y eliminar los datos de la aplicación desde la configuración del sistema o desinstalándola. Esto puede resetear algunas preferencias, pero no impide escuchar la radio.
+Para borrar un formulario ya enviado, usa su código en [Eliminar un envío](https://lavozverdad.com/info/data-treatment/#eliminar-datos). Para conocer el procedimiento y qué ocurre con las copias, consulta la [Política de Tratamiento de Datos Personales](politica-tratamiento-datos-personales.md).

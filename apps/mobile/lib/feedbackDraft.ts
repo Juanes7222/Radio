@@ -46,12 +46,14 @@ export async function loadFeedbackDraft(): Promise<FeedbackDraft> {
   }
 }
 
-export function saveFeedbackDraft(draft: FeedbackDraft | null): void {
-  pendingWrite = pendingWrite.then(async () => {
+export function saveFeedbackDraft(draft: FeedbackDraft | null): Promise<void> {
+  const write = pendingWrite.then(async () => {
     if (draft) {
       await AsyncStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
     } else {
       await AsyncStorage.removeItem(DRAFT_KEY);
     }
-  }).catch(() => {});
+  });
+  pendingWrite = write.catch(() => {});
+  return write;
 }

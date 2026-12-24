@@ -3,7 +3,7 @@ import { createContext, createElement, useContext, useState, useEffect, useCallb
 import { DeviceEventEmitter } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { normalizeTitle } from '@/lib/formatMedia';
-import { getInstallation } from '@/lib/device';
+import { getExistingInstallation, readPushEnabled } from '@/lib/device';
 import { BACKEND_URL } from '@/constants/api';
 
 export const SUBSCRIPTIONS_KEY = 'radio-program-subscriptions';
@@ -116,15 +116,18 @@ export async function setLocalRemindersEnabled(enabled: boolean): Promise<void> 
 
 let pendingServerSync = Promise.resolve();
 
-function syncSubscriptionsToServer(): Promise<void> {
+export function syncSubscriptionsToServer(): Promise<void> {
   pendingServerSync = pendingServerSync.then(writeSubscriptionsToServer);
   return pendingServerSync;
 }
 
 async function writeSubscriptionsToServer(): Promise<void> {
   try {
+    if (!(await readPushEnabled())) return;
+    const installation = await getExistingInstallation();
+    if (!installation) return;
     const subscriptions = await readStoredSubscriptions();
-    const { deviceId, token } = await getInstallation();
+    const { deviceId, token } = installation;
     const localRemindersEnabled = await readLocalRemindersEnabled();
     const response = await fetch(
       `${BACKEND_URL}/api/devices/${deviceId}/subscriptions`,

@@ -2,6 +2,10 @@ model Device {
   id            String    @id @default(uuid())
   deviceId      String    @unique
   fcmToken      String?
+  pushConsentAt DateTime? @map("push_consent_at")
+  pushConsentVersion String? @map("push_consent_version")
+  diagnosticsConsentAt DateTime? @map("diagnostics_consent_at")
+  diagnosticsConsentVersion String? @map("diagnostics_consent_version")
   platform      String?
   appVersion    String?
   subscriptions String? // JSON array of subscribed program titles

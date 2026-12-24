@@ -1,85 +1,54 @@
 # Política de Tratamiento de Datos Personales
 
-**La Voz de la Verdad** · Última actualización: 16 de agosto de 2026
+**La Voz de la Verdad** · Última actualización: 24 de diciembre de 2026
 
-De conformidad con la Ley 1581 de 2012 y sus decretos reglamentarios, La Voz de la Verdad presenta esta política de tratamiento de datos personales, aplicable a los datos recolectados a través de su página web, su aplicación móvil y sus demás canales.
+Esta política describe las finalidades, autorizaciones y procedimientos de La Voz de la Verdad conforme a la Ley 1581 de 2012 y el Decreto 1074 de 2015 de Colombia.
 
-## 1. Responsable del tratamiento
+## Responsable y atención
 
-Responsable del tratamiento: `[Nombre legal de la entidad responsable]`, identificada con NIT `[NIT de la entidad responsable]`, con domicilio en `[Dirección], Cartago, Valle del Cauca, Colombia`. Marca comercial: La Voz de la Verdad.
+El responsable es Iglesia Cristiana del Movimiento Misionero Mundial, NIT 830052488-4, con domicilio en Carrera 7 #13-35, Cartago, Valle del Cauca, Colombia. El equipo de La Voz de la Verdad recibe las solicitudes de protección de datos en lavozdelaverdad2008@gmail.com.
 
-Correo para consultas, reclamos y ejercicio de derechos: `[correo de contacto de la emisora]`. Canales adicionales: Facebook (facebook.com/lavozdelaverdad), Instagram (@iglesiacartagommm) y YouTube (@emisoralavozdelaverdad9188).
+## Datos y finalidades
 
-## 2. Definiciones
+Tratamos los datos según la función que uses.
 
-Las expresiones utilizadas en esta política tienen el significado previsto en la Ley 1581 de 2012. En particular:
+- Peticiones de oración. El texto y el nombre opcional permiten gestionar y responder la petición. En móvil se vincula la instalación para mostrar su historial, estado, respuesta y lectura.
+- Opiniones. La categoría y el mensaje permiten atender comentarios y consultas. El nombre y el contacto son opcionales y sirven para responder.
+- Datos de la instalación. El identificador y su credencial permiten mantener el historial y verificar el control de la instalación. Al activar diagnósticos, registramos el día de apertura, la plataforma, la versión y las categorías de fallos. Al activar avisos remotos, tratamos el token, suscripciones, última actividad y zona aproximada para enviar y segmentar avisos.
+- Conexión y seguridad. El servidor, el proxy y el streaming reciben datos técnicos de conexión y pueden registrar IP para operar y proteger el servicio. El panel administrativo trata datos de las cuentas de su personal para controlar el acceso.
 
-- **Dato personal**: cualquier información vinculada o que pueda asociarse a una persona natural determinada o determinable.
-- **Titular**: la persona natural cuyos datos personales son objeto de tratamiento.
-- **Tratamiento**: cualquier operación que se realice sobre los datos personales, como recolección, almacenamiento, uso, circulación o supresión.
-- **Responsable**: quien decide sobre el tratamiento. Para esta política, es la entidad indicada en el numeral 1.
-- **Autorización**: consentimiento previo, expreso e informado del titular para el tratamiento de sus datos.
+## Autorización, datos sensibles y menores
 
-## 3. Datos recolectados y finalidades
+Antes de guardar un formulario, verificamos su aceptación explícita y la declaración de mayoría de edad. Guardamos fecha y versión del aviso. Los diagnósticos y los avisos remotos se autorizan por separado desde Privacidad y datos, donde también puedes revocarlos.
 
-Recolectamos y tratamos los datos personales del siguiente modo:
+Una petición puede revelar datos sensibles, como información de salud o convicciones religiosas. Compartirlos es facultativo. Si decides incluir datos sensibles tuyos, marca la casilla adicional para autorizar expresamente su uso en la gestión de esa petición. La atención de una petición puede realizarse sin esos datos. Evita identificar a terceros y reserva los datos sensibles para el formulario de oración.
 
-- **Nombre y texto de la petición de oración**: gestión de la petición, respuesta al titular y contacto del equipo de la emisora para interceder.
-- **Identificador de instalación (deviceId)**: identificador persistente que asocia peticiones y preferencias a un mismo dispositivo, permite al titular consultar el estado de sus peticiones y controlar el envío de notificaciones. Puede asociarse indirectamente al titular cuando se vincula a sus peticiones.
-- **Token de notificaciones (FCM)**: enviar al titular las notificaciones que autoriza (respuesta a sus peticiones y avisos de programas).
-- **Suscripciones a programas**: enviar avisos de los programas elegidos por el titular.
-- **Sistema operativo y versión de la aplicación**: diagnóstico técnico y mejora del servicio.
-- **Dirección IP y datos técnicos de conexión**: los registros del servidor pueden incluir la dirección IP con fines de seguridad y prevención de abuso, con retención máxima de 30 días. La analítica de audiencia de AzuraCast está configurada sin almacenamiento de IP (solo agregados).
+Los formularios y el envío opcional de datos de la app están reservados a personas de 18 años o más. Si recibimos información personal de un menor, el equipo revisará su supresión y las medidas que correspondan al interés superior del menor. El representante puede comunicarse con el equipo por el canal privado.
 
-El contenido de una petición de oración es aportado libremente por el titular. Recomendamos no incluir datos sensibles (salud, situación familiar, económica o religiosa) ni datos de terceros que no sean necesarios para la petición. Cualquier información sensible que el titular incluya voluntariamente se tratará estrictamente para gestionar la petición y no para ninguna otra finalidad.
+## Proveedores y acceso
 
-## 4. Autorización
+El personal autorizado accede a los formularios desde el panel. El correo de aviso de una petición nueva omite su contenido y nombre. Los proveedores de streaming, alojamiento, correo, notificaciones y respaldos pueden procesar datos necesarios para sus servicios, también fuera de Colombia según el proveedor y su configuración.
 
-La autorización se obtiene de forma previa, expresa e informada. Al enviar una petición de oración por la web o la aplicación, el titular confirma haber leído esta política y acepta el tratamiento de sus datos para las finalidades señaladas. El tratamiento es necesario para prestar el servicio solicitado y cesa cuando finaliza la finalidad o cuando el titular lo solicita.
+Quienes tratan datos por cuenta de la emisora actúan como encargados. Los servicios externos que abras, como la transmisión de Facebook, tratan los datos que reciben según sus políticas. La emisora puede atender requerimientos de autoridades competentes conforme a la ley.
 
-## 5. Derechos del titular
+## Vigencia de las bases y conservación
 
-El titular tiene los derechos establecidos por la Ley 1581 de 2012, entre ellos:
+La vigencia de cada registro se cuenta desde su envío o actividad. Las peticiones y las opiniones se eliminan de la base activa después de 180 días. El diagnóstico se purga a los 30 días de la apertura o de la última ocurrencia del grupo de fallos. El registro de instalación se elimina después de 180 días de inactividad cuando ya no tiene peticiones vinculadas. La limpieza se ejecuta diariamente.
 
-- Conocer, actualizar y rectificar sus datos personales.
-- Solicitar prueba de la autorización otorgada.
-- Ser informado, previa solicitud, del uso que se ha dado a sus datos.
-- Presentar quejas ante la Superintendencia de Industria y Comercio (SIC) por infracciones a la ley.
-- Revocar la autorización o solicitar la supresión de sus datos cuando no exista deber legal de conservarlos.
-- Acceder en forma gratuita a sus datos personales. Si los datos se enviaron sin asociarse a una cuenta o comunicación de contacto, la supresión se efectuará identificando el identificador de instalación correspondiente.
+Los plazos de los registros técnicos dependen de la rotación del servidor, proxy o streaming. Una copia de seguridad previa puede conservar datos hasta su rotación. Los correos históricos enviados antes de esta actualización pueden requerir una revisión por separado. Las solicitudes por obligaciones legales se atienden conforme al plazo aplicable.
 
-## 6. Consultas y reclamos
+## Tus derechos y cómo ejercerlos
 
-Para ejercer tus derechos puedes escribir a `[correo de contacto de la emisora]` o usar los canales de contacto: Facebook (facebook.com/lavozdelaverdad), Instagram (@iglesiacartagommm) y YouTube (@emisoralavozdelaverdad9188). Debes indicar claramente el derecho que deseas ejercer y los datos que permitan atender tu solicitud (por ejemplo, el nombre y, si la enviaste desde la app, el identificador de instalación o el correo del equipo con el que te contactaste).
+Puedes conocer, acceder gratuitamente, actualizar y rectificar tus datos, pedir prueba de la autorización y conocer el uso que se les ha dado. También puedes revocar tu autorización, solicitar la supresión en los casos previstos por la ley y presentar una queja ante la Superintendencia de Industria y Comercio después de agotar la consulta o el reclamo ante el responsable o encargado.
 
-Las consultas se atenderán en un plazo máximo de diez (10) días hábiles, prorrogable por cinco (5) días hábiles adicionales cuando la consulta lo requiera. Los reclamos se atenderán en un plazo máximo de quince (15) días hábiles, prorrogable por ocho (8) días hábiles adicionales, conforme a la ley.
+Para borrar un envío de la base activa, guarda su código privado y usa [Eliminar un envío](https://lavozverdad.com/info/data-treatment/#eliminar-datos). Desde Privacidad y datos puedes eliminar los datos de la instalación móvil y sus borradores. Para solicitudes sin código, datos previos o registros en otros sistemas, escribe al equipo para que verifique la titularidad y la información que puede localizar.
 
-Si el reclamo está incompleto, te contactaremos dentro de los cinco (5) días hábiles siguientes para que lo completes; transcurridos dos (2) meses sin información, se entenderá desistido.
+Para ejercer tus derechos, escribe al equipo de la emisora en lavozdelaverdad2008@gmail.com. Usa este canal privado para solicitudes que incluyan datos personales.
 
-## 7. Transferencia de datos a terceros
+Indica el derecho que quieres ejercer, el envío o evento al que se refiere y un medio para responderte. El equipo puede pedir la información indispensable para verificar tu titularidad o representación. Evita reenviar el texto sensible de una petición o compartir públicamente tu código.
 
-Compartimos información únicamente con proveedores (encargados) que procesan datos para el funcionamiento del servicio, bajo las condiciones de esta política y sus propias políticas de privacidad:
+Las consultas se atienden en hasta 10 días hábiles desde su recepción. Si hace falta una prórroga, se informa el motivo y la fecha, con hasta 5 días hábiles adicionales. Los reclamos se atienden en hasta 15 días hábiles desde el día siguiente al recibo, con hasta 8 adicionales cuando se informa la demora. Si falta información, se solicita dentro de 5 días hábiles. Si transcurren 2 meses sin completarla desde el requerimiento, el reclamo se entiende desistido.
 
-- **Firebase (Google)**: notificaciones push (FCM) y autenticación del panel administrativo.
-- **AzuraCast**: streaming de audio y estadísticas agregadas de audiencia (configuración sin almacenamiento de IP).
-- **Proveedor de correo (SMTP o Brevo)**: notificación interna de nuevas peticiones de oración al equipo de la emisora.
+## Vigencia de la política y cambios
 
-## 7.1 Distribución de la aplicación
-
-La aplicación se distribuye y actualiza a través de Google Play, App Store y Expo (EAS). Estos servicios gestionan la entrega de la aplicación y sus actualizaciones y no reciben de nosotros datos personales de los usuarios finales.
-
-## 8. Menores de edad
-
-La emisora es un servicio público y puede ser utilizado por menores de edad. De conformidad con la Ley 1581 de 2012 y el Decreto 1377 de 2013, los datos de niñas, niños y adolescentes solo podrán tratarse con la autorización de sus padres o representantes legales, atendiendo al interés superior del menor.
-
-Recomendamos que la utilización del servicio por parte de menores cuente con la supervisión de sus padres o representantes. Si detectamos o nos informan que se están tratando datos de un menor sin la debida autorización, procederemos a su eliminación o a regularizar el tratamiento.
-
-## 9. Conservación de los datos
-
-Tratamos los datos mientras sean necesarios para las finalidades autorizadas y para cumplir obligaciones legales. Las peticiones de oración se conservan mientras estén en gestión o se solicite su supresión.
-
-Los registros técnicos del servidor (que pueden incluir la dirección IP) se conservan por un máximo de 30 días y luego se eliminan. Los tokens de notificaciones se conservan mientras el dispositivo esté registrado y se eliminan cuando el servidor detecta que dejaron de ser válidos. Las estadísticas de audiencia son agregadas y no identifican a personas.
-
-## 10. Vigencia y modificaciones
-
-Esta política rige a partir del 16 de agosto de 2026. Cualquier modificación será publicada en esta página con su fecha de actualización y comunicada por los canales de la emisora cuando sea relevante.
+Esta versión rige desde el 24 de diciembre de 2026. Los cambios sustanciales se comunicarán oportunamente a las personas afectadas. Si cambia la finalidad del tratamiento de los datos sujetos a autorización, se solicitará una nueva autorización.

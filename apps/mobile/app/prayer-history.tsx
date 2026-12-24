@@ -9,7 +9,7 @@ import { PrayerLight } from '@/components/prayer/PrayerLight';
 import { StationAction } from '@/components/station/StationAction';
 import { BACKEND_URL } from '@/constants/api';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
-import { getInstallation } from '@/lib/device';
+import { getInstallationForHistory } from '@/lib/device';
 import { tick } from '@/lib/haptics';
 import { getPrayerStatusConfig, hasUnreadAnswer, unreadAnswerSummary, type PrayerItem } from '@/lib/prayer';
 import { formatPrayerMoment } from '@/lib/time';
@@ -68,7 +68,11 @@ export default function PrayerHistoryScreen() {
     setError(null);
 
     try {
-      const installation = await getInstallation();
+      const installation = await getInstallationForHistory();
+      if (!installation) {
+        if (!controller.signal.aborted) setRequests([]);
+        return;
+      }
       const { deviceId, token } = installation;
       const response = await fetch(`${BACKEND_URL}/api/prayer/my/${encodeURIComponent(deviceId)}`, {
         headers: { 'x-installation-token': token },

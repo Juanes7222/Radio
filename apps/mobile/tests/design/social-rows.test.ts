@@ -55,6 +55,7 @@ describe('station links', () => {
     expect(screen).toMatch(/router\.push\('\/feedback'\)/);
     expect(screen).toMatch(/Object\.values\(LEGAL_DOCUMENTS\)\.map/);
     expect(screen).toMatch(/openLink\(legalUrl\(document.id\)\)/);
-    expect(screen).toMatch(/Consentimiento: se acepta al enviar una petición de oración/);
+    expect(screen).toMatch(/document.requiredInApp[\s\S]*\$\{document.label\}/);
+    expect(screen).toMatch(/router\.push\('\/privacy'\)/);
   });
 });

@@ -11,6 +11,7 @@ import type {
   ScheduleCategorySummary,
   ScheduleItem,
   SongRequest,
+  SubmissionReceipt,
 } from '@radio/types';
 
 const TIMEOUT_MS = 10000;
@@ -20,7 +21,7 @@ export type SongRequestResult =
   | { success: false; errorMessage: string };
 
 export type SubmitFeedbackResult =
-  | { success: true }
+  | ({ success: true } & SubmissionReceipt)
   | { success: false; errorMessage: string };
 
 /**
@@ -132,11 +133,11 @@ export async function submitFeedback(
   payload: CreateFeedbackPayload
 ): Promise<SubmitFeedbackResult> {
   try {
-    await axios.post(`${apiBaseUrl}/api/feedback`, payload, {
+    const { data } = await axios.post<Partial<SubmissionReceipt>>(`${apiBaseUrl}/api/feedback`, payload, {
       timeout: TIMEOUT_MS,
       headers: { 'Content-Type': 'application/json' },
     });
-    return { success: true };
+    return { success: true, deletionCode: typeof data?.deletionCode === 'string' ? data.deletionCode : '' };
   } catch (err) {
     if (axios.isAxiosError(err)) {
       const serverMessage: string | undefined =

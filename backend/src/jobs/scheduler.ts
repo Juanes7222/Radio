@@ -12,6 +12,7 @@ import { registerProgramSyncJob } from "../modules/programs/program.playback.job
 import { registerPlaybackHistoryJob } from "../modules/playback/playback.job";
 import { registerYoutubeSubscriptionJob } from "../modules/youtube/youtube.subscription.job";
 import { registerBackupJob } from "../modules/backups/backup.job";
+import { registerPrivacyRetentionJob } from "../modules/privacy/retention.job";
 import { logger } from "../shared/logger/logger";
 
 export function startScheduler() {
@@ -31,6 +32,7 @@ export function startScheduler() {
   registerProgramSyncJob();
   registerYoutubeSubscriptionJob();
   registerBackupJob();
+  registerPrivacyRetentionJob();
   logger.info(
     "Scheduler",
     "Jobs registered: Folder Cleanup (07:00, 13:00, 19:00), Playback (random announcements in safe hours), Job Recovery (every 5 min), Program Notify (every 5 min), Listener Sampling (every 5 min), Playback Capture (every 5 min), Rotations (3:30 AM), GeoIP Update (Tue/Fri 03:00), Notice Media Cleanup (04:15), Health Watchdog (every 2 min), Program Archive (every 5 min), Bumper Reconcile (every 5 min), YouTube Subscriptions (every 6 h)"

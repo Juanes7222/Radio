@@ -5,8 +5,7 @@ import { WEB_URL } from '@/constants/api';
  * in apps/web/src/lib/navigation.ts so the mobile app and the site footer never
  * list different documents, different labels or different paths.
  *
- * `requiredInApp` marks the documents the app itself asks the listener to
- * accept, as opposed to the ones that only govern the website.
+ * `requiredInApp` marks the notice linked from consent prompts.
  */
 export const LEGAL_DOCUMENTS = {
   terms: {
@@ -34,7 +33,7 @@ export const LEGAL_DOCUMENTS = {
     id: 'cookies',
     path: '/info/cookies',
     label: 'Política de cookies',
-    note: 'Cookies del sitio web',
+    note: 'Almacenamiento del sitio y de la app',
     requiredInApp: false,
   },
 } as const;

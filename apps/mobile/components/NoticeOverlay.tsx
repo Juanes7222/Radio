@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { FadeInDown, FadeOut, Easing } from "react-native-reanimated";
 import { BACKEND_URL } from "@/constants/api";
 import { Colors, Fonts, Spacing } from "@/constants/theme";
-import { getDeviceId } from "@/lib/device";
+import { getExistingInstallation, readPushEnabled } from "@/lib/device";
 import { resolveNoticeMediaUri } from "@/lib/noticeMedia";
 import { InlineVideo } from "./notices/InlineVideo";
 import { MobileNoticeCarousel } from "./notices/MobileNoticeCarousel";
@@ -92,9 +92,12 @@ export function NoticeOverlay() {
 
   const fetchNotices = useCallback(async () => {
     try {
-      const deviceId = await getDeviceId();
-      const url = `${BACKEND_URL}/api/notices/active?deviceId=${encodeURIComponent(deviceId)}`;
-      const res = await fetch(url);
+      const canPersonalize = await readPushEnabled().catch(() => false);
+      const installation = canPersonalize ? await getExistingInstallation() : null;
+      const headers = installation
+        ? { "x-device-id": installation.deviceId, "x-installation-token": installation.token }
+        : undefined;
+      const res = await fetch(`${BACKEND_URL}/api/notices/active`, { headers });
       if (!res.ok) return;
       const data = (await res.json()) as { notices: Notice[] };
       const eligible: Notice[] = [];

@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFile, stat } from "node:fs/promises";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import { PrismaClient } from "@prisma/client";
 import jwt from "jsonwebtoken";
 import WebSocket from "ws";
+
+const { SUBMISSION_CONSENT } = createRequire(import.meta.url)("@radio/types");
 
 const jwtSecret = process.env.JWT_SECRET;
 assert.equal(jwtSecret, "staging-radio-jwt-key-fixtures-only");
@@ -108,12 +111,16 @@ async function prayer(admin: Record<string, string>): Promise<void> {
   try {
     const item = await (await request("/api/prayer", 201, json({
       name: "Cuenta de prueba", request: "Petición ficticia para preproducción", deviceId: installation.deviceId,
-    }, headers))).json() as { id: string };
+      ...SUBMISSION_CONSENT, sensitiveConsent: false,
+    }, headers))).json() as { id: string; deletionCode: string };
     const history = await request("/api/prayer/my/" + installation.deviceId, 200, { headers });
     assert((await history.text()).includes(item.id), "The new prayer must appear in its installation history");
     await request("/api/prayer/" + item.id + "?deviceId=" + installation.deviceId, 200, {
       headers: { ...headers, "x-device-id": installation.deviceId },
     });
+    await request("/api/privacy/delete-submission", 204, json({ deletionCode: item.deletionCode }));
+    const afterDeletion = await request("/api/prayer/my/" + installation.deviceId, 200, { headers });
+    assert(!(await afterDeletion.text()).includes(item.id), "The deletion code must remove the prayer from its installation history");
     let events = "";
     const decoder = new TextDecoder();
     while (!events.includes(item.id)) {

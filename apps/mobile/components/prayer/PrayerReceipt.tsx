@@ -4,10 +4,11 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PrayerLight } from './PrayerLight';
 import { PrayerAction, prayerLayout } from './PrayerScaffold';
+import { SubmissionCode } from '@/components/station/SubmissionCode';
 import { Colors, Spacing } from '@/constants/theme';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 
-export function PrayerReceipt({ onHistory, onBack }: { onHistory: () => void; onBack: () => void }) {
+export function PrayerReceipt({ onHistory, onBack, deletionCode }: { onHistory: () => void; onBack: () => void; deletionCode: string }) {
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
 
@@ -22,6 +23,7 @@ export function PrayerReceipt({ onHistory, onBack }: { onHistory: () => void; on
             Gracias por compartirla. Puedes consultarla en Mis peticiones.
           </Text>
         </View>
+        <SubmissionCode code={deletionCode} />
         <View style={styles.actions}>
           <PrayerAction primary label="Ver mis peticiones" icon="journal-outline" onPress={onHistory} />
           <PrayerAction label="Volver a Oración" onPress={onBack} />

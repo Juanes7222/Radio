@@ -31,8 +31,9 @@ export function normalizeStack(value: unknown): string | null {
 }
 
 export function normalizeAppVersion(value: unknown): string | null {
-  if (typeof value !== "string" || value.trim().length === 0) return null;
-  return value.trim().slice(0, MAX_APP_VERSION_LENGTH);
+  if (typeof value !== "string") return null;
+  const version = value.trim();
+  return version.length <= MAX_APP_VERSION_LENGTH && /^\d+\.\d+\.\d+$/.test(version) ? version : null;
 }
 
 export function normalizePlatform(value: unknown): TelemetryPlatform | null {

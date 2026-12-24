@@ -5,6 +5,10 @@ export const REQUEST_MAX_LENGTH = 500;
 
 const LEGACY_DRAFT_KEY = 'prayer_draft_v1';
 
+export function clearLegacyPrayerDraft(): Promise<void> {
+  return AsyncStorage.removeItem(LEGACY_DRAFT_KEY);
+}
+
 interface PrayerDraft {
   request: string;
   name: string;
@@ -16,7 +20,7 @@ export async function restorePrayerDraft(): Promise<PrayerDraft> {
   const raw = await AsyncStorage.getItem(LEGACY_DRAFT_KEY).catch(() => null);
   if (!raw) return empty;
 
-  await AsyncStorage.removeItem(LEGACY_DRAFT_KEY).catch(() => {});
+  await clearLegacyPrayerDraft().catch(() => {});
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return empty;

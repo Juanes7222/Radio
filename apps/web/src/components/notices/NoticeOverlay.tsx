@@ -31,10 +31,6 @@ const VARIANT_META: Record<string, { accent: string; badge: string; label: strin
   prayer: { accent: 'bg-success', badge: 'bg-success/12 text-success border-success/25', label: 'Oración', icon: Heart },
 };
 
-function getDeviceId(): string | null {
-  try { return localStorage.getItem('radio:deviceId'); } catch { return null; }
-}
-
 function hasSeenModalThisSession(id: string): boolean {
   try { return sessionStorage.getItem(`radio:notice:modal:session:${id}`) === '1'; } catch { return false; }
 }
@@ -59,11 +55,7 @@ export function NoticeOverlay() {
 
   const fetchNotices = useCallback(async () => {
     try {
-      const deviceId = getDeviceId();
-      const params = new URLSearchParams();
-      if (deviceId) params.set('deviceId', deviceId);
-      const url = `${API_BASE_URL}/api/notices/active${params.toString() ? `?${params.toString()}` : ''}`;
-      const res = await fetch(url);
+      const res = await fetch(`${API_BASE_URL}/api/notices/active`);
       if (!res.ok) return;
       const data = (await res.json()) as { notices: Notice[] };
       const eligible = data.notices.filter((n) => shouldShowNotice(n.id, n.maxDisplaysPerUser, n.dismissible));

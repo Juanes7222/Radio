@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { DATA_POLICY_VERSION } from "../../../packages/types/src/privacy.ts";
 
 const { buildWritePayload, invalidPrayerPayload } = await import("../lib/writes.js");
 const { cleanupStatements, escapeSqlLiteral } = await import("../lib/cleanup.mjs");
@@ -7,27 +8,32 @@ const { writeGuardFailure, isEmailRecipientsEmpty } = await import("../lib/guard
 
 describe("buildWritePayload", () => {
   it("uses the real prayer and feedback contracts with the run marker", () => {
-    assert.deepEqual(buildWritePayload("1795740799515", "SUGERENCIA"), {
+    assert.deepEqual(buildWritePayload("1795740799515", "SUGERENCIA", DATA_POLICY_VERSION), {
       prayer: {
         name: "K6 1795740799515",
         request: "Prueba de carga 1795740799515 para medir capacidad",
-        deviceId: "k6-1795740799515",
+        consent: true,
+        adult: true,
+        policyVersion: DATA_POLICY_VERSION,
+        sensitiveConsent: false,
       },
       feedback: {
         categoria: "SUGERENCIA",
         mensaje: "Prueba de carga 1795740799515",
         consent: true,
+        adult: true,
+        policyVersion: DATA_POLICY_VERSION,
       },
     });
   });
 
   it("keeps the prayer request long enough to satisfy the validator", () => {
-    const { prayer } = buildWritePayload("m", "SUGERENCIA");
+    const { prayer } = buildWritePayload("m", "SUGERENCIA", DATA_POLICY_VERSION);
     assert.ok(prayer.request.length >= 10);
   });
 
   it("omits request in the negative case", () => {
-    assert.deepEqual(invalidPrayerPayload("m"), { name: "K6 m", deviceId: "k6-m" });
+    assert.equal("request" in invalidPrayerPayload("m", DATA_POLICY_VERSION), false);
   });
 });
 

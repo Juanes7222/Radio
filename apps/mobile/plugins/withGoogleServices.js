@@ -3,6 +3,7 @@
 // Replaces the prebuildCommand node script that broke with `pnpm expo` prefix.
 const fs = require('fs');
 const path = require('path');
+const { AndroidConfig, withAndroidManifest } = require('expo/config-plugins');
 
 const ENV_VAR = 'EXPO_PUBLIC_FIREBASE_CONFIG';
 const ENV_FILES = ['.env.production', '.env'];
@@ -29,6 +30,13 @@ function resolveValue() {
 }
 
 function withGoogleServices(config) {
+  config = withAndroidManifest(config, (mod) => {
+    const application = AndroidConfig.Manifest.getMainApplicationOrThrow(mod.modResults);
+    for (const key of ['firebase_messaging_auto_init_enabled', 'firebase_analytics_collection_enabled']) {
+      AndroidConfig.Manifest.addMetaDataItemToMainApplication(application, key, 'false');
+    }
+    return mod;
+  });
   const raw = resolveValue();
   // On EAS, env var is injected; locally may be missing — don't fail config, just warn.
   // The native build will fail later if google-services.json is truly required and missing.

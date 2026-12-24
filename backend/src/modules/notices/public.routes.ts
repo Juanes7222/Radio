@@ -1,23 +1,22 @@
 import { Router, type Request, type Response } from "express";
 import { getActiveNotices } from "./notice.service";
 import { logger } from "../../shared/logger/logger";
+import { requireInstallation } from "../devices/installationAuth";
 
 const router = Router();
 
 /**
  * GET /api/notices/active
- * Public, no auth. Returns notices within time window filtered by
- * audience when deviceId / zone / platform are provided.
- * Query: deviceId, zoneId, platform
+ * Public notices by default. Installation-specific notices need a credential.
  */
 router.get("/active", async (req: Request, res: Response) => {
   try {
-    const deviceId = typeof req.query.deviceId === "string" ? req.query.deviceId.trim() : undefined;
-    const zoneId = typeof req.query.zoneId === "string" ? req.query.zoneId.trim() : undefined;
-    const platform = typeof req.query.platform === "string" ? req.query.platform.trim() : undefined;
+    const deviceId = req.headers["x-device-id"];
+    if (deviceId !== undefined && !requireInstallation(req, res, deviceId)) return;
 
-    const notices = await getActiveNotices({ deviceId, zoneId, platform });
+    const notices = await getActiveNotices({ deviceId: typeof deviceId === "string" ? deviceId : undefined });
 
+    res.setHeader("Cache-Control", "no-store");
     res.json({
       notices: notices.map((n) => {
         const gallery = (n as unknown as { galleryItems?: Array<{ id: string; type: string; url: string; posterUrl: string | null; sortOrder: number }> }).galleryItems;

@@ -1,11 +1,12 @@
 import { Router, type RequestHandler, type Request, type Response } from "express";
 import type { Prisma } from "@prisma/client";
-import { PRAYER_STATUS, type PrayerStatus } from "@radio/types";
+import { DATA_POLICY_VERSION, PRAYER_STATUS, type PrayerStatus } from "@radio/types";
 import { prisma } from "../../infrastructure/database/prisma";
 import { config } from "../../config";
 import { sendEmail } from "../../infrastructure/email/email.service";
 import { hasCurrentSessionPermission, requireAuth, requirePermission } from "../auth/auth.middleware";
 import { requireInstallation } from "../devices/installationAuth";
+import { hasSubmissionConsent, issueSubmissionReceipt } from "../privacy/submission-consent";
 import { sendPrayerResponseNotification } from "./notification.service";
 import {
   broadcastPrayerCreated,
@@ -13,7 +14,6 @@ import {
   issueStreamTicket,
   openPrayerStream,
 } from "./prayer-stream.service";
-import { escapeHtml } from "../../shared/utils/escape-html";
 import { logger } from "../../shared/logger/logger";
 
 const router = Router();
@@ -73,58 +73,65 @@ const authorizePrayerSession: RequestHandler = (req, res, next) => {
 };
 
 router.post("/", async (req: Request, res: Response) => {
-  const { name, request, deviceId } = (req.body ?? {}) as Record<string, unknown>;
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const { name, request, deviceId, sensitiveConsent } = body;
 
-  if (!name || typeof name !== "string" || name.trim().length === 0) {
-    res.status(400).json({ error: "El nombre es obligatorio" });
+  if (!hasSubmissionConsent(body) || typeof sensitiveConsent !== "boolean") {
+    res.status(400).json({ error: "Confirma tu mayoría de edad y autoriza el tratamiento con el aviso vigente." });
     return;
   }
 
-  if (!request || typeof request !== "string" || request.trim().length === 0) {
-    res.status(400).json({ error: "La peticion es obligatoria" });
+  if (name !== undefined && (typeof name !== "string" || name.trim().length > 50)) {
+    res.status(400).json({ error: "El nombre puede tener hasta 50 caracteres." });
     return;
   }
 
-  const trimmedName = name.trim();
-  const trimmedRequest = request.trim();
+  if (typeof request !== "string" || request.trim().length === 0 || request.trim().length > 500) {
+    res.status(400).json({ error: "Escribe una petición de hasta 500 caracteres." });
+    return;
+  }
+
+  const trimmedName = (typeof name === "string" && name.trim()) || "Sin nombre";
   const linkedDeviceId = deviceId ?? null;
   if (linkedDeviceId !== null && !requireInstallation(req, res, linkedDeviceId)) return;
 
   try {
+    const { deletionCode, evidence } = issueSubmissionReceipt();
+    if (linkedDeviceId !== null) {
+      const device = await prisma.device.findUnique({ where: { deviceId: linkedDeviceId }, select: { id: true } });
+      if (!device) {
+        res.status(404).json({ error: "La instalación ya no está registrada." });
+        return;
+      }
+    }
     const entry = await prisma.prayerRequest.create({
       data: {
         name: trimmedName,
-        request: trimmedRequest,
+        request: request.trim(),
         deviceId: linkedDeviceId,
         estado: "PENDIENTE",
+        sensitiveConsent,
+        ...evidence,
       },
     });
 
     if (config.notifications.prayer.recipients.length > 0) {
       const subject = "Nueva peticion de oracion recibida";
-      const body = `
-        <p><strong>De:</strong> ${escapeHtml(trimmedName)}</p>
-        <p><strong>Peticion:</strong></p>
-        <blockquote style="border-left: 3px solid #6366f1; padding-left: 12px; margin-left: 0; color: #334155;">
-          ${escapeHtml(trimmedRequest).replace(/\n/g, "<br>")}
-        </blockquote>
-        <p style="font-size: 12px; color: #64748b;">Recibida el ${new Date().toLocaleString("es-CO", { timeZone: "America/Bogota" })}</p>
-      `;
+      const message = "<p>Hay una nueva petición de oración. Consulta el panel de la emisora.</p>";
 
       for (const recipient of config.notifications.prayer.recipients) {
-        sendEmail(recipient, subject, body).catch((err) => {
-          logger.error("PrayerRoutes", "Failed to send prayer email", {
-            recipient,
-            error: err instanceof Error ? err.message : String(err),
-          });
+        sendEmail(recipient, subject, message).catch(() => {
+          logger.error("PrayerRoutes", "Failed to send prayer email");
         });
       }
     }
 
     void broadcastPrayerCreated({ id: entry.id, name: entry.name });
 
+    res.setHeader("Cache-Control", "no-store");
     res.status(201).json({
       id: entry.id,
+      deletionCode,
       deviceId: entry.deviceId,
       name: entry.name,
       request: entry.request,
@@ -136,10 +143,8 @@ router.post("/", async (req: Request, res: Response) => {
       createdAt: entry.createdAt,
       updatedAt: entry.updatedAt,
     });
-  } catch (err) {
-    logger.error("PrayerRoutes", "Error creating prayer request", {
-      error: err instanceof Error ? err.message : String(err),
-    });
+  } catch {
+    logger.error("PrayerRoutes", "Error creating prayer request");
     res.status(500).json({ error: "Error al guardar la peticion" });
   }
 });
@@ -468,7 +473,7 @@ router.put("/:id", requireAuth, requirePermission("prayer"), async (req: Request
         where: { deviceId: entry.deviceId },
       });
 
-      if (device?.fcmToken) {
+      if (device?.fcmToken && device.pushConsentVersion === DATA_POLICY_VERSION) {
         sendPrayerResponseNotification(device.fcmToken, entry.id).catch(
           (err) => {
             logger.error("PrayerRoutes", "Failed to send push notification", {

@@ -1,13 +1,13 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
+import { isDiagnosticError } from "@radio/types";
 import { AppError } from "../../shared/errors/app-error";
 import { logger } from "../../shared/logger/logger";
+import { requireInstallation } from "../devices/installationAuth";
 import { recordActivity, recordError } from "./telemetry.service";
 import {
   isValidDeviceId,
   normalizeAppVersion,
-  normalizeMessage,
   normalizePlatform,
-  normalizeStack,
 } from "./telemetry.utils";
 
 export const telemetryPublicRouter = Router();
@@ -76,6 +76,10 @@ function createWriteLimiter(maxPerWindow: number) {
 const openLimiter = createWriteLimiter(MAX_OPENS_PER_WINDOW);
 const errorLimiter = createWriteLimiter(MAX_ERRORS_PER_WINDOW);
 
+telemetryPublicRouter.use((req, res, next) => {
+  if (requireInstallation(req, res, req.body?.deviceId)) next();
+});
+
 telemetryPublicRouter.post("/open", openLimiter, async (req: Request, res: Response) => {
   const body = req.body as Record<string, unknown> | undefined;
 
@@ -98,12 +102,15 @@ telemetryPublicRouter.post("/open", openLimiter, async (req: Request, res: Respo
 
 telemetryPublicRouter.post("/error", errorLimiter, async (req: Request, res: Response) => {
   const body = req.body as Record<string, unknown> | undefined;
+  if (!isValidDeviceId(body?.deviceId) || !isDiagnosticError(body?.category)) {
+    res.status(400).json({ error: "Diagnóstico no válido." });
+    return;
+  }
 
   try {
     await recordError({
-      deviceId: isValidDeviceId(body?.deviceId) ? body.deviceId.trim() : null,
-      message: normalizeMessage(body?.message),
-      stack: normalizeStack(body?.stack),
+      deviceId: body.deviceId,
+      category: body.category,
       appVersion: normalizeAppVersion(body?.appVersion),
       platform: normalizePlatform(body?.platform),
     });

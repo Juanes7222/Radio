@@ -6,6 +6,7 @@ import { loadConfig } from "./config.js";
 import { parseRunArgs, reportFilename } from "./lib/cli.js";
 import { isEmailRecipientsEmpty, secretGuardFailure, writeGuardFailure } from "./lib/guards.js";
 import { readFeedbackCategory } from "./lib/feedback-category.mjs";
+import { DATA_POLICY_VERSION } from "../../packages/types/src/privacy.ts";
 
 const harnessDir = dirname(fileURLToPath(import.meta.url));
 const stopFile = join(harnessDir, ".stop");
@@ -68,6 +69,7 @@ async function main() {
       );
     }
     process.env.K6_FEEDBACK_CATEGORY = readFeedbackCategory("SUGERENCIA");
+    process.env.K6_DATA_POLICY_VERSION = DATA_POLICY_VERSION;
   }
 
   const config = loadConfig();

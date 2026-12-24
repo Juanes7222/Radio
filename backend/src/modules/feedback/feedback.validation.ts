@@ -6,6 +6,7 @@ import {
   type FeedbackCategory,
   type FeedbackStatus,
 } from "@radio/types";
+import { hasSubmissionConsent } from "../privacy/submission-consent";
 
 const CATEGORY_VALUES = Object.values(FEEDBACK_CATEGORIES);
 const STATUS_VALUES = Object.values(FEEDBACK_STATUSES);
@@ -54,8 +55,8 @@ function optionalText(value: unknown, maxLength: number): string | null {
 export function validateFeedbackSubmission(
   body: Record<string, unknown>
 ): ValidationResult {
-  if (body.consent !== true) {
-    return { ok: false, error: "Debe aceptar el tratamiento de datos" };
+  if (!hasSubmissionConsent(body)) {
+    return { ok: false, error: "Confirma tu mayoría de edad y autoriza el tratamiento con el aviso vigente." };
   }
 
   if (!isFeedbackCategory(body.categoria)) {

@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRouter } from 'expo-router';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SUBMISSION_CONSENT, type SubmissionReceipt } from '@radio/types';
 import { PrayerReceipt } from '@/components/prayer/PrayerReceipt';
 import { PrayerAction, PrayerNotice, PrayerScaffold, prayerLayout } from '@/components/prayer/PrayerScaffold';
 import { StationAction } from '@/components/station/StationAction';
@@ -29,7 +30,9 @@ import { PRAYER_NAME_FALLBACK } from '@/lib/prayer';
 import { NAME_MAX_LENGTH, REQUEST_MAX_LENGTH, restorePrayerDraft } from '@/lib/prayerDraft';
 
 const CONSENT =
-  'He leído y acepto la Política de Tratamiento de Datos Personales y autorizo el tratamiento de mis datos para gestionar esta petición de oración. (Obligatorio)';
+  'Confirmo que tengo 18 años o más y autorizo al equipo a tratar mis datos para gestionar y responder esta petición. (Obligatorio)';
+const SENSITIVE_CONSENT =
+  'Si incluyo datos propios sobre mi salud o mis creencias, autorizo expresamente que el equipo los use para gestionar esta petición. Es opcional.';
 const SUBMISSION_TIMEOUT_MS = 20_000;
 
 type SubmissionError = 'connection' | 'service';
@@ -50,6 +53,8 @@ export default function PrayerComposerScreen() {
   const [request, setRequest] = useState('');
   const [name, setName] = useState('');
   const [consent, setConsent] = useState(false);
+  const [sensitiveConsent, setSensitiveConsent] = useState(false);
+  const [deletionCode, setDeletionCode] = useState('');
   const [focusedField, setFocusedField] = useState<'request' | 'name' | null>(null);
   const [attempted, setAttempted] = useState(false);
   const [sending, setSending] = useState(false);
@@ -133,7 +138,7 @@ export default function PrayerComposerScreen() {
       const response = await fetch(`${BACKEND_URL}/api/prayer`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-installation-token': token },
-        body: JSON.stringify({ name: name.trim() || PRAYER_NAME_FALLBACK, request: trimmedRequest, deviceId }),
+        body: JSON.stringify({ name: name.trim() || PRAYER_NAME_FALLBACK, request: trimmedRequest, deviceId, ...SUBMISSION_CONSENT, sensitiveConsent }),
         signal: controller.signal,
       });
 
@@ -141,10 +146,13 @@ export default function PrayerComposerScreen() {
         setSubmitError('service');
         return;
       }
+      const receipt = await response.json() as Partial<SubmissionReceipt>;
+      setDeletionCode(receipt.deletionCode ?? '');
 
       setRequest('');
       setName('');
       setConsent(false);
+      setSensitiveConsent(false);
       setSent(true);
       success();
       AccessibilityInfo.announceForAccessibility('Tu petición fue recibida.');
@@ -189,6 +197,7 @@ export default function PrayerComposerScreen() {
       </Modal>
       {sent ? (
         <PrayerReceipt
+          deletionCode={deletionCode}
           onHistory={() => router.dismissTo('/prayer-history')}
           onBack={() => router.dismissTo('/(tabs)/prayer')}
         />
@@ -248,7 +257,7 @@ export default function PrayerComposerScreen() {
                   <View style={styles.privacyCopy}>
                     <Text style={styles.privacyTitle}>Cuida tu privacidad</Text>
                     <Text style={styles.sensitiveWarning}>
-                      Comparte solo lo necesario para tu petición. Evita incluir datos de salud, familiares o económicos y datos sensibles de otras personas.
+                      El equipo autorizado leerá tu mensaje. Puedes pedir oración sin dar datos sensibles. Si incluyes datos sensibles propios, marca la casilla opcional. Evita identificar a otras personas.
                     </Text>
                   </View>
                 </View>
@@ -271,6 +280,14 @@ export default function PrayerComposerScreen() {
                 </View>
 
                 <View style={styles.consent} onLayout={(event) => { consentTop.current = event.nativeEvent.layout.y; }}>
+                  <StationAction style={styles.consentRow} accessibilityRole="checkbox"
+                    accessibilityState={{ checked: sensitiveConsent, disabled: sending }}
+                    disabled={sending} onPress={() => { tick(); setSensitiveConsent(!sensitiveConsent); }}>
+                    <View style={[styles.checkbox, sensitiveConsent && styles.checked]}>
+                      {sensitiveConsent && <Ionicons name="checkmark" size={17} color={Colors.textOnSignal} aria-hidden />}
+                    </View>
+                    <Text style={styles.consentText}>{SENSITIVE_CONSENT}</Text>
+                  </StationAction>
                   <StationAction
                     style={styles.consentRow}
                     accessibilityRole="checkbox"
