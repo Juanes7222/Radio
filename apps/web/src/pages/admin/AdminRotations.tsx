@@ -1,5 +1,5 @@
+import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { useCallback, useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
 import axios from 'axios';
 import {
   RefreshCw, Plus, Trash2, Play, History, Pencil, Repeat, BookOpen,
@@ -245,6 +245,10 @@ function RotationFormDialog({
   const { createRotation, updateRotation } = useAdminApi();
 
   const [form, setForm] = useState(() => initialForm(rotation));
+  const [discard, setDiscard] = useState(false);
+  const dirty = JSON.stringify(form) !== JSON.stringify(initialForm(rotation));
+  useUnsavedChanges('Rotaciones', dirty);
+  const closeForm = () => dirty ? setDiscard(true) : onClose();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [browserOpen, setBrowserOpen] = useState(false);
@@ -295,7 +299,8 @@ function RotationFormDialog({
   };
 
   return (
-    <Dialog open onOpenChange={(isOpen) => !isOpen && onClose()}>
+    <Dialog open onOpenChange={(isOpen) => !isOpen && !saving && closeForm()}>
+      <ConfirmDialog open={discard} onOpenChange={setDiscard} onConfirm={onClose} title="¿Descartar la edición?" confirmLabel="Descartar" />
       <DialogContent className="sm:max-w-xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{rotation ? 'Editar rotación' : 'Nueva rotación'}</DialogTitle>
@@ -469,7 +474,7 @@ function RotationFormDialog({
           {error && <p className="text-xs text-destructive">{error}</p>}
 
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" size="sm" onClick={onClose}>Cancelar</Button>
+            <Button type="button" variant="ghost" size="sm" onClick={closeForm}>Cancelar</Button>
             <Button type="submit" size="sm" disabled={saving}>
               {saving ? 'Guardando...' : rotation ? 'Guardar cambios' : 'Crear rotación'}
             </Button>
@@ -905,14 +910,9 @@ export default function AdminRotations() {
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {rotations.map((rotation, index) => (
-            <motion.div
-              key={rotation.id}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: index * 0.04 }}
-            >
-              <Card className={`h-full border-border bg-muted/60 ${!rotation.active ? 'opacity-50' : ''}`}>
+          {rotations.map(rotation => (
+            <div key={rotation.id} className="min-w-0">
+              <Card className={`h-full border-border bg-muted/60 ${!rotation.active ? 'border-dashed' : ''}`}>
                 <CardHeader className="pb-2">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
@@ -975,6 +975,18 @@ export default function AdminRotations() {
                       {formatDateTime(rotation.lastRunAt)}
                     </span>
                   </div>
+                  <p className="text-sm text-muted-foreground">
+                    {rotation.active ? 'Próxima ejecución · 03:30, hora de la emisora' : 'Programación pausada'}
+                  </p>
+                  {!!rotation.runs?.length && (
+                    <ol aria-label="Ejecuciones recientes" className="flex flex-wrap gap-2">
+                      {rotation.runs.slice(0, 5).map(run => (
+                        <li key={run.id} className="rounded-md bg-sunken px-2 py-1 text-xs">
+                          {run.runDate.slice(0, 10)} · {STATUS_LABELS[run.status] ?? run.status}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
                   {rotation.runs && rotation.runs[0] && (
                     <p className="text-[11px] text-faint">
                       Última ejecución:{' '}
@@ -1039,7 +1051,7 @@ export default function AdminRotations() {
                   </div>
                 </CardContent>
               </Card>
-            </motion.div>
+            </div>
           ))}
         </div>
       )}

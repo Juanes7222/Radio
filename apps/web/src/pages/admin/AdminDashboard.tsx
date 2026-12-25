@@ -1,7 +1,11 @@
-import { useEffect, useState, useCallback } from 'react';
-import { motion } from 'framer-motion';
-import { Users, Radio, Music, Wifi, RefreshCw, SkipForward, RotateCcw, TrendingUp } from 'lucide-react';
-import { Faceplate, FaceplateReading } from '@/components/admin/Faceplate';
+import { useEffect, useState, useCallback, useRef } from 'react';
+import { Link } from 'react-router';
+import { Ellipsis, Music, RefreshCw, SkipForward, TrendingUp, Settings2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { useAdminAuth } from '@/hooks/useAdminAuth';
+import { usePanelPreference, isStringList } from '@/hooks/usePanelPreference';
+import { PendingList, useInboxes } from '@/components/admin/InboxProvider';
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -15,60 +19,127 @@ import {
   type ChartConfig,
 } from '@/components/ui/chart';
 import { ConfirmDialog } from '@/components/ui-custom/ConfirmDialog';
-import StatCard from '@/components/admin/StatCard';
 import FacebookLiveControl from '@/components/admin/FacebookLiveControl';
 import ConnectedListenersCard from '@/components/admin/ConnectedListenersCard';
 import ListenerDetailDialog from '@/components/admin/ListenerDetailDialog';
 import { useAdminApi } from '@/hooks/useAdminApi';
-import { useStationStatus } from '@/hooks/useStationStatus';
+import { useStationStatus, useTrackTime } from '@/hooks/useStationStatus';
 import { formatClock } from '@/lib/format';
 import { resolveArtworkUrl } from '@/lib/artwork';
 import type { ListenerDetail, ListenerHistoryPoint } from '@radio/types';
 
 const LISTENER_CHART_CONFIG = {
-  current: { label: 'Oyentes ahora', color: 'hsl(var(--primary))' },
-  unique: { label: 'Únicos (24h)', color: 'hsl(var(--info))' },
+  current: { label: 'Oyentes por muestra', color: 'hsl(var(--primary))' },
+  unique: { label: 'Únicos por muestra', color: 'hsl(var(--info))' },
 } satisfies ChartConfig;
 
+function PlaybackProgress() {
+  const { elapsed, duration, progress } = useTrackTime();
+  if (!duration) return null;
+  return (
+    <div className="mt-5 space-y-2">
+      <div className="h-1.5 overflow-hidden rounded-full bg-border">
+        <div className="h-full origin-left rounded-full bg-primary motion-safe:transition-transform motion-safe:duration-1000 motion-safe:ease-linear"
+          style={{ transform: `scaleX(${progress})` }} />
+      </div>
+      <div className="flex justify-between font-mono text-xs tabular-nums text-muted-foreground">
+        <span>{formatClock(elapsed)}</span><span>{formatClock(duration)}</span>
+      </div>
+    </div>
+  );
+}
+
+interface Upcoming { title: string; start_timestamp: number }
+function isUpcoming(row: unknown): row is Upcoming {
+  return !!row && typeof row === 'object' && 'title' in row && typeof row.title === 'string'
+    && 'start_timestamp' in row && typeof row.start_timestamp === 'number';
+}
+
+function UpcomingPrograms() {
+  const { getSchedule } = useAdminApi();
+  const [rows, setRows] = useState<Upcoming[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let disposed = false;
+    const update = async () => {
+      try {
+        const data = await getSchedule();
+        if (disposed) return;
+        setRows(data.filter(isUpcoming).filter(row => row.start_timestamp > Date.now() / 1000)
+          .sort((a, b) => a.start_timestamp - b.start_timestamp).slice(0, 4));
+        setFailed(false);
+      } catch {
+        if (!disposed) setFailed(true);
+      }
+    };
+    void update();
+    const timer = setInterval(() => { if (!document.hidden) void update(); }, 60_000);
+    return () => { disposed = true; clearInterval(timer); };
+  }, [getSchedule]);
+  return (
+    <Card>
+      <CardHeader><CardTitle className="text-base"><Link className="hover:underline" to="/admin/schedule">Próxima programación</Link></CardTitle></CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        {failed ? 'No se pudo leer la programación.' : !rows ? 'Consultando…' : rows.length === 0 ? 'Sin próximos bloques.' :
+          rows.map(row => (
+            <div key={row.start_timestamp + row.title} className="flex gap-3">
+              <span className="shrink-0 font-mono text-xs text-primary">{new Date(row.start_timestamp * 1000).toLocaleString('es-CO', {
+                timeZone: 'America/Bogota', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+              })}</span>
+              <span className="break-words">{row.title}</span>
+            </div>
+          ))}
+        <p className="text-xs text-faint">Hora de Bogotá</p>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function AdminDashboard() {
-  const { getStatus, getListeners, getListenerHistory, skipCurrentTrack, restartStation } = useAdminApi();
+  const { user, hasPermission } = useAdminAuth();
+  const inboxes = useInboxes();
+  const [hidden, setHidden] = usePanelPreference('dashboard.' + user?.role, [], isStringList);
+  const widgets = ['Audiencia', 'Conectados', 'Facebook Live'];
+  if (hasPermission('schedule')) widgets.push('Programación');
+  if (inboxes.length) widgets.push('Pendientes');
+  const show = (name: string) => widgets.includes(name) && !hidden.includes(name);
+  const sequence = useRef(0);
+  const [unavailable, setUnavailable] = useState<string[]>([]);
+  const { getListeners, getListenerHistory, skipCurrentTrack, restartStation } = useAdminApi();
   const {
     nowPlaying,
-    loading: nowPlayingLoading,
+    receivedAt, failed, isOnline, loading: nowPlayingLoading,
     refresh: refreshNowPlaying,
   } = useStationStatus();
 
   const [listeners, setListeners] = useState<ListenerDetail[]>([]);
   const [history, setHistory] = useState<ListenerHistoryPoint[]>([]);
-  const [isOnline, setIsOnline] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
   const [skipLoading, setSkipLoading] = useState(false);
   const [restartLoading, setRestartLoading] = useState(false);
-  const [lastRefresh, setLastRefresh] = useState(new Date());
   const [confirmAction, setConfirmAction] = useState<'skip' | 'restart' | null>(null);
   const [selectedListener, setSelectedListener] = useState<ListenerDetail | null>(null);
 
   const loadData = useCallback(async () => {
+    const id = ++sequence.current;
     try {
-      const [listData, status, historyRes] = await Promise.allSettled([
+      const [listData, historyRes] = await Promise.allSettled([
         getListeners(),
-        getStatus(),
         getListenerHistory(24),
       ]);
 
+      if (id !== sequence.current) return;
+      const missing = [];
+      if (listData.status === 'rejected') missing.push('oyentes conectados');
+      if (historyRes.status === 'rejected') missing.push('historial');
+      setUnavailable(missing);
       if (listData.status === 'fulfilled') setListeners(listData.value as ListenerDetail[]);
-      if (status.status === 'fulfilled') {
-        const s = status.value as { is_online?: boolean };
-        setIsOnline(s?.is_online ?? null);
-      } else {
-        setIsOnline(null);
-      }
       if (historyRes.status === 'fulfilled') setHistory(historyRes.value.rows);
-      setLastRefresh(new Date());
+
     } finally {
-      setLoading(false);
+      if (id === sequence.current) setLoading(false);
     }
-  }, [getListeners, getStatus, getListenerHistory]);
+  }, [getListeners, getListenerHistory]);
 
   const handleRefresh = useCallback(() => {
     setLoading(true);
@@ -78,228 +149,123 @@ export default function AdminDashboard() {
 
   useEffect(() => {
     void loadData();
-    const interval = setInterval(loadData, 30000);
+    const interval = setInterval(() => { if (!document.hidden) void loadData(); }, 30000);
     return () => clearInterval(interval);
   }, [loadData]);
 
-  const handleConfirmAction = useCallback(async () => {
-    if (confirmAction === 'skip') {
-      setSkipLoading(true);
-      try { await skipCurrentTrack(); await loadData(); } finally { setSkipLoading(false); }
-    } else if (confirmAction === 'restart') {
-      setRestartLoading(true);
-      try { await restartStation(); await loadData(); } finally { setRestartLoading(false); }
+  const handleConfirmAction = async () => {
+    if (!confirmAction) return;
+    const skip = confirmAction === 'skip';
+    if (skip && (failed || !isOnline || nowPlaying?.live?.is_live || !nowPlaying?.now_playing?.song)) {
+      setConfirmAction(null);
+      toast.error('La señal ha cambiado. Revisa la reproducción antes de continuar.');
+      return;
     }
-    setConfirmAction(null);
-  }, [confirmAction, skipCurrentTrack, restartStation, loadData]);
+    const setBusy = skip ? setSkipLoading : setRestartLoading;
+    setBusy(true);
+    try {
+      if (skip) await skipCurrentTrack();
+      else await restartStation();
+      toast.success(skip ? 'Salto solicitado' : 'Reinicio solicitado');
+      await Promise.all([refreshNowPlaying(), loadData()]);
+    } catch {
+      toast.error(skip ? 'No se pudo saltar la canción. Verifica la señal.' : 'No se pudo confirmar el reinicio. Comprueba la estación.');
+    } finally {
+      setBusy(false);
+      setConfirmAction(null);
+    }
+  };
 
   const song = nowPlaying?.now_playing?.song;
   const dashboardArt = resolveArtworkUrl(song?.art);
-  const elapsed = nowPlaying?.now_playing?.elapsed ?? 0;
-  const duration = nowPlaying?.now_playing?.duration ?? 0;
-  const progress = duration > 0 ? Math.min((elapsed / duration) * 100, 100) : 0;
-
+  const live = nowPlaying?.live?.is_live;
+  const online = isOnline === true;
+  const signal = isOnline === false ? 'Estación fuera de línea'
+    : failed || isOnline === null ? (loading ? 'Consultando…' : 'Estado sin confirmar')
+    : live ? 'En vivo · ' + (nowPlaying?.live?.streamer_name || 'Locutor') : 'Automatización en línea';
+  const missing = [failed && 'reproducción', !nowPlayingLoading && isOnline === null && 'señal', ...unavailable]
+    .filter((item): item is string => typeof item === 'string');
+  const inactive = failed || isOnline === false;
+  const secondary = show('Programación') || show('Pendientes') || show('Facebook Live');
   return (
-    <div className="space-y-6">
-      {/* Encabezado */}
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0 flex-[1_1_20rem]">
-          <h1 className="text-2xl font-semibold tracking-tight">Resumen</h1>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            Última actualización:{' '}
-            <span className="font-mono tabular-nums">{lastRefresh.toLocaleTimeString()}</span>
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setConfirmAction('skip')}
-            disabled={loading || skipLoading}
-            className="gap-1.5"
-            title="Saltar canción actual"
-          >
-            <SkipForward className={`h-4 w-4 ${skipLoading ? 'animate-pulse' : ''}`} />
-            <span className="max-[355px]:sr-only">Saltar</span>
+        <h1 className="text-2xl font-semibold tracking-tight">Resumen</h1>
+        <div className="flex items-center gap-1">
+          <Button variant="outline" size="sm" onClick={handleRefresh} disabled={loading || nowPlayingLoading}>
+            <RefreshCw className={loading ? 'animate-spin' : ''} />Actualizar
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setConfirmAction('restart')}
-            disabled={loading || restartLoading}
-            className="gap-1.5 text-warning border-warning/40 hover:bg-warning/10"
-            title="Reiniciar la estación (desconecta oyentes momentáneamente)"
-          >
-            <RotateCcw className={`h-4 w-4 ${restartLoading ? 'animate-spin' : ''}`} />
-            <span className="max-[355px]:sr-only">Reiniciar</span>
-          </Button>
-          <Button variant="outline" size="sm" onClick={handleRefresh} disabled={loading} className="gap-1.5">
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            <span className="max-[355px]:sr-only">Actualizar</span>
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="Personalizar resumen"><Settings2 /></Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {widgets.map(name => (
+                <DropdownMenuCheckboxItem key={name} checked={show(name)}
+                  onCheckedChange={checked => setHidden(items => checked ? items.filter(v => v !== name) : [...items, name])}>
+                  {name}
+                </DropdownMenuCheckboxItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="Acciones de la estación"><Ellipsis /></Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem disabled={restartLoading} onSelect={() => setConfirmAction('restart')}>Reiniciar estación…</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
-
-      {/* The panel's faceplate: the broadcast state at top-bar scale, with
-          the on-air voice as the verdict color carrier. The four-box stat
-          row it replaces made the operator assemble the headline from four
-          numbers of equal weight. */}
-      <Faceplate
-        lamp={
-          isOnline === null
-            ? 'bg-faint/40'
-            : isOnline && nowPlaying?.live?.is_live
-              ? 'bg-tally animate-tally'
-              : isOnline
-                ? 'bg-success'
-                : 'bg-destructive'
-        }
-        label="Estado de la señal"
-        verdict={
-          <span
-            className={
-              isOnline === null
-                ? 'text-muted-foreground'
-                : isOnline
-                  ? nowPlaying?.live?.is_live
-                    ? 'text-tally'
-                    : 'text-foreground'
-                  : 'text-destructive'
-            }
-          >
-            {isOnline === null
-              ? loading ? 'Consultando…' : 'Estado no disponible'
-              : isOnline
-                ? nowPlaying?.live?.is_live
-                  ? `En vivo con ${nowPlaying?.live?.streamer_name ?? 'un streamer'}`
-                  : 'Automatización en línea'
-                : 'Estación fuera de línea'}
-          </span>
-        }
-        slots={[
-          <FaceplateReading key="song" label="Sonando">
-            <span className="block max-w-[14rem] truncate" title={song?.title ?? undefined}>
-              {song?.title ?? '—'}
+      {missing.length > 0 && (
+        <p role="status" className="rounded-lg border border-warning/40 bg-warning/5 p-3 text-sm text-warning">
+          Datos sin actualizar · {new Intl.ListFormat('es').format(missing)}. Comprueba la conexión y pulsa Actualizar.
+        </p>
+      )}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.75fr)_minmax(16rem,1fr)]">
+        <section className="min-w-0 rounded-xl border border-border bg-card p-5 sm:p-6" aria-label="Sonando ahora">
+          <div className="flex items-center gap-4">
+            {dashboardArt ? <img className="size-16 rounded-lg object-cover sm:size-20" alt="" src={dashboardArt} /> :
+              <div className="grid size-16 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Music className="size-7" /></div>}
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-primary">{inactive ? song ? 'Última reproducción conocida' : 'Reproducción no disponible' : 'Sonando ahora'}</p>
+              <h2 className="mt-1 break-words text-xl font-semibold leading-tight sm:text-2xl">{song?.title || (nowPlayingLoading ? 'Consultando…' : 'Sin información')}</h2>
+              <p className="break-words text-sm text-muted-foreground">{song?.artist}</p>
+              {nowPlaying?.now_playing?.is_request && <Badge variant="secondary">Solicitud</Badge>}
+            </div>
+          </div>
+          {!live && !inactive && <PlaybackProgress />}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <span className="min-w-0 flex-1 break-words text-sm text-muted-foreground">
+              {!inactive && nowPlaying?.playing_next?.song?.title && <>Sigue · {nowPlaying.playing_next.song.title}</>}
             </span>
-          </FaceplateReading>,
-          <FaceplateReading key="listeners" label="Oyentes">
-            {nowPlaying?.listeners?.total ?? '—'}
-          </FaceplateReading>,
-          <FaceplateReading key="unique" label="Únicos 24h">
-            {nowPlaying?.listeners?.unique ?? '—'}
-          </FaceplateReading>,
-        ]}
-      />
-
-      {/* Tarjetas de estadísticas */}
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.0 }}>
-          <StatCard
-            title="Estado"
-            value={isOnline === null ? '—' : isOnline ? 'En línea' : 'Sin señal'}
-            icon={Wifi}
-            tone={isOnline === true ? 'primary' : 'default'}
-          />
-        </motion.div>
-        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }}>
-          <StatCard
-            title="Oyentes únicos"
-            value={nowPlaying?.listeners?.unique ?? '—'}
-            icon={Users}
-            tone="primary"
-          />
-        </motion.div>
-        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
-          <StatCard
-            title="Oyentes totales"
-            value={nowPlaying?.listeners?.total ?? '—'}
-            icon={Users}
-          />
-        </motion.div>
-        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }}>
-          <StatCard
-            title="En vivo"
-            value={nowPlaying?.live?.is_live ? 'Al aire' : 'No'}
-            icon={Radio}
-            description={nowPlaying?.live?.streamer_name ?? undefined}
-            tone={nowPlaying?.live?.is_live ? 'live' : 'default'}
-          />
-        </motion.div>
+            {!live && <Button variant="outline" size="sm" disabled={failed || !song || !online || skipLoading}
+              onClick={() => setConfirmAction('skip')}><SkipForward /> Saltar canción</Button>}
+          </div>
+        </section>
+        <section className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-sunken p-5">
+          <h2 role="status" className="flex items-center gap-2 font-medium">
+            <span className={`size-2.5 rounded-full ${isOnline === false ? 'bg-destructive' : failed || !online ? 'bg-faint' : live ? 'bg-tally animate-tally' : 'bg-success'}`} />
+            {signal}
+          </h2>
+          <dl className="grid grid-cols-2 gap-3">
+            <div><dt className="text-sm text-muted-foreground">{inactive ? 'Última muestra' : 'Oyentes ahora'}</dt><dd className="text-3xl font-semibold tabular-nums text-primary">{nowPlaying?.listeners?.current ?? '—'}</dd></div>
+            <div><dt className="text-sm text-muted-foreground">{inactive ? 'Únicos' : 'Únicos ahora'}</dt><dd className="text-3xl font-semibold tabular-nums">{nowPlaying?.listeners?.unique ?? '—'}</dd></div>
+          </dl>
+          <p className="text-xs text-faint">{receivedAt ? 'Reproducción actualizada a las ' + new Date(receivedAt).toLocaleTimeString('es-CO') : 'Esperando datos de reproducción'}</p>
+        </section>
       </div>
-
-      {/* Control Facebook Live */}
-      <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.18 }}>
-        <FacebookLiveControl />
-      </motion.div>
-
-      {/* Now Playing */}
-      <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Music className="h-4 w-4 text-primary" />
-              Sonando ahora
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {!nowPlaying && nowPlayingLoading ? (
-              <div className="h-16 animate-pulse rounded-md bg-sunken" />
-            ) : song ? (
-              <div className="space-y-3">
-                <div className="flex items-center gap-4">
-                  const dashboardArt = resolveArtworkUrl(song.art);
-                  {dashboardArt && (
-                    <img
-                      src={dashboardArt}
-                      alt={song.title}
-                      className="h-16 w-16 shrink-0 rounded-lg object-cover bg-sunken"
-                      loading="lazy"
-                      onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
-                    />
-                  )}
-                  <div className="min-w-0">
-                    <p className="truncate text-lg font-semibold">{song.title || 'Sin título'}</p>
-                    <p className="truncate text-sm text-muted-foreground">
-                      {song.artist || 'Artista desconocido'}
-                    </p>
-                    {nowPlaying?.now_playing?.is_request && (
-                      <Badge variant="secondary" className="mt-1 text-xs">Solicitud</Badge>
-                    )}
-                  </div>
-                </div>
-                {/* Barra de progreso */}
-                <div className="space-y-1">
-                  <div className="h-1.5 w-full rounded-full bg-border">
-                    <div
-                      className="h-full rounded-full bg-primary transition-all duration-1000"
-                      style={{ width: `${progress}%` }}
-                    />
-                  </div>
-                  <div className="flex justify-between font-mono text-xs tabular-nums text-faint">
-                    <span>{formatClock(elapsed)}</span>
-                    <span>{formatClock(duration)}</span>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <p className="text-muted-foreground">Sin información disponible</p>
-            )}
-          </CardContent>
-        </Card>
-      </motion.div>
-
+      <div className={secondary && (show('Audiencia') || show('Conectados')) ? 'grid gap-4 xl:grid-cols-[minmax(0,1.75fr)_minmax(18rem,1fr)]' : 'grid gap-4'}>
+        {(show('Audiencia') || show('Conectados')) && <div className="min-w-0 space-y-4">
       {/* Gráfica de oyentes */}
-      <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>
+      {show('Audiencia') && (
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
+            <CardTitle className="flex flex-wrap items-center gap-2 text-base">
               <TrendingUp className="h-4 w-4 text-primary" />
               Oyentes en las últimas 24 horas
               {history.length > 0 && <Badge variant="secondary">{history.length} muestras</Badge>}
             </CardTitle>
           </CardHeader>
           <CardContent>
-            {history.length === 0 ? (
+            {unavailable.includes('historial') ? <p role="status">Historial no disponible.</p> : history.length === 0 ? (
               <div className="space-y-1 py-10 text-center">
                 <p className="text-sm text-muted-foreground">Aún no hay datos de historial.</p>
                 <p className="text-xs text-faint">
@@ -337,6 +303,7 @@ export default function AdminDashboard() {
                     }
                   />
                   <Area
+                    isAnimationActive={false}
                     dataKey="unique"
                     type="monotone"
                     fill="var(--color-unique)"
@@ -345,6 +312,7 @@ export default function AdminDashboard() {
                     strokeWidth={2}
                   />
                   <Area
+                    isAnimationActive={false}
                     dataKey="current"
                     type="monotone"
                     fill="var(--color-current)"
@@ -358,13 +326,28 @@ export default function AdminDashboard() {
             )}
           </CardContent>
         </Card>
-      </motion.div>
-
-      {/* Lista de oyentes conectados */}
-      <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}>
-        <ConnectedListenersCard listeners={listeners} onSelectListener={setSelectedListener} />
-      </motion.div>
-
+      )}
+          {show('Conectados') && !unavailable.includes('oyentes conectados') && (
+            loading && !listeners.length ? <p role="status">Consultando conexiones…</p>
+              : !listeners.length && (nowPlaying?.listeners?.current ?? 0) > 0 ? (
+                <section className="space-y-2 rounded-xl border border-border bg-card p-5">
+                  <h2 className="font-semibold">Oyentes conectados</h2>
+                  <p className="text-sm text-muted-foreground">
+                    La estación registra oyentes. Aún no hay detalles de las conexiones.
+                  </p>
+                </section>
+              ) : <ConnectedListenersCard listeners={listeners} onSelectListener={setSelectedListener} />
+          )}
+        </div>}
+        {secondary && <div className="min-w-0 space-y-4">
+          {show('Programación') && <UpcomingPrograms />}
+          {show('Pendientes') && <section className="rounded-xl border border-border bg-card p-4">
+            <h2 className="mb-2 px-2 font-semibold">Pendientes</h2>
+            <PendingList />
+          </section>}
+          {show('Facebook Live') && <FacebookLiveControl />}
+        </div>}
+      </div>
       {/* Confirmaciones de acciones */}
       <ConfirmDialog
         open={confirmAction !== null}

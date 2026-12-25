@@ -1,3 +1,4 @@
+import { logAdminActivity } from "./modules/auth/activity.middleware";
 import express, { type Express } from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -128,6 +129,7 @@ export function createApp(): Express {
 
   app.use("/api", publicRouter);
   app.use("/api/maintenance", maintenanceRouter);
+  app.use(["/admin-api", "/api/prayer"], logAdminActivity);
   app.use("/admin-api/auth", authRouter);
   app.use("/admin-api/users", usersRouter);
   app.use("/admin-api/djs", djRouter);

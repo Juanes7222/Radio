@@ -1,3 +1,4 @@
+import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import { AlertCircle, RefreshCw } from 'lucide-react';
@@ -301,6 +302,12 @@ export default function AdminSettings() {
     [resetSettings, adoptSection, clearSectionError, loadChanges]
   );
 
+  const [query, setQuery] = useState('');
+  const pending = sections.filter(section => Object.keys(dirtyPatchForSection(section, drafts)).length > 0);
+  useUnsavedChanges('Ajustes', pending.length > 0);
+  const visibleSections = sections.filter(section => section.id !== 'maintenance' &&
+    [section.label, ...section.items.flatMap(item => [item.label, item.description, item.key])]
+      .some(text => text.toLowerCase().includes(query.trim().toLowerCase())));
   const resetTarget = sections.find((section) => section.id === resetTargetId) ?? null;
 
   return (
@@ -344,8 +351,18 @@ export default function AdminSettings() {
         <div className='space-y-4'>
           {/* Mantenimiento tiene su propia página: un interruptor con
               confirmación y una vista previa no caben en esta lista genérica. */}
-          {sections.filter((section) => section.id !== 'maintenance').map((section) => (
-            <div key={section.id} className='space-y-4'>
+          <div className="space-y-3">
+            <input type="search" aria-label="Buscar ajustes" placeholder="Buscar ajustes…" value={query}
+              onChange={event => setQuery(event.target.value)} className="w-full rounded-lg border border-input bg-sunken px-3 py-2 text-sm" />
+            <nav aria-label="Secciones de ajustes" className="flex flex-wrap gap-2">
+              {visibleSections.map(section => <a key={section.id} href={'#settings-' + section.id}
+                className="inline-flex items-center rounded-md border border-border px-3 py-2 text-sm hover:bg-accent">{section.label}</a>)}
+            </nav>
+            {pending.length > 0 && <p role="status" className="text-sm text-primary">Cambios pendientes en {pending.map(section => section.label).join(', ')}</p>}
+            {!visibleSections.length && <p role="status">Sin ajustes para esta búsqueda.</p>}
+          </div>
+          {visibleSections.map((section) => (
+            <div id={'settings-' + section.id} key={section.id} className='space-y-4'>
               <SettingsSectionCard
                 section={section}
                 drafts={drafts}

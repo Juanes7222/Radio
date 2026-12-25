@@ -1,6 +1,6 @@
 import { StrictMode, Suspense, lazy } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router'
+import { createBrowserRouter, createRoutesFromElements, RouterProvider, Route, Navigate } from 'react-router'
 import { LazyMotion, domAnimation, MotionConfig } from 'framer-motion'
 import '@fontsource-variable/ibm-plex-sans'
 import '@fontsource/instrument-serif/latin-400.css'
@@ -59,77 +59,74 @@ const AdminSettings = lazy(() => import('./pages/admin/AdminSettings.tsx'))
 const AdminMaintenance = lazy(() => import('./pages/admin/AdminMaintenance.tsx'))
 const AdminPlaybackHistory = lazy(() => import('./pages/admin/AdminPlaybackHistory.tsx'))
 const AdminAudience = lazy(() => import('./pages/admin/AdminAudience.tsx'))
-const AdminLive = lazy(() => import('./pages/admin/AdminLive.tsx'))
+
+const router = createBrowserRouter(createRoutesFromElements(
+  <>
+    <Route element={<MaintenanceGate><AudioPlayerProvider><PublicLayout /></AudioPlayerProvider></MaintenanceGate>}>
+      <Route path="/" element={<App />} />
+      <Route path="/programacion" element={<ProgramacionPage />} />
+      <Route path="/opiniones" element={<OpinionesPage />} />
+      <Route path="/lectura-de-hoy" element={<ReadingTodayPage />} />
+      <Route path="/info/who-we-are" element={<AboutPage />} />
+      <Route path="/info/privacy" element={<PrivacyPolicyPage />} />
+      <Route path="/info/terms" element={<TermsPage />} />
+      <Route path="/info/data-treatment" element={<DataTreatmentPage />} />
+      <Route path="/info/cookies" element={<CookiesPage />} />
+    </Route>
+    <Route path="/info/*" element={<Navigate to="/info/who-we-are" replace />} />
+    <Route path="/admin/login" element={<AdminLogin />} />
+    <Route path="/admin" element={<AdminLayout />}>
+      <Route index element={<Navigate to="/admin/dashboard" replace />} />
+      <Route path="dashboard" element={<AdminDashboard />} />
+      <Route path="playlists" element={<AdminPlaylists />} />
+      <Route path="rotations" element={<AdminRotations />} />
+      <Route path="programs" element={<AdminPrograms />} />
+      <Route path="bumpers" element={<AdminBumpers />} />
+      <Route path="reading-history" element={<AdminReadingHistory />} />
+      <Route path="requests" element={<AdminRequests />} />
+      <Route path="prayer" element={<AdminPrayerRequests />} />
+      <Route path="feedback" element={<AdminFeedback />} />
+      <Route path="streaming" element={<AdminStreaming />} />
+      {/* AdminLayout keeps the microphone mounted across panel routes. */}
+      <Route path="live" element={<></>} />
+      <Route path="schedule" element={<AdminSchedule />} />
+      <Route path="schedule/categories" element={<AdminScheduleCategories />} />
+      <Route path="notification-programs" element={<AdminNotificationPrograms />} />
+      <Route path="upload" element={<AdminUpload />} />
+      <Route path="locutor" element={<AdminLocutor />} />
+      <Route path="devices" element={<AdminDevices />}>
+        <Route index element={<Navigate to="dispositivos" replace />} />
+        <Route path="dispositivos" element={<DeviceRegistrySection />} />
+        <Route path="notificaciones" element={<PushNotificationSection />} />
+        <Route path="zonas" element={<ZoneRecalcSection />} />
+      </Route>
+      <Route path="notices" element={<AdminNotices />} />
+      <Route path="youtube" element={<AdminYouTube />} />
+      <Route path="logs" element={<AdminLogs />} />
+      <Route path="jobs" element={<AdminJobs />} />
+      <Route path="backups" element={<AdminBackups />} />
+      <Route path="health" element={<AdminHealth />} />
+      <Route path="settings" element={<AdminSettings />} />
+      <Route path="maintenance" element={<AdminMaintenance />} />
+      <Route path="playback-history" element={<AdminPlaybackHistory />} />
+      <Route path="audience" element={<AdminAudience />} />
+      <Route path="users" element={<AdminUsers />} />
+    </Route>
+    <Route path="*" element={<Navigate to="/" replace />} />
+  </>
+))
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <LazyMotion features={domAnimation} strict>
+    <LazyMotion features={domAnimation}>
       <MotionConfig reducedMotion="user" transition={{ type: 'spring', stiffness: 320, damping: 28, mass: 0.8 }}>
         <AdminAuthProvider>
-            <BrowserRouter>
-              <Toaster richColors position="bottom-center" />
-              <Suspense fallback={<RouteFallback />}>
-                <Routes>
-                <Route element={<MaintenanceGate><AudioPlayerProvider><PublicLayout /></AudioPlayerProvider></MaintenanceGate>}>
-                  <Route path="/" element={<App />} />
-                  <Route path="/programacion" element={<ProgramacionPage />} />
-                  <Route path="/opiniones" element={<OpinionesPage />} />
-                  <Route path="/lectura-de-hoy" element={<ReadingTodayPage />} />
-                  <Route path="/info/who-we-are" element={<AboutPage />} />
-                  <Route path="/info/privacy" element={<PrivacyPolicyPage />} />
-                  <Route path="/info/terms" element={<TermsPage />} />
-                  <Route path="/info/data-treatment" element={<DataTreatmentPage />} />
-                  <Route path="/info/cookies" element={<CookiesPage />} />
-                </Route>
-
-                <Route path="/info/*" element={<Navigate to="/info/who-we-are" replace />} />
-
-                {/* Panel de administracion */}
-                <Route path="/admin/login" element={<AdminLogin />} />
-                <Route path="/admin" element={<AdminLayout />}>
-                  <Route index element={<Navigate to="/admin/dashboard" replace />} />
-                  <Route path="dashboard" element={<AdminDashboard />} />
-                  <Route path="playlists" element={<AdminPlaylists />} />
-                  <Route path="rotations" element={<AdminRotations />} />
-                  <Route path="programs" element={<AdminPrograms />} />
-                  <Route path="bumpers" element={<AdminBumpers />} />
-                  <Route path="reading-history" element={<AdminReadingHistory />} />
-                  <Route path="requests" element={<AdminRequests />} />
-                  <Route path="prayer" element={<AdminPrayerRequests />} />
-                  <Route path="feedback" element={<AdminFeedback />} />
-                  <Route path="streaming" element={<AdminStreaming />} />
-                  <Route path="live" element={<AdminLive />} />
-                  <Route path="schedule" element={<AdminSchedule />} />
-                  <Route path="schedule/categories" element={<AdminScheduleCategories />} />
-                  <Route path="notification-programs" element={<AdminNotificationPrograms />} />
-                  <Route path="upload" element={<AdminUpload />} />
-                  <Route path="locutor" element={<AdminLocutor />} />
-                  <Route path="devices" element={<AdminDevices />}>
-                    <Route index element={<Navigate to="dispositivos" replace />} />
-                    <Route path="dispositivos" element={<DeviceRegistrySection />} />
-                    <Route path="notificaciones" element={<PushNotificationSection />} />
-                    <Route path="zonas" element={<ZoneRecalcSection />} />
-                  </Route>
-                  <Route path="notices" element={<AdminNotices />} />
-                  <Route path="youtube" element={<AdminYouTube />} />
-                  <Route path="logs" element={<AdminLogs />} />
-                  <Route path="jobs" element={<AdminJobs />} />
-                  <Route path="backups" element={<AdminBackups />} />
-                  <Route path="health" element={<AdminHealth />} />
-                  <Route path="settings" element={<AdminSettings />} />
-                  <Route path="maintenance" element={<AdminMaintenance />} />
-                  <Route path="playback-history" element={<AdminPlaybackHistory />} />
-                  <Route path="audience" element={<AdminAudience />} />
-                  <Route path="users" element={<AdminUsers />} />
-                </Route>
-
-                {/* Fallback */}
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
-            </Suspense>
-            </BrowserRouter>
+          <Suspense fallback={<RouteFallback />}>
+            <RouterProvider router={router} />
+          </Suspense>
+          <Toaster richColors position="bottom-center" />
         </AdminAuthProvider>
-        </MotionConfig>
-      </LazyMotion>
+      </MotionConfig>
+    </LazyMotion>
   </StrictMode>,
 )

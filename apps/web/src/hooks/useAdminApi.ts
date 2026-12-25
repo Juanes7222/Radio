@@ -92,6 +92,8 @@ import type {
 } from '@radio/types';
 import { API_BASE_URL } from '@/config';
 
+const SETTINGS_BASE = '/admin-api/settings';
+const VOICE_KEYS_BASE = `${SETTINGS_BASE}/voice-keys`;
 const STATION_ID = import.meta.env.VITE_STATION_ID || 'la_voz_de_la_verdad';
 
 export function useAdminApi() {
@@ -1289,7 +1291,7 @@ export function useAdminApi() {
   // ── Ajustes de la estación ──────────────────────────────────
   // The catalog is the backend's, so the panel never names a key here: the
   // response drives the form and the patch is whatever the operator changed.
-  const SETTINGS_BASE = '/admin-api/settings';
+
 
   const getSettings = useCallback(
     () => request<StationSettingsResponse>({ url: SETTINGS_BASE }),
@@ -1320,7 +1322,7 @@ export function useAdminApi() {
   // ── Claves de voz (tabla cifrada) ───────────────────────────
   // The panel never receives a key, only its last four characters: the value
   // stays encrypted in the database and the API answers with the masked view.
-  const VOICE_KEYS_BASE = `${SETTINGS_BASE}/voice-keys`;
+
 
   const getVoiceKeys = useCallback(
     () => request<VoiceKeyOverview>({ url: VOICE_KEYS_BASE }),

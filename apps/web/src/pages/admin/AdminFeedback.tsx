@@ -1,9 +1,11 @@
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
+import { InboxHeader } from '@/components/admin/InboxHeader';
+import { usePanelPreference } from '@/hooks/usePanelPreference';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
   Copy,
-  Inbox,
   MailOpen,
   MessageSquareText,
   RefreshCw,
@@ -77,19 +79,28 @@ export default function AdminFeedback() {
   const [counts, setCounts] = useState<FeedbackStatusCounts | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
 
-  const [estadoFilter, setEstadoFilter] = useState<EstadoFilter>('all');
-  const [categoriaFilter, setCategoriaFilter] = useState<CategoriaFilter>('all');
-  const [search, setSearch] = useState('');
+  const [estadoFilter, setEstadoFilter] = usePanelPreference<EstadoFilter>('feedback.status', 'all',
+    (value): value is EstadoFilter => value === 'all' || STATUSES.some(status => status === value));
+  const [categoriaFilter, setCategoriaFilter] = usePanelPreference<CategoriaFilter>('feedback.category', 'all',
+    (value): value is CategoriaFilter => value === 'all' || CATEGORIES.some(category => category === value));
   const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState(searchInput.trim());
 
+  const [detail, setDetail] = useState<FeedbackMessage | null>(null);
+  const [incoming, setIncoming] = useState(false);
+  const [selection, setSelection] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<FeedbackMessage | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const appliedSearchRef = useRef('');
+  const appliedSearchRef = useRef(searchInput.trim());
 
+  const lastPage = useRef<string | null>(null);
+  const latest = useRef(0);
   const load = useCallback(
-    (silent = false) =>
-      getFeedbackMessages({
+    (silent = false) => {
+      const id = ++latest.current;
+      return getFeedbackMessages({
         page,
         limit: PAGE_SIZE,
         estado: estadoFilter === 'all' ? undefined : estadoFilter,
@@ -97,6 +108,16 @@ export default function AdminFeedback() {
         search: search || undefined,
       })
         .then((data) => {
+          if (latest.current !== id) return;
+          const snapshot = JSON.stringify(data.rows);
+          if (silent && (window.scrollY > 100 || document.querySelector('[data-feedback-selected], [role="dialog"]'))) {
+            setIncoming(snapshot !== lastPage.current);
+            setError(null);
+            return;
+          }
+          lastPage.current = snapshot;
+          setIncoming(false);
+          setSelection(ids => ids.filter(key => data.rows.some(row => row.id === key)));
           setMessages(data.rows);
           setTotal(data.total);
           setTotalPages(data.totalPages);
@@ -105,10 +126,11 @@ export default function AdminFeedback() {
           setError(null);
           setNow(Date.now());
         })
-        .catch(() => setError('No se pudieron cargar los mensajes. Inténtalo de nuevo.'))
+        .catch(() => id === latest.current && setError('No se pudieron cargar los mensajes. Inténtalo de nuevo.'))
         .finally(() => {
-          if (!silent) setLoading(false);
-        }),
+          if (latest.current === id) setLoading(false);
+        });
+    },
     [getFeedbackMessages, page, estadoFilter, categoriaFilter, search]
   );
 
@@ -144,13 +166,28 @@ export default function AdminFeedback() {
     void load();
   }, [load]);
 
+  const markSelected = async () => {
+    setBulkBusy(true);
+    try {
+      const results = await Promise.allSettled(selection.map(id => markFeedbackRead(id)));
+      const failed = selection.filter((_, index) => results[index].status === 'rejected');
+      setSelection(failed);
+      if (failed.length) toast.error(`Quedan ${failed.length} mensajes sin marcar. Vuelve a intentarlo.`);
+      else toast.success('Mensajes marcados como leídos');
+      await load();
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const handleQuickStatus = async (id: string, estado: FeedbackStatus) => {
     setBusyId(id);
     try {
       await updateFeedbackStatus(id, { estado });
+      window.dispatchEvent(new Event('panel:inbox'));
       await load();
     } catch {
-      setError('Error al cambiar el estado.');
+      toast.error('Error al cambiar el estado.');
     } finally {
       setBusyId(null);
     }
@@ -162,7 +199,7 @@ export default function AdminFeedback() {
       await markFeedbackRead(id);
       await load();
     } catch {
-      setError('Error al marcar como leído.');
+      toast.error('Error al marcar como leído.');
     } finally {
       setBusyId(null);
     }
@@ -173,10 +210,11 @@ export default function AdminFeedback() {
     setBusyId(id);
     try {
       await deleteFeedbackMessage(id);
+      window.dispatchEvent(new Event('panel:inbox'));
       if (messages.length === 1 && page > 1) setPage((current) => current - 1);
       else await load();
     } catch {
-      setError('Error al eliminar el mensaje.');
+      toast.error('Error al eliminar el mensaje.');
     } finally {
       setBusyId(null);
     }
@@ -199,53 +237,8 @@ export default function AdminFeedback() {
 
   return (
     <div className="space-y-6">
-      <div className="relative overflow-hidden rounded-2xl border border-border bg-card">
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -right-20 -top-28 h-64 w-64 rounded-full bg-primary/10 blur-[50px]"
-        />
-        <div className="relative flex flex-col gap-5 p-5 sm:p-6 lg:flex-row lg:items-end lg:justify-between">
-          <div className="min-w-0 max-w-[60ch]">
-            <p className="font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-faint">
-              Audiencia · Bandeja de entrada
-            </p>
-            <h1 className="mt-1.5 text-2xl font-semibold tracking-tight sm:text-[26px]">
-              Opiniones y sugerencias
-            </h1>
-            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-              Mensajes anónimos que la audiencia envía desde el sitio o la aplicación. No se
-              publican en ningún sitio: solo los lee el equipo.
-            </p>
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-sunken px-3 py-1 font-mono text-xs tabular-nums">
-                <Inbox className="h-3.5 w-3.5 text-primary" />
-                {total} en total
-              </span>
-              {unreadCount > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-warning/20 bg-warning/10 px-3 py-1 text-xs font-medium text-warning">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-warning" aria-hidden />
-                  {unreadCount} sin leer
-                </span>
-              )}
-              <span className="hidden font-mono text-xs text-faint sm:inline">
-                Se actualiza cada minuto
-              </span>
-            </div>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleRefresh}
-              disabled={loading}
-              className="gap-1.5 bg-card transition-transform duration-150 ease-out-expo active:scale-[0.97]"
-            >
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-              Actualizar
-            </Button>
-          </div>
-        </div>
-      </div>
+      <InboxHeader title="Opiniones" description="Mensajes privados para el equipo de la emisora."
+        total={total} unread={unreadCount} loading={loading} refresh={handleRefresh} />
 
       <Card className="overflow-hidden">
         <CardContent className="p-4 sm:p-5">
@@ -253,7 +246,7 @@ export default function AdminFeedback() {
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => {
+                aria-pressed={estadoFilter === 'all'} onClick={() => {
                   setEstadoFilter('all');
                   setPage(1);
                 }}
@@ -263,7 +256,7 @@ export default function AdminFeedback() {
                     : 'border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground'
                 }`}
               >
-                Todas{total > 0 ? ` · ${total}` : ''}
+                Todas{counts && ` · ${Object.values(counts).reduce((sum, count) => sum + count, 0)}`}
               </button>
               {STATUSES.map((status) => {
                 const meta = STATUS_META[status];
@@ -271,7 +264,7 @@ export default function AdminFeedback() {
                 return (
                   <button
                     key={status}
-                    type="button"
+                    type="button" aria-pressed={active}
                     onClick={() => {
                       setEstadoFilter(status);
                       setPage(1);
@@ -297,7 +290,7 @@ export default function AdminFeedback() {
                   setPage(1);
                 }}
               >
-                <SelectTrigger className="h-9 w-full rounded-full border-border bg-sunken text-xs sm:w-[168px]">
+                <SelectTrigger aria-label="Motivo" className="h-9 w-full rounded-full border-border bg-sunken text-xs sm:w-[168px]">
                   <SelectValue placeholder="Motivo…" />
                 </SelectTrigger>
                 <SelectContent>
@@ -314,8 +307,8 @@ export default function AdminFeedback() {
                 <Input
                   value={searchInput}
                   onChange={(event) => setSearchInput(event.target.value)}
-                  placeholder="Buscar por mensaje, nombre o contacto…"
-                  aria-label="Buscar mensajes"
+                  placeholder="Mensaje, nombre o contacto…"
+                  aria-label="Buscar por mensaje, nombre o contacto"
                   className="h-9 border-border bg-sunken pl-9 text-sm placeholder:text-faint focus-visible:ring-primary/20"
                 />
               </div>
@@ -324,6 +317,21 @@ export default function AdminFeedback() {
         </CardContent>
       </Card>
 
+      {incoming && <Button variant="outline" onClick={handleRefresh}>Hay cambios · Actualizar</Button>}
+      {selection.length > 0 && (
+        <div data-feedback-selected className="flex flex-wrap items-center gap-2">
+          <Button disabled={bulkBusy} onClick={() => void markSelected()}>Marcar como leídos ({selection.length})</Button>
+          <Button variant="ghost" onClick={() => setSelection([])}>Cancelar selección</Button>
+        </div>
+      )}
+      <Sheet open={!!detail} onOpenChange={open => !open && setDetail(null)}>
+        <SheetContent className="w-full overflow-auto p-6 sm:max-w-lg">
+          <SheetTitle>Opinión de {detail?.nombre || 'oyente anónimo'}</SheetTitle>
+          <SheetDescription>{detail && FEEDBACK_CATEGORY_LABELS[detail.categoria]} · {detail && new Date(detail.createdAt).toLocaleString('es-CO')}</SheetDescription>
+          <p className="whitespace-pre-wrap break-words">{detail?.mensaje}</p>
+          {detail?.contacto && <p className="break-words text-sm">{detail.contacto}</p>}
+        </SheetContent>
+      </Sheet>
       {error ? (
         <Card className="border-destructive/20 bg-destructive/5">
           <CardContent className="py-10 text-center">
@@ -386,7 +394,7 @@ export default function AdminFeedback() {
       ) : (
         <div className="space-y-3">
           <AnimatePresence initial={false} mode="popLayout">
-            {messages.map((message, index) => {
+            {messages.map((message) => {
               const unread = !message.readAt;
               return (
                 <motion.article
@@ -400,9 +408,9 @@ export default function AdminFeedback() {
                       ? { duration: 0.16 }
                       : {
                           type: 'spring',
-                          duration: 0.44,
+                          duration: 0.2,
                           bounce: 0.14,
-                          delay: Math.min(index * 0.035, 0.16),
+                          delay: 0,
                         }
                   }
                   className={`overflow-hidden rounded-2xl border bg-card transition-[border-color,box-shadow] duration-200 ease-out-expo hover:shadow-[0_8px_24px_hsl(var(--foreground)/0.06)] ${
@@ -411,6 +419,10 @@ export default function AdminFeedback() {
                 >
                   <div className="p-4 sm:p-5">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                      <input type="checkbox" className="size-5 accent-primary" aria-label={`Seleccionar mensaje de ${message.nombre || 'oyente anónimo'}`}
+                        disabled={bulkBusy} checked={selection.includes(message.id)}
+                        onChange={event => setSelection(event.target.checked ? [...selection, message.id] : selection.filter(id => id !== message.id))} />
+                      <Button size="sm" variant="ghost" onClick={() => setDetail(message)}>Ver detalle</Button>
                       {unread && (
                         <span className="inline-flex items-center">
                           <span
@@ -439,7 +451,7 @@ export default function AdminFeedback() {
                       </span>
                     </div>
 
-                    <p className="mt-3 whitespace-pre-wrap font-serif text-[15px] leading-relaxed tracking-[-0.01em] text-foreground/90">
+                    <p className="mt-3 whitespace-pre-wrap break-words text-[15px] leading-relaxed tracking-[-0.01em] text-foreground/90">
                       {message.mensaje}
                     </p>
 

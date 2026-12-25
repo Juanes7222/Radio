@@ -1,3 +1,4 @@
+import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { useCallback, useEffect, useState } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -160,7 +161,8 @@ export default function PushNotificationSection() {
   const [campaignPlatform, setCampaignPlatform] = useState('');
   const [campaignProgram, setCampaignProgram] = useState('');
   const [campaignActiveDays, setCampaignActiveDays] = useState('7');
-  const [preview, setPreview] = useState<number | null>(null);
+  const [estimate, setEstimate] = useState<{ key: string; count: number } | null>(null);
+  const [sentKey, setSentKey] = useState('');
   const [sending, setSending] = useState(false);
   const [sendConfirmOpen, setSendConfirmOpen] = useState(false);
   const [logs, setLogs] = useState<PushNotificationLog[]>([]);
@@ -201,9 +203,18 @@ export default function PushNotificationSection() {
     activeDays: campaignAudience === 'active' ? Number(campaignActiveDays) || 7 : undefined,
   });
 
+  const campaignKey = JSON.stringify(buildCampaign());
+  const preview = estimate?.key === campaignKey ? estimate.count : null;
+  useUnsavedChanges('Notificaciones', !!(campaignTitle || campaignBody) && sentKey !== campaignKey);
+
   const handlePreview = async () => {
-    try { const res = await previewPushCampaign(buildCampaign()); setPreview(res.targeted); toast.success(`${res.targeted} dispositivo${res.targeted !== 1 ? 's' : ''} recibiría la notificación`); }
-    catch { toast.error('No se pudo previsualizar. Revisa el formulario.'); }
+    try {
+      const res = await previewPushCampaign(buildCampaign());
+      setEstimate({ key: campaignKey, count: res.targeted });
+    } catch {
+      setEstimate(null);
+      toast.error('No se pudo calcular el alcance. Revisa el formulario.');
+    }
   };
   const handleSend = async () => {
     setSendConfirmOpen(false); setSending(true);
@@ -211,7 +222,10 @@ export default function PushNotificationSection() {
       const r = await sendPushCampaign(buildCampaign());
       toast.success(`Enviada a ${r.sent} de ${r.targeted} objetivo${r.targeted !== 1 ? 's' : ''}`);
       if (r.failed > 0) toast.warning(`${r.failed} no entregadas (${r.invalidTokens} tokens inválidos)`);
-      setPreview(null); setLogsPage(1); void loadLogs();
+      setEstimate(null);
+      setSentKey(campaignKey);
+      setLogsPage(1);
+      void loadLogs();
     } catch { toast.error('Error al enviar la notificación.'); } finally { setSending(false); }
   };
 
@@ -299,6 +313,12 @@ export default function PushNotificationSection() {
             </div>
           )}
 
+          {(campaignTitle || campaignBody) && (
+            <section aria-label="Vista previa de la notificación" className="max-w-md break-words rounded-xl border border-border bg-sunken p-4 text-sm">
+              <h3 className="font-semibold">{campaignTitle}</h3>
+              <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{campaignBody}</p>
+            </section>
+          )}
           <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
             <Button variant="outline" size="sm" onClick={() => void handlePreview()} disabled={sending} className="gap-1.5 rounded-full border-border bg-card active:scale-[0.97]"><Eye className="h-4 w-4" />Previsualizar alcance</Button>
             <Button size="sm" onClick={() => setSendConfirmOpen(true)} disabled={sending || !campaignTitle.trim() || !campaignBody.trim() || (campaignAudience === 'devices' && selectedDevices.length === 0)} className="gap-1.5 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 active:scale-[0.97] transition-transform duration-150"><Send className="h-4 w-4" />{sending ? 'Enviando…' : 'Enviar notificación'}</Button>
@@ -318,7 +338,7 @@ export default function PushNotificationSection() {
         </CardContent>
       </Card>
 
-      <ConfirmDialog open={sendConfirmOpen} onOpenChange={setSendConfirmOpen} title="¿Enviar esta notificación?" description={preview !== null ? `Llegará a ${preview} dispositivo${preview !== 1 ? 's' : ''}. No se puede deshacer.` : 'Se enviará a la audiencia elegida. No se puede deshacer.'} confirmLabel="Enviar" loading={sending} onConfirm={() => void handleSend()} />
+      <ConfirmDialog open={sendConfirmOpen} onOpenChange={setSendConfirmOpen} title="¿Enviar esta notificación?" description={preview !== null ? `Alcance estimado de ${preview} dispositivo${preview !== 1 ? 's' : ''}. No se puede deshacer.` : 'Se enviará a la audiencia elegida. No se puede deshacer.'} confirmLabel="Enviar" loading={sending} onConfirm={() => void handleSend()} />
       <PushLogDetailDialog log={selectedLog} onClose={() => setSelectedLog(null)} />
 
       {/* Device picker */}

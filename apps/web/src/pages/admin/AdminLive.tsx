@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import { Link } from 'react-router';
+import { ConfirmDialog } from '@/components/ui-custom/ConfirmDialog';
 import { Mic, MicOff, Radio, AlertTriangle, Clock } from 'lucide-react';
 import axios from 'axios';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -63,7 +66,15 @@ function formatSlots(rows: DjAssignment | undefined): string {
     .join(' · ');
 }
 
-export default function AdminLive() {
+interface LiveProps {
+  visible: boolean;
+  monitor: HTMLElement | null;
+  onActiveChange: (active: boolean) => void;
+}
+
+export default function AdminLive({ visible, monitor, onActiveChange }: LiveProps) {
+  const [confirmStop, setConfirmStop] = useState(false);
+  const attempt = useRef(0);
   // Destructure stable callbacks: the hook returns a new object identity on
   // every render, so depending on the whole object would refire effects
   // endlessly and flood the backend (429).
@@ -74,6 +85,9 @@ export default function AdminLive() {
     user?.role === 'SUPERADMIN' || user?.role === 'ADMIN';
 
   const [assignments, setAssignments] = useState<DjAssignment[]>([]);
+  const [assignmentFailed, setAssignmentFailed] = useState(false);
+  const [relayFailed, setRelayFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [relay, setRelay] = useState<LiveRelayStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<string>('');
@@ -118,8 +132,11 @@ export default function AdminLive() {
 
   const refreshStatus = useCallback(() => {
     getRelayStatus()
-      .then((res) => setRelay(res.relay))
-      .catch(() => undefined);
+      .then((res) => {
+        setRelay(res.relay);
+        setRelayFailed(false);
+      })
+      .catch(() => setRelayFailed(true));
   }, [getRelayStatus]);
 
   // The relay has to be polled from the moment the page opens, and `loading`
@@ -130,16 +147,17 @@ export default function AdminLive() {
     setLoading(true);
     getMyLive()
       .then((res) => {
+        setAssignmentFailed(false);
         setAssignments(res.rows);
         const firstInSlot = res.rows.find((r) => r.inSlot) ?? res.rows[0];
         if (firstInSlot) setSelected(firstInSlot.streamerUsername);
       })
-      .catch(() => undefined)
+      .catch(() => setAssignmentFailed(true))
       .finally(() => setLoading(false));
     refreshStatus();
     const poll = setInterval(refreshStatus, STATUS_POLL_MS);
     return () => clearInterval(poll);
-  }, [getMyLive, canTransmit, refreshStatus]);
+  }, [getMyLive, canTransmit, refreshStatus, retry]);
 
   useEffect(() => {
     if (!canTransmit) return;
@@ -194,6 +212,7 @@ export default function AdminLive() {
   };
 
   const cleanup = useCallback(() => {
+    attempt.current++;
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;
@@ -209,6 +228,10 @@ export default function AdminLive() {
     streamRef.current = null;
     if (wsRef.current) {
       try {
+        wsRef.current.onopen = null;
+        wsRef.current.onclose = null;
+        wsRef.current.onmessage = null;
+        wsRef.current.onerror = null;
         wsRef.current.close();
       } catch {
         // Ya cerrado.
@@ -219,9 +242,16 @@ export default function AdminLive() {
 
   useEffect(() => cleanup, [cleanup]);
 
+  const active = phase === 'live' || phase === 'connecting';
+  useEffect(() => {
+    onActiveChange(active);
+    if (!visible && phase === 'error' && error) toast.error(error);
+  }, [active, onActiveChange, phase, error, visible]);
+
   const connectAndGoLive = useCallback(
     (streamerUsername: string, useOverride: boolean) => {
       if (!token) {
+        cleanup();
         setError('Sesión inválida, vuelve a iniciar sesión.');
         setPhase('error');
         return;
@@ -250,6 +280,7 @@ export default function AdminLive() {
           liveSinceRef.current = Date.now();
           setRelay(msg.relay ?? null);
           setPhase('live');
+          if (timerRef.current) clearInterval(timerRef.current);
           setElapsed(0);
           timerRef.current = setInterval(() => {
             setElapsed(Math.floor((Date.now() - liveSinceRef.current) / 1000));
@@ -261,6 +292,7 @@ export default function AdminLive() {
             } catch {
               setError('No se pudo iniciar la captura de audio.');
               setPhase('error');
+              cleanup();
             }
           }
         } else if (msg.type === 'stopped') {
@@ -276,13 +308,6 @@ export default function AdminLive() {
         }
       };
 
-      ws.onerror = () => {
-        if (phaseRef.current !== 'live') {
-          setError('No se pudo conectar con el servidor de transmisión.');
-          setPhase('error');
-        }
-      };
-
       ws.onclose = () => {
         if (intentionalStopRef.current) {
           intentionalStopRef.current = false;
@@ -290,13 +315,14 @@ export default function AdminLive() {
         }
         // Corte inesperado en vivo: reintenta dentro de la ventana de gracia
         // del servidor para no cortar la señal al aire.
-        const live = phaseRef.current === 'live';
-        if (live && reconnectsRef.current < MAX_RECONNECTS) {
+        const reconnecting = phaseRef.current === 'live' || reconnectsRef.current > 0;
+        if (reconnecting && reconnectsRef.current < MAX_RECONNECTS) {
+          setPhase('connecting');
           reconnectsRef.current += 1;
           setTimeout(() => {
             if (wsRef.current === ws) connectRef.current?.(streamerUsername, useOverride);
           }, 2000);
-        } else if (live) {
+        } else {
           setError('Se perdió la conexión con el servidor.');
           setPhase('error');
           cleanup();
@@ -321,6 +347,10 @@ export default function AdminLive() {
       setPhase('error');
       return;
     }
+    if (phaseRef.current === 'connecting' || phaseRef.current === 'live') return;
+    const currentAttempt = ++attempt.current;
+    setPhase('connecting');
+    setError(null);
     intentionalStopRef.current = false;
     reconnectsRef.current = 0;
     try {
@@ -332,27 +362,37 @@ export default function AdminLive() {
           autoGainControl: true,
         },
       });
+      if (attempt.current !== currentAttempt) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
       streamRef.current = stream;
       startMeter(stream);
       const mimeType = pickMimeType();
       const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
       recorderRef.current = recorder;
       recorder.ondataavailable = (event) => {
-        if (event.data.size > 0 && wsRef.current?.readyState === WebSocket.OPEN) {
+        const socket = wsRef.current;
+        if (event.data.size > 0 && socket?.readyState === WebSocket.OPEN) {
           event.data.arrayBuffer().then(
-            (buf) => wsRef.current?.send(buf),
+            (buf) => {
+              if (socket === wsRef.current && socket.readyState === WebSocket.OPEN) socket.send(buf);
+            },
             () => undefined
           );
         }
       };
       connectAndGoLive(selected, override);
     } catch {
-      setError('Permiso de micrófono denegado. Autorízalo para transmitir.');
+      if (attempt.current !== currentAttempt) return;
+      cleanup();
+      setError('No se pudo iniciar el micrófono. Revisa el dispositivo y sus permisos.');
       setPhase('error');
     }
   };
 
   const handleStop = () => {
+    setConfirmStop(false);
     intentionalStopRef.current = true;
     try {
       wsRef.current?.send(JSON.stringify({ type: 'stop' }));
@@ -365,6 +405,15 @@ export default function AdminLive() {
     refreshStatus();
     toast.success('Transmisión detenida.');
   };
+
+  const liveMonitor = active && monitor && createPortal(
+    <Link to="/admin/live" aria-label="Volver al control del micrófono"
+      className="flex min-h-9 shrink-0 items-center gap-2 rounded-md border border-tally/50 px-2 text-sm font-medium">
+      <Mic className="size-4 text-tally" />
+      <span className="hidden xl:inline">Micrófono</span>
+      <span className="font-mono tabular-nums">{phase === 'live' ? formatElapsed(elapsed) : 'Conectando'}</span>
+    </Link>, monitor);
+  if (!visible) return liveMonitor;
 
   if (!canTransmit) {
     return (
@@ -384,6 +433,11 @@ export default function AdminLive() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
+      {liveMonitor}
+      <ConfirmDialog open={confirmStop} onOpenChange={setConfirmStop}
+        title={phase === 'connecting' ? '¿Cancelar la conexión?' : '¿Detener la transmisión?'}
+        description="Se cerrará la conexión del micrófono con la estación."
+        confirmLabel={phase === 'connecting' ? 'Cancelar conexión' : 'Detener transmisión'} onConfirm={handleStop} />
       <div>
         <p className="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-faint">
           Emisión · Solo en tu franja
@@ -425,8 +479,9 @@ export default function AdminLive() {
               ? `Estás al aire · ${formatElapsed(elapsed)}`
               : phase === 'connecting'
                 ? 'Conectando al relevo...'
+                : relayFailed ? 'Sin conexión con el relevo'
                 : relay?.active
-                  ? `${relay.streamerUsername} sostiene el aire`
+                  ? `${relay.streamerUsername} está al aire`
                   : 'Fuera del aire'}
           </span>
         }
@@ -457,7 +512,12 @@ export default function AdminLive() {
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
             </div>
-          ) : assignments.length === 0 ? (
+          ) : assignmentFailed && !active ? (
+            <div className="space-y-3 text-center">
+              <p role="alert" className="text-sm text-warning">No se pudieron consultar tus DJs. Comprueba la conexión.</p>
+              <Button variant="outline" onClick={() => setRetry(value => value + 1)}>Reintentar</Button>
+            </div>
+          ) : assignments.length === 0 && !active ? (
             <div className="py-6 text-center">
               <Mic className="mx-auto h-8 w-8 text-faint" />
               <p className="mt-3 text-sm font-medium">No tienes DJs asignados</p>
@@ -524,8 +584,8 @@ export default function AdminLive() {
                   </div>
                   <div className="h-2 overflow-hidden rounded-full bg-muted" role="meter" aria-label="Nivel de micrófono" aria-valuenow={Math.round(level * 100)} aria-valuemin={0} aria-valuemax={100}>
                     <div
-                      className={`h-full transition-[width] duration-100 ${phase === 'live' ? 'bg-success' : 'bg-primary'}`}
-                      style={{ width: `${Math.round(level * 100)}%` }}
+                      className={`h-full origin-left transition-transform duration-100 ${phase === 'live' ? 'bg-success' : 'bg-primary'}`}
+                      style={{ transform: `scaleX(${level})` }}
                     />
                   </div>
                 </div>
@@ -550,7 +610,10 @@ export default function AdminLive() {
                 </div>
               )}
 
-              {otherLive && (
+              {relayFailed && !active && (
+                <Button variant="outline" onClick={refreshStatus}>Comprobar el relevo</Button>
+              )}
+              {otherLive && !relayFailed && (
                 <div className="flex items-start gap-2 rounded-lg bg-warning/10 p-3 text-sm text-warning">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>
@@ -561,20 +624,20 @@ export default function AdminLive() {
                 </div>
               )}
 
-              {phase === 'live' ? (
-                <Button variant="destructive" size="lg" className="w-full" onClick={handleStop}>
+              {active ? (
+                <Button variant="destructive" size="lg" className="w-full" onClick={() => setConfirmStop(true)}>
                   <MicOff className="h-5 w-5" />
-                  Salir del aire
+                  {phase === 'connecting' ? 'Cancelar conexión' : 'Salir del aire'}
                 </Button>
               ) : (
                 <Button
                   size="lg"
                   className="w-full"
                   onClick={handleStart}
-                  disabled={phase === 'connecting' || (!current?.inSlot && !override)}
+                  disabled={!current?.inSlot && !override}
                 >
                   <Mic className="h-5 w-5" />
-                  {phase === 'connecting' ? 'Conectando…' : 'Salir al aire'}
+                  Salir al aire
                 </Button>
               )}
               {current && !current.inSlot && !override && (

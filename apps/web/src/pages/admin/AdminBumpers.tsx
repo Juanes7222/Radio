@@ -56,6 +56,7 @@ export default function AdminBumpers() {
   const [busyId, setBusyId] = useState<string | null>(null);
   // The rows are rendered from a list, so one ref per side would always resolve
   // to the last mounted input and the upload of one bumper would land on another.
+  const [previews, setPreviews] = useState<Record<string, File>>({});
   const fileInputs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const inputKey = useCallback(
@@ -121,7 +122,14 @@ export default function AdminBumpers() {
     if (!file) return;
     runOn(
       bumper,
-      () => uploadBumperAsset(bumper.id, kind, file),
+      async () => {
+        await uploadBumperAsset(bumper.id, kind, file);
+        setPreviews(previous => {
+          const next = { ...previous };
+          delete next[inputKey(bumper.id, kind)];
+          return next;
+        });
+      },
       kind === 'intro' ? 'Intro subido.' : 'Outro subido.'
     );
   };
@@ -289,7 +297,8 @@ export default function AdminBumpers() {
                     accept="audio/*"
                     className="hidden"
                     onChange={(event) => {
-                      handleUpload(bumper, 'intro', event.target.files?.[0]);
+                      const file = event.target.files?.[0];
+                      if (file) setPreviews(previous => ({ ...previous, [inputKey(bumper.id, 'intro')]: file }));
                       event.target.value = '';
                     }}
                   />
@@ -300,7 +309,7 @@ export default function AdminBumpers() {
                     onClick={() => fileInputs.current[inputKey(bumper.id, 'intro')]?.click()}
                   >
                     <Upload className="mr-2 h-4 w-4" />
-                    Subir intro
+                    Elegir intro
                   </Button>
 
                   <input
@@ -311,7 +320,8 @@ export default function AdminBumpers() {
                     accept="audio/*"
                     className="hidden"
                     onChange={(event) => {
-                      handleUpload(bumper, 'outro', event.target.files?.[0]);
+                      const file = event.target.files?.[0];
+                      if (file) setPreviews(previous => ({ ...previous, [inputKey(bumper.id, 'outro')]: file }));
                       event.target.value = '';
                     }}
                   />
@@ -322,9 +332,25 @@ export default function AdminBumpers() {
                     onClick={() => fileInputs.current[inputKey(bumper.id, 'outro')]?.click()}
                   >
                     <Upload className="mr-2 h-4 w-4" />
-                    Subir outro
+                    Elegir outro
                   </Button>
 
+                  {(['intro', 'outro'] as const).map(kind => {
+                    const key = inputKey(bumper.id, kind);
+                    const file = previews[key];
+                    return file && (
+                      <div key={key} className="w-full space-y-2 rounded-lg border border-border p-3">
+                        <p className="break-words text-sm">{kind} · {file.name}</p>
+                        <LocalPreview file={file} />
+                        <Button disabled={busy} onClick={() => handleUpload(bumper, kind, file)}>Subir {kind}</Button>
+                        <Button variant="ghost" disabled={busy} onClick={() => setPreviews(previous => {
+                          const next = { ...previous };
+                          delete next[key];
+                          return next;
+                        })}>Cancelar</Button>
+                      </div>
+                    );
+                  })}
                   {bumper.hasIntro && (
                     <Button
                       variant="ghost"
@@ -413,4 +439,18 @@ export default function AdminBumpers() {
       />
     </div>
   );
+}
+function LocalPreview({ file }: { file: File }) {
+  const player = useRef<HTMLAudioElement>(null);
+  useEffect(() => {
+    const element = player.current;
+    if (!element) return;
+    const url = URL.createObjectURL(file);
+    element.src = url;
+    return () => {
+      element.pause();
+      URL.revokeObjectURL(url);
+    };
+  }, [file]);
+  return <audio ref={player} controls preload="metadata" aria-label={file.name} className="block w-full" />;
 }

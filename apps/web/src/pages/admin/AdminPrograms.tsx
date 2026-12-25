@@ -1,5 +1,5 @@
+import { usePanelSearch } from '@/hooks/usePanelPreference';
 import { useCallback, useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
 import {
   AlertTriangle,
   CalendarClock,
@@ -27,7 +27,9 @@ import { SCHEDULE_MODE_LABELS, errorMessage } from './programs/shared';
 export default function AdminPrograms() {
   const { getPrograms, deleteProgram, syncProgram } = useAdminApi();
 
+  const [search, setSearch] = usePanelSearch('programs.search');
   const [programs, setPrograms] = useState<Program[]>([]);
+  const visible = programs.filter(program => program.name.toLowerCase().includes(search.toLowerCase().trim()));
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -129,6 +131,7 @@ export default function AdminPrograms() {
         </p>
       )}
 
+      <input type="search" aria-label="Buscar programa" className="w-full max-w-md rounded-lg border border-input bg-sunken px-3 py-2" placeholder="Buscar programa…" value={search} onChange={event => setSearch(event.target.value)} />
       {loadFailed && !loading ? (
         <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
           No se pudieron cargar los programas. Pulsa Actualizar para volver a intentarlo.
@@ -155,19 +158,15 @@ export default function AdminPrograms() {
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {programs.map((program, index) => (
-            <motion.div
-              key={program.id}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: index * 0.04 }}
-            >
+          {!visible.length && <p role="status">Sin coincidencias.</p>}
+          {visible.map(program => (
+            <div key={program.id} className="min-w-0">
               <Card className="border-border h-full">
                 <CardContent className="pt-6 space-y-4">
                   <div className="flex gap-3">
                     <div className="w-14 h-14 shrink-0 overflow-hidden rounded-lg border border-border bg-sunken">
                       {program.artUrl ? (
-                        <img src={program.artUrl} alt="" className="h-full w-full object-cover" />
+                        <img src={program.artUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center text-faint">
                           <Mic2 className="w-5 h-5" />
@@ -199,11 +198,16 @@ export default function AdminPrograms() {
                     <p className="text-xs text-muted-foreground line-clamp-2">{program.description}</p>
                   )}
 
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-3">
+                    <span className="text-sm font-medium">Programación</span>
                     <Badge className="bg-primary/10 text-primary gap-1.5">
                       <CalendarClock className="w-3 h-3" />
                       {SCHEDULE_MODE_LABELS[program.scheduleMode]}
                     </Badge>
+                    {program.airStart && <span className="font-mono text-xs">{program.airStart} {program.airEnd && '– ' + program.airEnd}</span>}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-sm font-medium">Episodios</span>
                     <Badge className="bg-muted text-muted-foreground">
                       {program.counts.queued} en cola
                     </Badge>
@@ -274,7 +278,7 @@ export default function AdminPrograms() {
                   </div>
                 </CardContent>
               </Card>
-            </motion.div>
+            </div>
           ))}
         </div>
       )}

@@ -1,3 +1,4 @@
+import { usePanelPreference } from '@/hooks/usePanelPreference';
 import { useCallback, useEffect, useState } from 'react';
 import { Activity, AlertTriangle, Bug, RefreshCw, TrendingUp, UserPlus, Users } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
@@ -131,10 +132,13 @@ function LoadingState() {
 export default function AdminAudience() {
   const { getTelemetry, setTelemetryErrorResolved } = useAdminApi();
 
-  const [windowDays, setWindowDays] = useState('30');
-  const [platform, setPlatform] = useState<TelemetryPlatform | typeof ALL_VALUES>(ALL_VALUES);
+  const [windowDays, setWindowDays] = usePanelPreference<string>('audience.period', '30',
+    (value): value is string => WINDOW_OPTIONS.some(option => option.value === value));
+  const [platform, setPlatform] = usePanelPreference<TelemetryPlatform | typeof ALL_VALUES>('audience.platform', ALL_VALUES,
+    (value): value is TelemetryPlatform | typeof ALL_VALUES => value === 'android' || value === 'ios' || value === ALL_VALUES);
   const [appVersion, setAppVersion] = useState(ALL_VALUES);
-  const [errorStatus, setErrorStatus] = useState<TelemetryErrorStatus>('open');
+  const [errorStatus, setErrorStatus] = usePanelPreference<TelemetryErrorStatus>('audience.status', 'open',
+    (value): value is TelemetryErrorStatus => ERROR_STATUS_OPTIONS.some(option => option.value === value));
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
   const [snapshot, setSnapshot] = useState<TelemetrySnapshot | null>(null);
@@ -149,7 +153,7 @@ export default function AdminAudience() {
    * answer while the new one loads would show a 30 day series under a 90 day
    * label, which is worse than a skeleton.
    */
-  const current = snapshot !== null && snapshot.windowDays === days ? snapshot : null;
+  const current = !loading && snapshot !== null && snapshot.windowDays === days ? snapshot : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -217,7 +221,7 @@ export default function AdminAudience() {
           <h1 className="text-2xl font-bold">Uso de la app</h1>
           <p className="mt-0.5 max-w-[65ch] text-sm text-muted-foreground">
             Actividad diaria, retención y fallos que reporta la app móvil. Cada cifra se calcula
-            sobre el día de estación, no sobre el reloj del teléfono.
+            con la hora de Bogotá.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -374,7 +378,7 @@ export default function AdminAudience() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+              <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
                 <label className="flex flex-col gap-1">
                   <span className="text-xs font-medium text-faint">Plataforma</span>
                   <Select
@@ -432,6 +436,13 @@ export default function AdminAudience() {
                     </SelectContent>
                   </Select>
                 </label>
+                {(platform !== ALL_VALUES || appVersion !== ALL_VALUES || errorStatus !== 'open') && (
+                  <Button variant="outline" onClick={() => {
+                    setPlatform(ALL_VALUES);
+                    setAppVersion(ALL_VALUES);
+                    setErrorStatus('open');
+                  }}>Restablecer filtros</Button>
+                )}
               </div>
 
               {current.errors.recent.length === 0 ? (

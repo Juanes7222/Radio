@@ -1,4 +1,4 @@
-import { useStationStatus } from '@/hooks/useStationStatus';
+import { useStationStatus, useTrackTime } from '@/hooks/useStationStatus';
 import { formatClock } from '@/lib/format';
 
 interface OnAirStripProps {
@@ -12,25 +12,21 @@ interface OnAirStripProps {
  * marks automated programming. A hairline progress bar tracks the song.
  */
 export function OnAirStrip({ compact = false }: OnAirStripProps) {
-  const { nowPlaying, loading } = useStationStatus();
+  const { nowPlaying, loading, failed, isOnline } = useStationStatus();
 
   const song = nowPlaying?.now_playing?.song;
   const isLive = nowPlaying?.live?.is_live ?? false;
   const streamerName = nowPlaying?.live?.streamer_name;
-  const elapsed = nowPlaying?.now_playing?.elapsed ?? 0;
-  const duration = nowPlaying?.now_playing?.duration ?? 0;
-  const progress = duration > 0 ? Math.min((elapsed / duration) * 100, 100) : 0;
-
-  const stateLabel = isLive
-    ? 'En vivo'
-    : loading && !nowPlaying
-      ? 'Conectando'
-      : song
-        ? 'Al aire'
-        : 'Sin señal';
+  const { elapsed, duration, progress } = useTrackTime();
+  const offline = isOnline === false;
+  const stateLabel = offline ? 'Sin señal' : failed
+    ? nowPlaying ? 'Sin actualizar' : 'Sin datos'
+    : isLive ? 'En vivo' : loading && !nowPlaying ? 'Conectando' : song ? 'Al aire' : 'Sin datos';
 
   return (
     <div
+      role="status"
+      aria-live="off"
       aria-label={`Estado de la transmisión: ${stateLabel}`}
       title={song ? `${song.title} — ${song.artist ?? ''}` : undefined}
       className="relative flex h-9 min-w-0 items-center gap-2.5 overflow-hidden rounded-md border border-border bg-sunken px-3"
@@ -39,7 +35,7 @@ export function OnAirStrip({ compact = false }: OnAirStripProps) {
       <span
         aria-hidden
         className={
-          isLive
+          offline ? 'size-2 shrink-0 rounded-full bg-destructive' : failed ? 'size-2 shrink-0 rounded-full bg-warning' : isLive
             ? 'h-2 w-2 shrink-0 rounded-full bg-tally animate-tally'
             : loading && !nowPlaying
               ? 'h-2 w-2 shrink-0 animate-pulse rounded-full bg-muted-foreground/50'
@@ -51,13 +47,13 @@ export function OnAirStrip({ compact = false }: OnAirStripProps) {
 
       <span
         className={`shrink-0 font-mono text-[11px] font-medium uppercase tracking-[0.14em] ${
-          isLive ? 'text-tally' : 'text-faint'
+          offline || failed ? 'text-warning' : isLive ? 'text-foreground' : 'text-faint'
         }`}
       >
         {stateLabel}
       </span>
 
-      {!compact && (
+      {!compact && !offline && !failed && (
         <>
           {isLive ? (
             <span className="hidden truncate text-xs sm:block font-medium text-foreground">
@@ -78,11 +74,11 @@ export function OnAirStrip({ compact = false }: OnAirStripProps) {
       )}
 
       {/* Song progress hairline */}
-      {!isLive && song && duration > 0 && (
+      {!offline && !failed && !isLive && song && duration > 0 && (
         <span aria-hidden className="absolute inset-x-0 bottom-0 h-px bg-border">
           <span
-            className="block h-full bg-primary origin-left transition-transform duration-1000"
-            style={{ transform: `scaleX(${progress / 100})` }}
+            className="block h-full bg-primary origin-left transition-transform duration-1000 ease-linear motion-reduce:transition-none"
+            style={{ transform: `scaleX(${progress})` }}
           />
         </span>
       )}

@@ -1,3 +1,6 @@
+import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
+import { InboxHeader } from '@/components/admin/InboxHeader';
+import { usePanelPreference } from '@/hooks/usePanelPreference';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { toast } from 'sonner';
@@ -61,9 +64,10 @@ export default function AdminPrayerRequests() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
-  const [estadoFilter, setEstadoFilter] = useState<EstadoFilter>('all');
-  const [search, setSearch] = useState('');
+  const [estadoFilter, setEstadoFilter] = usePanelPreference<EstadoFilter>('prayer.status', 'all',
+    (value): value is EstadoFilter => value === 'all' || STATUSES.some(status => status === value));
   const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState(searchInput.trim());
   const [counts, setCounts] = useState<PrayerStatusCounts | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -84,9 +88,19 @@ export default function AdminPrayerRequests() {
   const [formRequest, setFormRequest] = useState('');
   const [formEstado, setFormEstado] = useState<PrayerStatus>('PENDIENTE');
   const [formRespuesta, setFormRespuesta] = useState('');
+  const [discard, setDiscard] = useState(false);
+  const [incoming, setIncoming] = useState(0);
+  const dirty = !!editingRequest && (formName !== editingRequest.name || formRequest !== editingRequest.request ||
+    formEstado !== editingRequest.estado || formRespuesta !== (editingRequest.respuesta ?? ''));
+  useUnsavedChanges('Oración', dirty);
+  const closeEditor = () => {
+    if (saving) return;
+    if (dirty) setDiscard(true);
+    else setEditingRequest(null);
+  };
   const [saving, setSaving] = useState(false);
 
-  const appliedSearchRef = useRef('');
+  const appliedSearchRef = useRef(searchInput.trim());
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -100,15 +114,19 @@ export default function AdminPrayerRequests() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
+  const latest = useRef(0);
   const load = useCallback(
-    () =>
-      getPrayerRequests({
+    () => {
+      const id = ++latest.current;
+      return getPrayerRequests({
         page,
         limit: PAGE_SIZE,
         estado: estadoFilter === 'all' ? undefined : estadoFilter,
         search: search || undefined,
       })
         .then((data) => {
+          if (latest.current !== id) return;
+          setIncoming(0);
           setRequests(data.rows);
           setTotal(data.total);
           setTotalPages(data.totalPages);
@@ -117,8 +135,9 @@ export default function AdminPrayerRequests() {
           setError(null);
           setNow(Date.now());
         })
-        .catch(() => setError('No se pudieron cargar las peticiones. Inténtalo de nuevo.'))
-        .finally(() => setLoading(false)),
+        .catch(() => id === latest.current && setError('No se pudieron cargar las peticiones. Inténtalo de nuevo.'))
+        .finally(() => { if (latest.current === id) setLoading(false); });
+    },
     [getPrayerRequests, page, estadoFilter, search]
   );
 
@@ -131,9 +150,9 @@ export default function AdminPrayerRequests() {
     return () => clearInterval(id);
   }, []);
 
-  usePrayerEvents((event) => {
-    void load();
-    toast('Nueva petición de oración', { description: `Enviada por ${event.name}` });
+  usePrayerEvents(() => {
+    setIncoming(count => count + 1);
+    window.dispatchEvent(new Event('panel:inbox'));
   });
 
   const handleRefresh = useCallback(() => {
@@ -146,9 +165,10 @@ export default function AdminPrayerRequests() {
     setBusyId(id);
     try {
       await updatePrayerRequest(id, { estado });
+      window.dispatchEvent(new Event('panel:inbox'));
       await load();
     } catch {
-      setError('Error al cambiar el estado.');
+      toast.error('Error al cambiar el estado.');
     } finally {
       setBusyId(null);
     }
@@ -160,7 +180,7 @@ export default function AdminPrayerRequests() {
       await markPrayerRequestRead(id);
       await load();
     } catch {
-      setError('Error al marcar como leída.');
+      toast.error('Error al marcar como leída.');
     } finally {
       setBusyId(null);
     }
@@ -171,10 +191,11 @@ export default function AdminPrayerRequests() {
     setBusyId(reqId);
     try {
       await deletePrayerRequest(reqId);
+      window.dispatchEvent(new Event('panel:inbox'));
       if (requests.length === 1 && page > 1) setPage((p) => p - 1);
       else await load();
     } catch {
-      setError('Error al eliminar la petición.');
+      toast.error('Error al eliminar la petición.');
     } finally {
       setBusyId(null);
     }
@@ -204,6 +225,7 @@ export default function AdminPrayerRequests() {
     setBulkBusy(true);
     try {
       const message = await action();
+      window.dispatchEvent(new Event('panel:inbox'));
       toast.success(message);
       updateSelection(new Set());
       setBulkStatusValue('');
@@ -243,10 +265,11 @@ export default function AdminPrayerRequests() {
         estado: formEstado,
         respuesta: formRespuesta.trim(),
       });
+      window.dispatchEvent(new Event('panel:inbox'));
       setEditingRequest(null);
       await load();
     } catch {
-      setError('Error al guardar los cambios.');
+      toast.error('Error al guardar los cambios.');
     } finally {
       setSaving(false);
     }
@@ -260,58 +283,10 @@ export default function AdminPrayerRequests() {
 
   return (
     <div className="space-y-6">
-      {/* ── Encabezado pastoral ─────────────────────────────────────────────── */}
-      <div className="relative overflow-hidden rounded-2xl border border-border bg-card">
-        {/* luz de vela */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -right-20 -top-28 h-64 w-64 rounded-full bg-primary/10 blur-[50px]"
-        />
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -left-16 -bottom-24 h-48 w-48 rounded-full bg-warning/8 blur-[40px]"
-        />
-        <div className="relative flex flex-col gap-5 p-5 sm:p-6 lg:flex-row lg:items-end lg:justify-between">
-          <div className="min-w-0 max-w-[60ch]">
-            <p className="font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-faint">
-              Pastoral · Muro de oración
-            </p>
-            <h1 className="mt-1.5 text-2xl font-semibold tracking-tight sm:text-[26px]">Peticiones de oración</h1>
-            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-              Cada tarjeta es una persona que confió su oración a la emisora. Lee con calma, responde cuando puedas y deja
-              que el estado cuente el camino.
-            </p>
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-sunken px-3 py-1 font-mono text-xs tabular-nums">
-                <Heart className="h-3.5 w-3.5 text-primary" />
-                {total} en total
-              </span>
-              {unreadCount > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-warning/20 bg-warning/10 px-3 py-1 text-xs font-medium text-warning">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-warning" aria-hidden />
-                  {unreadCount} sin leer
-                </span>
-              )}
-              <span className="hidden items-center gap-1 font-mono text-xs text-faint sm:inline-flex">
-                <Sparkles className="h-3 w-3" /> Se actualiza en vivo
-              </span>
-            </div>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleRefresh}
-              disabled={loading}
-              className="gap-1.5 bg-card transition-transform duration-150 ease-out-expo active:scale-[0.97]"
-            >
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-              Actualizar
-            </Button>
-          </div>
-        </div>
-      </div>
+      <InboxHeader title="Peticiones de oración" description="Revisa y responde las peticiones de los oyentes."
+        total={total} unread={unreadCount} loading={loading} refresh={handleRefresh} />
 
+      {incoming > 0 && <Button variant="outline" onClick={handleRefresh}>Ver nuevas peticiones ({incoming})</Button>}
       {/* ── Filtros · barra de control ─────────────────────────────────────── */}
       <Card className="overflow-hidden">
         <CardContent className="p-4 sm:p-5">
@@ -321,7 +296,7 @@ export default function AdminPrayerRequests() {
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => {
+                  aria-pressed={estadoFilter === 'all'} onClick={() => {
                     setEstadoFilter('all');
                     setPage(1);
                   }}
@@ -331,7 +306,7 @@ export default function AdminPrayerRequests() {
                       : 'border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground'
                   }`}
                 >
-                  Todas{total > 0 ? ` · ${total}` : ''}
+                  Todas{counts && ` · ${Object.values(counts).reduce((sum, count) => sum + count, 0)}`}
                 </button>
                 {STATUSES.map((status) => {
                   const meta = STATUS_META[status];
@@ -339,7 +314,7 @@ export default function AdminPrayerRequests() {
                   return (
                     <button
                       key={status}
-                      type="button"
+                      type="button" aria-pressed={active}
                       onClick={() => {
                         setEstadoFilter(status);
                         setPage(1);
@@ -506,7 +481,7 @@ export default function AdminPrayerRequests() {
       ) : (
         <div className="space-y-3">
           <AnimatePresence initial={false} mode="popLayout">
-            {requests.map((req, idx) => {
+            {requests.map((req) => {
               const meta = STATUS_META[req.estado];
               const unread = !req.readAt;
               return (
@@ -519,7 +494,7 @@ export default function AdminPrayerRequests() {
                   transition={
                     shouldReduceMotion
                       ? { duration: 0.16 }
-                      : { type: 'spring', duration: 0.44, bounce: 0.14, delay: Math.min(idx * 0.035, 0.16) }
+                      : { type: 'spring', duration: 0.2, bounce: 0.14, delay: 0 }
                   }
                   className={`group relative overflow-hidden rounded-2xl border bg-card text-card-foreground transition-[border-color,box-shadow,transform] duration-200 ease-out-expo hover:shadow-[0_8px_24px_hsl(var(--foreground)/0.06)] hover:border-border ${
                     unread ? 'border-primary/20 shadow-[0_0_0_1px_hsl(var(--primary)/0.08)]' : 'border-border'
@@ -692,7 +667,9 @@ export default function AdminPrayerRequests() {
       />
 
       {/* ── Sheet — responder como carta ───────────────────────────────────── */}
-      <Sheet open={editingRequest !== null} onOpenChange={(open) => !open && setEditingRequest(null)}>
+      <ConfirmDialog open={discard} onOpenChange={setDiscard} title="¿Descartar los cambios?" description="La respuesta y los cambios sin guardar se perderán."
+        confirmLabel="Descartar" onConfirm={() => { setDiscard(false); setEditingRequest(null); }} />
+      <Sheet open={editingRequest !== null} onOpenChange={open => !open && closeEditor()}>
         <SheetContent side="right" className="flex w-full flex-col border-border bg-card p-0 sm:max-w-[520px]">
           <SheetHeader className="border-b border-border px-6 py-5 pr-10 text-left">
             <SheetTitle className="flex items-center gap-2 text-base">
@@ -765,7 +742,7 @@ export default function AdminPrayerRequests() {
           </div>
 
           <SheetFooter className="border-t border-border px-6 py-4">
-            <Button variant="ghost" onClick={() => setEditingRequest(null)} className="rounded-full active:scale-[0.97]">
+            <Button variant="ghost" onClick={closeEditor} className="rounded-full active:scale-[0.97]">
               Cancelar
             </Button>
             <Button

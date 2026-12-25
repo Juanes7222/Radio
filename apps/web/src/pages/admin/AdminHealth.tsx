@@ -31,7 +31,7 @@ function formatDateTime(iso: string | null): string {
 const STATUS_STYLES: Record<HealthStatus, { badge: string; label: string }> = {
   ok: { badge: "border-success/25 bg-success/10 text-success", label: "OK" },
   degraded: { badge: "border-warning/25 bg-warning/10 text-warning", label: "Degradado" },
-  critical: { badge: "border-tally/25 bg-tally/10 text-tally", label: "Crítico" },
+  critical: { badge: "border-destructive/25 bg-destructive/10 text-destructive", label: "Crítico" },
 };
 
 function StatusBadge({ status }: { status: HealthStatus }) {
@@ -46,7 +46,7 @@ function StatusBadge({ status }: { status: HealthStatus }) {
 function statusIcon(status: HealthStatus) {
   if (status === "ok") return <CheckCircle2 className="size-4 text-success" />;
   if (status === "degraded") return <AlertTriangle className="size-4 text-warning" />;
-  return <AlertTriangle className="size-4 text-tally" />;
+  return <AlertTriangle className="size-4 text-destructive" />;
 }
 
 function CheckCard({ check }: { check: HealthCheckResult }) {
@@ -59,7 +59,7 @@ function CheckCard({ check }: { check: HealthCheckResult }) {
             <p className="font-medium text-foreground">{check.label}</p>
             <StatusBadge status={check.status} />
           </div>
-          <p className="mt-1 truncate text-sm text-muted-foreground">{check.detail}</p>
+          <p className="mt-1 break-words text-sm text-muted-foreground">{check.detail}</p>
           {check.issues.length > 0 && (
             <ul className="mt-2 space-y-1">
               {check.issues.map((issue) => (
@@ -156,7 +156,7 @@ export default function AdminHealth() {
       ? "bg-success"
       : overview.status === "degraded"
         ? "bg-warning"
-        : "bg-tally animate-tally";
+        : "bg-destructive ";
 
   return (
     <div className="space-y-5">
@@ -175,7 +175,7 @@ export default function AdminHealth() {
                     ? "text-success"
                     : overview.status === "degraded"
                       ? "text-warning"
-                      : "text-tally"
+                      : "text-destructive"
                 }
               >
                 Estado {STATUS_STYLES[overview.status].label.toLowerCase()}
@@ -198,9 +198,9 @@ export default function AdminHealth() {
       </div>
 
       {overview.openAlerts.length > 0 && (
-        <Card className="border-tally/30">
+        <Card className="border-destructive/30">
           <CardContent className="px-4 py-3">
-            <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-tally">
+            <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-destructive">
               Alertas abiertas
             </p>
             <ul className="mt-2 space-y-1.5">
@@ -213,7 +213,7 @@ export default function AdminHealth() {
                   </span>{" "}
                   <Link
                     to={alert.panelPath}
-                    className="inline-flex items-center gap-0.5 text-tally hover:underline"
+                    className="inline-flex items-center gap-0.5 text-destructive hover:underline"
                   >
                     Abrir área
                     <ArrowUpRight className="size-3.5" />
@@ -226,7 +226,7 @@ export default function AdminHealth() {
       )}
 
       <div className="grid gap-3 md:grid-cols-2">
-        {overview.checks.map((check) => (
+        {[...overview.checks].sort((a, b) => Number(a.status === 'ok') - Number(b.status === 'ok')).map((check) => (
           <CheckCard key={check.key} check={check} />
         ))}
       </div>

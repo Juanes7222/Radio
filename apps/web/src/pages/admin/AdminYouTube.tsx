@@ -221,6 +221,18 @@ export default function AdminYouTube() {
         </div>
       )}
 
+      {!loading && !error && (
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <span>{workers.filter(item => item.status === 'ONLINE').length} de {workers.length} equipos en línea</span>
+          <span>· {jobs.length} tareas</span>
+          {['ERROR', 'ABANDONED', 'RETRYING'].map(status => {
+            const count = jobs.filter(item => item.status === status).length;
+            if (!count) return null;
+            return <Button key={status} size="sm" variant="outline" onClick={() => setStatusFilter(statusFilter === status ? 'all' : status)}
+              aria-pressed={statusFilter === status}>{status === 'ERROR' ? 'Errores' : status === 'ABANDONED' ? 'Abandonadas' : 'Reintentando'} · {count}</Button>;
+          })}
+        </div>
+      )}
       <ChannelList onChanged={() => { void load(); }} />
 
       <Card className="border-border bg-muted/60">

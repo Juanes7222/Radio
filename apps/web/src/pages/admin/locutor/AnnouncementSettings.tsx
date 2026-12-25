@@ -120,9 +120,11 @@ function NumberField({
 }) {
   const [draft, setDraft] = useState(String(value));
 
-  useEffect(() => {
+  const [previous, setPrevious] = useState(value);
+  if (previous !== value) {
+    setPrevious(value);
     setDraft(String(value));
-  }, [value]);
+  }
 
   const commit = () => {
     const parsed = Number(draft);

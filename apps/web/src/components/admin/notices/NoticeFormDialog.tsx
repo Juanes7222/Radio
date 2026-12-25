@@ -1,3 +1,5 @@
+import { ConfirmDialog } from "@/components/ui-custom/ConfirmDialog";
+import { useUnsavedChanges } from "@/hooks/useUnsavedChanges";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -106,6 +108,15 @@ export function NoticeFormDialog({ notice, zones, onClose, onSaved }: NoticeForm
   const [maxDisplays, setMaxDisplays] = useState(notice ? String(notice.maxDisplaysPerUser) : "3");
   const [dismissible, setDismissible] = useState(notice?.dismissible ?? true);
   const [isActive, setIsActive] = useState(notice?.isActive ?? true);
+  const [discard, setDiscard] = useState(false);
+  const draft = JSON.stringify({
+    title, body, imageUrl, videoUrl, gallery, ctaLabel, ctaUrl, variant, displayMode,
+    audience, audienceZoneId, audiencePlatform, audienceProgram, audienceDeviceIds,
+    startsAt, endsAt, maxDisplays, dismissible, isActive,
+  });
+  const [initialDraft] = useState(draft);
+  const changed = draft !== initialDraft;
+  useUnsavedChanges("Avisos", changed);
   const [saving, setSaving] = useState(false);
   const [formErrors, setFormErrors] = useState<FormErrors>({});
 
@@ -375,6 +386,12 @@ export function NoticeFormDialog({ notice, zones, onClose, onSaved }: NoticeForm
     false,
     Boolean(formErrors.dates),
   ];
+  const requestClose = () => {
+    if (saving) return;
+    if (changed || imageUploading || videoUploading) setDiscard(true);
+    else onClose();
+  };
+
   const isLast = step === WIZARD_STEPS.length - 1;
   const canPublish = title.trim().length > 0 && body.trim().length > 0;
   const audienceSummary = AUDIENCE_LABELS[audience];
@@ -383,7 +400,7 @@ export function NoticeFormDialog({ notice, zones, onClose, onSaved }: NoticeForm
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open) requestClose();
       }}
     >
       <DialogContent className="admin-theme flex max-h-[90vh] w-full flex-col gap-0 overflow-hidden border-border bg-background p-0 text-foreground sm:max-w-[920px]">
@@ -528,7 +545,7 @@ export function NoticeFormDialog({ notice, zones, onClose, onSaved }: NoticeForm
                 Atrás
               </Button>
             ) : (
-              <Button variant="outline" disabled={saving} onClick={onClose} className="rounded-full">
+              <Button variant="outline" disabled={saving} onClick={requestClose} className="rounded-full">
                 Cancelar
               </Button>
             )}
@@ -539,7 +556,7 @@ export function NoticeFormDialog({ notice, zones, onClose, onSaved }: NoticeForm
             </span>
             <span className="flex-1" />
             {!isLast && (
-              <Button variant="ghost" disabled={saving} onClick={onClose} className="rounded-full">
+              <Button variant="ghost" disabled={saving} onClick={requestClose} className="rounded-full">
                 Cancelar
               </Button>
             )}
@@ -556,6 +573,9 @@ export function NoticeFormDialog({ notice, zones, onClose, onSaved }: NoticeForm
           </div>
         </DialogFooter>
       </DialogContent>
+      <ConfirmDialog open={discard} onOpenChange={setDiscard} title="¿Descartar el aviso?"
+        description="Perderás los cambios sin guardar. Los archivos ya subidos seguirán en la biblioteca."
+        confirmLabel="Descartar" cancelLabel="Seguir editando" onConfirm={onClose} />
     </Dialog>
   );
 }

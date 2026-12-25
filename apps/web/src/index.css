@@ -1111,3 +1111,106 @@ html:has(.admin-drawer[open]) {
 .google-signin:hover {
   background: hsl(220 14% 96%);
 }
+
+/* The studio shell also covers overlays mounted on the document body. */
+.admin-theme {
+  scrollbar-color: hsl(var(--input)) transparent;
+  caret-color: hsl(var(--primary));
+}
+.admin-theme ::selection {
+  background: hsl(var(--primary) / .3);
+  color: hsl(var(--foreground));
+}
+.admin-theme :is(button, a, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+.admin-theme [data-slot="command-input-wrapper"] {
+  min-height: 3.5rem;
+}
+.admin-theme [data-slot="command-input"]:focus-visible {
+  outline: none;
+}
+.admin-theme [data-slot="command-input-wrapper"]:focus-within {
+  border-color: hsl(var(--ring));
+}
+.admin-theme :is(section, h2, [id^="settings-"], :focus-visible) {
+  scroll-margin-block: 5rem;
+}
+.admin-theme main h1 {
+  font-size: clamp(1.375rem, 2vw, 1.75rem);
+  line-height: 1.2;
+  letter-spacing: -.025em;
+  text-wrap: balance;
+}
+.admin-theme :is(.text-\[10px\], .text-\[11px\]) {
+  font-size: .75rem;
+  line-height: 1.35;
+  letter-spacing: .035em;
+}
+.admin-theme [data-slot="button"].rounded-full {
+  border-radius: .5rem;
+}
+.admin-theme [data-slot="card"] {
+  border-radius: .875rem;
+  box-shadow: none;
+}
+.admin-theme main .transition-all {
+  transition-property: color, background-color, border-color, opacity, transform;
+}
+.admin-theme main .text-tally {
+  color: hsl(353 85% 70%);
+}
+.admin-theme main .bg-tally.text-white {
+  background-color: hsl(353 75% 46%);
+}
+.admin-theme [data-slot="dropdown-menu-item"],
+.admin-theme [data-slot="command-item"] {
+  cursor: pointer;
+}
+@media (min-width: 1024px) and (pointer: fine) {
+  .admin-theme[data-density="compact"] main {
+    padding: 1rem;
+  }
+  .admin-theme[data-density="compact"] main > :is(.space-y-6, .space-y-5) > * + * {
+    margin-top: .75rem;
+  }
+  .admin-theme[data-density="compact"] :is(td, th, [data-slot="card-header"], [data-slot="card-content"]) {
+    padding-block: .5rem;
+  }
+  .admin-theme[data-density="compact"] nav :is(button, a) {
+    min-height: 1.875rem;
+    padding-block: .25rem;
+  }
+}
+@media (any-pointer: coarse), (max-width: 767px) {
+  .admin-theme :is(button, [role="button"], [role="menuitem"], [role="menuitemcheckbox"], [role="option"], nav a):not([role="switch"], [role="checkbox"]) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .admin-theme button[aria-pressed] {
+    opacity: 1;
+  }
+  .admin-theme :is(input, textarea, select) {
+    font-size: 1rem;
+  }
+  .admin-theme main [data-slot="card-header"],
+  .admin-theme main [data-slot="card-content"]:not(.p-0) {
+    padding-inline: 1rem;
+  }
+  .admin-theme main [data-slot="card-title"] {
+    flex-wrap: wrap;
+  }
+  .admin-theme main [data-slot="button"] {
+    white-space: normal;
+    height: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-theme :is(.animate-pulse, .animate-tally, .animate-spin) {
+    animation: none;
+  }
+  .admin-theme :is(button, [data-state], .transition-transform) {
+    transition: none;
+  }
+}

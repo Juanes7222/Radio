@@ -1,3 +1,4 @@
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
@@ -371,22 +372,9 @@ export default function AdminLogs() {
     <div className="space-y-5">
       {/* ── Header: consola de emisión ────────────────────────── */}
       <div className="relative overflow-hidden rounded-2xl border border-border bg-card">
-        <div aria-hidden className="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full bg-primary/10 blur-[50px]" />
-        <div aria-hidden className="pointer-events-none absolute -left-16 -bottom-20 h-48 w-48 rounded-full bg-info/10 blur-[40px]" />
-        {/*hairline VU accent */}
-        <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-primary/40 to-transparent" />
-        {/* decorative VU bars faint behind title */}
-        <div aria-hidden className="pointer-events-none absolute right-6 top-4 hidden select-none gap-px lg:flex">
-          {Array.from({ length: 18 }).map((_, i) => (
-            <span key={i} className="w-px rounded-full bg-primary/15" style={{ height: `${8 + ((i * 11) % 18)}px`, opacity: 0.6 - i * 0.02 }} />
-          ))}
-        </div>
         <div className="relative p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <p className="font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-faint">
-                Sala de máquinas · 6 servicios · Bogotá UTC-5
-              </p>
               <h1 className="mt-1.5 flex items-center gap-3 text-2xl font-semibold tracking-tight">
                 <span className="grid h-9 w-9 place-items-center rounded-xl bg-primary text-primary-foreground">
                   <Terminal className="h-5 w-5" />
@@ -394,7 +382,7 @@ export default function AdminLogs() {
                 Bitácora de emisión
               </h1>
               <p className="mt-1.5 max-w-[62ch] text-sm leading-relaxed text-muted-foreground">
-                La cinta no miente. Cada servicio deja huella: Nginx en el borde, AzuraCast en el aire, Postgres en disco. Filtra por severidad, sigue el vivo o congela un instante para inspeccionar.
+                Filtra por servicio y severidad o consulta los cambios realizados desde el panel.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -408,6 +396,15 @@ export default function AdminLogs() {
             </div>
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
+            <Button size="sm" variant={search === '[AdminActivity]' ? 'secondary' : 'outline'}
+              aria-pressed={search === '[AdminActivity]'} onClick={() => {
+                const next = search === '[AdminActivity]' ? '' : '[AdminActivity]';
+                setLive(false);
+                setLevel('all');
+                setActiveSource('all');
+                setSearchInput(next);
+                setSearch(next);
+              }}>Actividad administrativa</Button>
             <span className="inline-flex items-center gap-1.5 font-mono text-faint">
               <Activity className="h-3.5 w-3.5" />
               AzuraCast {sources.find((s) => s.id === "azuracast")?.health === "warn" ? "· buffer warn" : "· estable"}
@@ -744,29 +741,14 @@ export default function AdminLogs() {
         </div>
       </div>
 
-      {/* Detail drawer */}
-      <AnimatePresence>
+      <Sheet open={!!selected} onOpenChange={open => !open && setSelected(null)}>
         {selected && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 grid place-items-end bg-black/60 backdrop-blur-sm p-4"
-            onClick={() => setSelected(null)}
-          >
-            <motion.div
-              initial={{ y: 20, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 20, opacity: 0 }}
-              transition={{ type: "spring", damping: 24, stiffness: 260 }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-xl overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
-            >
+          <SheetContent className="w-full overflow-auto sm:max-w-xl">
               <div className="border-b border-border bg-sunken/50 p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="font-mono text-[11px] uppercase tracking-widest text-faint">Detalle de línea</p>
-                    <p className="mt-1 break-all font-mono text-xs text-foreground">{selected.id}</p>
+                    <SheetTitle>Detalle de línea</SheetTitle>
+                    <SheetDescription className="mt-1 break-all font-mono text-xs">{selected.id}</SheetDescription>
                     <p className="mt-1 flex flex-wrap items-center gap-1.5">
                       <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${LEVEL_CFG[selected.level].cls}`}>
                         <span className={`h-1.5 w-1.5 rounded-full ${LEVEL_CFG[selected.level].dot}`} /> {LEVEL_CFG[selected.level].label}
@@ -775,9 +757,6 @@ export default function AdminLogs() {
                       <span className="font-mono text-xs text-faint">{new Date(selected.ts).toLocaleString("es-CO")}</span>
                     </p>
                   </div>
-                  <Button variant="ghost" size="icon" onClick={() => setSelected(null)} className="h-8 w-8 rounded-full" aria-label="Cerrar">
-                    <X className="h-4 w-4" />
-                  </Button>
                 </div>
               </div>
               <div className="space-y-3 p-4">
@@ -802,12 +781,9 @@ export default function AdminLogs() {
                   </Button>
                 </div>
               </div>
-            </motion.div>
-          </motion.div>
+          </SheetContent>
         )}
-      </AnimatePresence>
-
-      <style>{`@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }`}</style>
+      </Sheet>
     </div>
   );
 }

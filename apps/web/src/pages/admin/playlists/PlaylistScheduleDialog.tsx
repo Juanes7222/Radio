@@ -1,3 +1,5 @@
+import { ConfirmDialog } from '@/components/ui-custom/ConfirmDialog';
+import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { useEffect, useState } from 'react';
 import { Clock, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -26,6 +28,8 @@ export default function PlaylistScheduleDialog({
 }) {
   const { getPlaylistDetail, updatePlaylist } = useAdminApi();
 
+  const [initial, setInitial] = useState<PlaylistScheduleItem[] | null>(null);
+  const [discard, setDiscard] = useState(false);
   const [items, setItems] = useState<PlaylistScheduleItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -34,11 +38,24 @@ export default function PlaylistScheduleDialog({
   const [startTime, setStartTime] = useState('06:00');
   const [endTime, setEndTime] = useState('07:00');
 
+  const changed = initial !== null && JSON.stringify(items) !== JSON.stringify(initial);
+  const dirty = changed || days.length > 0;
+  useUnsavedChanges('Horario de playlist', dirty);
+
+  const requestClose = () => {
+    if (saving) return;
+    if (dirty) setDiscard(true);
+    else onClose();
+  };
+
   useEffect(() => {
     let cancelled = false;
     getPlaylistDetail(playlist.id)
       .then((detail) => {
-        if (!cancelled) setItems(detail.schedule_items ?? []);
+        if (cancelled) return;
+        const blocks = detail.schedule_items ?? [];
+        setInitial(blocks);
+        setItems(blocks);
       })
       .catch(() => {
         if (!cancelled) setError('No se pudo cargar el horario de la playlist.');
@@ -67,6 +84,12 @@ export default function PlaylistScheduleDialog({
       setError('Selecciona al menos un día para el bloque.');
       return;
     }
+    const collision = items.find(item => start < item.end_time && end > item.start_time &&
+      days.some(day => item.days.includes(day)));
+    if (collision) {
+      setError(`Ya hay un bloque de ${minutesToTime(collision.start_time)} a ${minutesToTime(collision.end_time)} en esos días. Ajusta las horas.`);
+      return;
+    }
     setItems((current) => [...current, { start_time: start, end_time: end, days: [...days].sort() }]);
     setDays([]);
   };
@@ -89,16 +112,16 @@ export default function PlaylistScheduleDialog({
   };
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && requestClose()}>
       <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Horario de {playlist.name}</DialogTitle>
           <DialogDescription>
-            Los días y horas en que esta playlist se emite. Los cambios se guardan con el botón Guardar.
+            Hora de Bogotá. Agrega los bloques y pulsa Guardar horario para aplicarlos.
           </DialogDescription>
         </DialogHeader>
 
-        {error && <p className="text-xs text-destructive">{error}</p>}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
         {loading ? (
           <div className="space-y-2">
@@ -106,7 +129,7 @@ export default function PlaylistScheduleDialog({
               <div key={i} className="h-12 rounded-lg animate-pulse bg-muted" />
             ))}
           </div>
-        ) : items.length === 0 ? (
+        ) : !initial ? null : items.length === 0 ? (
           <p className="text-sm text-faint rounded-lg border border-border bg-card py-6 text-center">
             Esta playlist no tiene horario configurado.
           </p>
@@ -138,6 +161,8 @@ export default function PlaylistScheduleDialog({
                   size="icon"
                   className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
                   onClick={() => removeItem(index)}
+                  aria-label={`Quitar bloque de ${minutesToTime(item.start_time)} a ${minutesToTime(item.end_time)}`}
+                  disabled={saving}
                   title="Quitar bloque"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -147,7 +172,7 @@ export default function PlaylistScheduleDialog({
           </div>
         )}
 
-        <div className="rounded-lg border border-border bg-card p-3 space-y-3">
+        <fieldset disabled={!initial || saving} className="min-w-0 rounded-lg border border-border bg-card p-3 space-y-3 disabled:opacity-60">
           <p className="text-xs font-medium text-muted-foreground">Nuevo bloque</p>
           <div className="flex flex-wrap gap-1.5">
             {DAY_FULL.map((dayLabel, index) => {
@@ -163,6 +188,8 @@ export default function PlaylistScheduleDialog({
                       ? 'bg-primary text-primary-foreground'
                       : 'bg-muted text-faint hover:text-foreground'
                   }`}
+                  aria-label={dayLabel}
+                  aria-pressed={selected}
                   title={dayLabel}
                 >
                   {DAY_SHORT[index]}
@@ -171,23 +198,29 @@ export default function PlaylistScheduleDialog({
             })}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} className="w-32 bg-sunken border-input" />
+            <Input type="time" aria-label="Hora de inicio" value={startTime} onChange={(e) => setStartTime(e.target.value)} className="w-32 bg-sunken border-input" />
             <span className="text-faint">→</span>
-            <Input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} className="w-32 bg-sunken border-input" />
+            <Input type="time" aria-label="Hora de fin" value={endTime} onChange={(e) => setEndTime(e.target.value)} className="w-32 bg-sunken border-input" />
             <Button variant="outline" size="sm" className="gap-1.5" onClick={addItem}>
               <Plus className="w-3.5 h-3.5" />
               Agregar bloque
             </Button>
           </div>
-        </div>
+        </fieldset>
+        {days.length > 0 && <p role="status" className="text-sm text-warning">
+          Agrega el bloque o desmarca los días antes de guardar.
+        </p>}
 
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={onClose}>Cancelar</Button>
-          <Button size="sm" onClick={() => void save()} disabled={saving || loading}>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="ghost" size="sm" onClick={requestClose} disabled={saving}>Cancelar</Button>
+          <Button size="sm" onClick={() => void save()} disabled={saving || loading || !changed || days.length > 0}>
             {saving ? 'Guardando...' : 'Guardar horario'}
           </Button>
         </div>
       </DialogContent>
+      <ConfirmDialog open={discard} onOpenChange={setDiscard} title="¿Descartar el horario?"
+        description="Se perderán los cambios en los bloques de esta playlist."
+        confirmLabel="Descartar" cancelLabel="Seguir editando" onConfirm={onClose} />
     </Dialog>
   );
 }

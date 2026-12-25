@@ -67,6 +67,7 @@ export function DjAssignments({ streamers }: { streamers: Streamer[] }) {
   // every render, so depending on the whole object would refire effects
   // endlessly and flood the backend (429).
   const { getDjs, createDjAssignment, updateDjAssignment, deleteDjAssignment } = useAdminApi();
+  const [available, setAvailable] = useState(false);
   const [rows, setRows] = useState<DjAssignment[]>([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -78,11 +79,11 @@ export function DjAssignments({ streamers }: { streamers: Streamer[] }) {
   const [pendingDelete, setPendingDelete] = useState<DjAssignment | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const load = useCallback(() => {
-    setLoading(true);
+  const load = useCallback((silent = false) => {
+    if (!silent) setLoading(true);
     getDjs()
       .then((res) => setRows(res.assignments))
-      .catch(() => undefined)
+      .catch(() => toast.error('No se pudieron consultar las asignaciones.'))
       .finally(() => setLoading(false));
   }, [getDjs]);
 
@@ -91,6 +92,8 @@ export function DjAssignments({ streamers }: { streamers: Streamer[] }) {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
+    const timer = setInterval(() => { if (!document.hidden) load(true); }, 60_000);
+    return () => clearInterval(timer);
   }, [load]);
 
   const openCreate = (preselect?: string) => {
@@ -174,6 +177,9 @@ export function DjAssignments({ streamers }: { streamers: Streamer[] }) {
           Vincula cada cuenta DJ con usuarios del panel y su franja semanal en hora de Bogotá.
           Solo en su franja verán habilitado el botón Transmitir.
         </p>
+        <Button size="sm" variant={available ? 'secondary' : 'outline'} className="mb-3" aria-pressed={available}
+          onClick={() => setAvailable(value => !value)}>En turno ({rows.filter(row => row.inSlot && row.isActive).length})</Button>
+        {available && !rows.some(row => row.inSlot && row.isActive) && <p role="status">Sin DJs activos en esta franja.</p>}
         {loading ? (
           <div className="space-y-2">
             <Skeleton className="h-10 w-full" />
@@ -197,7 +203,7 @@ export function DjAssignments({ streamers }: { streamers: Streamer[] }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.map((row) => (
+                {rows.filter(row => !available || (row.inSlot && row.isActive)).map((row) => (
                   <TableRow key={row.id}>
                     <TableCell className="font-mono text-xs">{row.streamerUsername}</TableCell>
                     <TableCell>

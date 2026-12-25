@@ -1,3 +1,4 @@
+import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { useState, useEffect, useRef, useCallback, useId } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import {
@@ -17,7 +18,6 @@ import {
   ChevronDown,
   ChevronUp,
   FolderTree,
-  Disc3,
   Radio,
   HardDrive,
 } from 'lucide-react';
@@ -82,6 +82,16 @@ export default function AdminUpload() {
   const folderInputRef = useRef<HTMLInputElement>(null);
 
   const [queue, setQueue] = useState<QueueItem[]>([]);
+  const uploads = useRef(new Map<string, AbortController>());
+  const stopped = useRef(false);
+  useUnsavedChanges('Subir archivos', queue.some(item => item.status !== 'done'));
+  useEffect(() => {
+    const controllers = uploads.current;
+    return () => {
+      stopped.current = true;
+      controllers.forEach(controller => controller.abort());
+    };
+  }, []);
   const [isRunning, setIsRunning] = useState(false);
   const [selectedPlaylist, setSelectedPlaylist] = useState('');
   const [baseFolder, setBaseFolder] = useState('');
@@ -141,7 +151,9 @@ export default function AdminUpload() {
   const updateItem = (id: string, patch: Partial<QueueItem>) => setQueue((prev) => prev.map((item) => item.id === id ? { ...item, ...patch } : item));
 
   const uploadOne = async (item: QueueItem): Promise<void> => {
-    updateItem(item.id, { status: 'uploading', progress: 0 });
+    const controller = new AbortController();
+    uploads.current.set(item.id, controller);
+    updateItem(item.id, { status: 'uploading', progress: 0, error: undefined });
     const formData = new FormData();
     formData.append('file', item.file);
     formData.append('path', item.uploadPath);
@@ -149,24 +161,38 @@ export default function AdminUpload() {
     try {
       await axios.post(apiUrl('/admin-api/upload'), formData, {
         headers: { Authorization: `Bearer ${token}` },
+        signal: controller.signal,
         onUploadProgress: (event) => { if (event.total) updateItem(item.id, { progress: Math.round((event.loaded * 100) / event.total) }); },
       });
       updateItem(item.id, { status: 'done', progress: 100 });
     } catch (err) {
+      if (controller.signal.aborted) {
+        updateItem(item.id, { status: 'error', progress: 0, error: 'Subida cancelada' });
+        return;
+      }
       const msg = axios.isAxiosError(err) ? (err.response?.data?.error ?? err.message) : 'Error desconocido';
       updateItem(item.id, { status: 'error', error: msg });
+      toast.error('Error al subir ' + item.file.name);
+    } finally {
+      uploads.current.delete(item.id);
     }
   };
 
-  const handleStartUpload = async () => {
-    const pending = queue.filter((i) => i.status === 'pending' || i.status === 'error');
+  const handleStartUpload = async (onlyId?: string) => {
+    const pending = queue.filter(i => (!onlyId || i.id === onlyId) && (i.status === 'pending' || i.status === 'error'));
     if (pending.length === 0) return;
+    stopped.current = false;
     setIsRunning(true);
     let idx = 0;
-    const worker = async () => { while (idx < pending.length) { const item = pending[idx++]; await uploadOne(item); } };
+    const worker = async () => {
+      while (!stopped.current && idx < pending.length) {
+        await uploadOne(pending[idx++]);
+      }
+    };
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, pending.length) }, worker));
     setIsRunning(false);
-    toast.success('Cola procesada');
+    if (stopped.current) return;
+    toast.info('Subidas terminadas. Revisa el estado de cada archivo.');
     void loadData();
   };
 
@@ -216,16 +242,6 @@ export default function AdminUpload() {
       <div className="relative overflow-hidden rounded-2xl border border-border bg-card">
         <div aria-hidden className="pointer-events-none absolute -right-20 -top-24 h-56 w-56 rounded-full bg-primary/10 blur-[50px]" />
         <div aria-hidden className="pointer-events-none absolute -left-16 -bottom-20 h-44 w-44 rounded-full bg-info/10 blur-[40px]" />
-        {/* carretes decorativos */}
-        <div aria-hidden className="pointer-events-none absolute right-6 top-1/2 hidden -translate-y-1/2 items-center gap-3 lg:flex">
-          <span className="grid h-16 w-16 place-items-center rounded-full border border-border bg-sunken shadow-sm">
-            <Disc3 className={`h-7 w-7 text-faint ${isRunning ? 'animate-spin' : ''}`} style={{ animationDuration: '3s' }} />
-          </span>
-          <span className="h-0.5 w-8 rounded-full bg-border" />
-          <span className="grid h-16 w-16 place-items-center rounded-full border border-border bg-sunken shadow-sm">
-            <Disc3 className={`h-7 w-7 text-faint ${isRunning ? 'animate-spin' : ''}`} style={{ animationDuration: '3s', animationDirection: 'reverse' }} />
-          </span>
-        </div>
         <div className="relative p-5 sm:p-6">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
@@ -359,7 +375,7 @@ export default function AdminUpload() {
               <CardContent className="max-h-[380px] space-y-1.5 overflow-y-auto p-3">
                 <AnimatePresence initial={false}>
                   {queue.map((item) => (
-                    <motion.div key={item.id} layout={!shouldReduceMotion} initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }} className="flex items-center gap-3 rounded-xl border border-border bg-sunken px-3 py-2.5">
+                    <motion.div key={item.id} layout={!shouldReduceMotion} initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }} className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-sunken px-3 py-2.5 [&>div]:min-w-32">
                       <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-card ring-1 ring-border"><FileAudio className="h-4 w-4 text-faint" /></span>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium leading-tight">{item.file.name}</p>
@@ -368,7 +384,9 @@ export default function AdminUpload() {
                         {item.status === 'error' && item.error && <p className="mt-1 flex items-center gap-1 text-xs leading-relaxed text-destructive"><AlertCircle className="h-3 w-3 shrink-0" />{item.error}</p>}
                       </div>
                       <Badge variant="outline" className={`shrink-0 rounded-full border px-2 py-0 text-xs ${statusChip[item.status]}`}>{statusLabel[item.status]}</Badge>
-                      {item.status !== 'uploading' && <button type="button" onClick={() => removeFromQueue(item.id)} className="grid h-7 w-7 place-items-center rounded-full text-faint hover:bg-accent hover:text-foreground active:scale-[0.97] transition-all"><X className="h-3.5 w-3.5" /></button>}
+                      {item.status === 'uploading' && <Button variant="ghost" size="sm" onClick={() => uploads.current.get(item.id)?.abort()}>Cancelar</Button>}
+                      {item.status === 'error' && <Button variant="ghost" size="sm" disabled={isRunning} onClick={() => void handleStartUpload(item.id)}>Reintentar</Button>}
+                      {item.status !== 'uploading' && <button type="button" disabled={isRunning} aria-label={`Quitar ${item.file.name}`} onClick={() => removeFromQueue(item.id)} className="grid h-7 w-7 place-items-center rounded-full text-faint hover:bg-accent hover:text-foreground active:scale-[0.97] transition-colors"><X className="h-3.5 w-3.5" /></button>}
                     </motion.div>
                   ))}
                 </AnimatePresence>

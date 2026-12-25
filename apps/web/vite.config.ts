@@ -80,6 +80,8 @@ export default defineConfig(({ command, mode }) => {
             // single vendor chunk, which keeps the chunk graph acyclic.
             const segments = id.split('/node_modules/').pop()!.split('/')
             const pkg = segments[0].startsWith('@') ? `${segments[0]}/${segments[1]}` : segments[0]
+            // The command palette consumes Radix and belongs to the lazy admin layout.
+            if (pkg === 'cmdk') return 'admin-command'
             if (pkg === 'framer-motion' || pkg === 'motion' || pkg === 'motion-dom' || pkg === 'motion-utils') return 'vendor-motion'
             if (pkg === 'lucide-react' || pkg === '@icons-pack/react-simple-icons') return 'vendor-icons'
             if (pkg === '@radix-ui/primitives' || pkg.startsWith('@radix-ui/')) return 'vendor-radix'
@@ -93,7 +95,8 @@ export default defineConfig(({ command, mode }) => {
             // them out of the generic vendor chunk that the public entry
             // preloads, so they load only when an admin route is visited.
             if (pkg === 'firebase' || pkg.startsWith('@firebase/')) return 'vendor-firebase'
-            if (pkg === 'recharts') return 'vendor-charts'
+            if (['recharts', 'recharts-scale', 'victory-vendor', 'react-smooth', 'lodash', 'decimal.js-light'].includes(pkg)
+              || pkg.startsWith('d3-')) return 'vendor-charts'
             return 'vendor'
           },
         },

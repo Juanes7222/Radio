@@ -1,3 +1,4 @@
+import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { useState, useEffect, useCallback } from 'react';
 import { AlertTriangle, Pencil, Plus, Trash2, Wand2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -81,6 +82,9 @@ export default function TemplateEditor() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const original = editingTemplate && 'id' in editingTemplate ? templates.find(item => item.id === editingTemplate.id) : EMPTY_TEMPLATE;
+  const dirty = !!editingTemplate && JSON.stringify(original) !== JSON.stringify(editingTemplate);
+  useUnsavedChanges('Locutor', dirty);
   const [generatingId, setGeneratingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<LocutorTemplate | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -169,7 +173,7 @@ export default function TemplateEditor() {
       title="Plantillas de anuncios"
       description="El texto que se sintetiza. Las variables se reemplazan por la hora y por el nombre de la estación en cada locución."
       actions={
-        <Button size="sm" className="gap-1.5" onClick={() => setEditingTemplate({ ...EMPTY_TEMPLATE })}>
+        <Button size="sm" className="gap-1.5" disabled={dirty} onClick={() => setEditingTemplate({ ...EMPTY_TEMPLATE })}>
           <Plus className="size-4" />
           Nueva plantilla
         </Button>
@@ -320,7 +324,7 @@ export default function TemplateEditor() {
       ) : templates.length === 0 ? (
         <EmptyNote
           action={
-            <Button size="sm" className="gap-1.5" onClick={() => setEditingTemplate({ ...EMPTY_TEMPLATE })}>
+            <Button size="sm" className="gap-1.5" disabled={dirty} onClick={() => setEditingTemplate({ ...EMPTY_TEMPLATE })}>
               <Plus className="size-4" />
               Nueva plantilla
             </Button>
@@ -380,7 +384,7 @@ export default function TemplateEditor() {
                   variant="ghost"
                   size="icon"
                   className="size-8 text-muted-foreground hover:text-foreground"
-                  onClick={() => setEditingTemplate(t)}
+                  disabled={dirty} onClick={() => setEditingTemplate(t)}
                   title="Editar"
                 >
                   <Pencil className="size-4" />

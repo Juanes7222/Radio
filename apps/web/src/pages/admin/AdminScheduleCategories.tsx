@@ -1,3 +1,4 @@
+import { categoryInk } from '@/lib/studioSchedule';
 import { useEffect, useState, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { Tags, Plus, X, Pencil, Trash2, RefreshCw, Eye, EyeOff, Music, Mic, Radio, Book, Flag, Bell, Heart, Newspaper, Sparkles, User, Star, MessageSquare, type LucideIcon } from 'lucide-react';
@@ -252,18 +253,23 @@ export default function AdminScheduleCategories() {
                     <label className="text-xs font-medium">Color</label>
                     <div className="flex items-center gap-2">
                       <input
-                        type="color"
+                        type="color" aria-label="Seleccionar color"
                         value={form.color}
                         onChange={(e) => setForm((f) => ({ ...f, color: e.target.value }))}
                         className="w-10 h-9 rounded-md border cursor-pointer bg-transparent"
                       />
-                      <Input
+                      <Input aria-label="Valor hexadecimal del color"
                         value={form.color}
                         onChange={(e) => setForm((f) => ({ ...f, color: e.target.value }))}
                         className="font-mono bg-card border-input"
                       />
                     </div>
-                    <div className="flex items-center gap-1.5 pt-1">
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      {/^#[\da-f]{6}$/i.test(form.color) && (
+                        <span className="rounded-md px-2 py-1 text-sm" style={{ background: form.color, color: categoryInk(form.color) }}>
+                          {form.name || 'Vista previa'}
+                        </span>
+                      )}
                       {COLOR_PRESETS.map((preset) => (
                         <button
                           key={preset}
@@ -350,7 +356,7 @@ export default function AdminScheduleCategories() {
                 <CardContent className="pt-4 pb-4 flex items-center gap-4">
                   <div
                     className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
-                    style={{ background: `${category.color}26`, color: category.color }}
+                    style={{ background: category.color, color: categoryInk(category.color) }}
                   >
                     <CategoryIcon iconName={category.icon} className="w-5 h-5" />
                   </div>

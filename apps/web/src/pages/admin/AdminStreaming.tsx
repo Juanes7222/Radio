@@ -1,3 +1,4 @@
+import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { useEffect, useState, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { Mic2, Plus, Trash2, RefreshCw, Copy, Eye, EyeOff, CheckCircle2, ExternalLink } from 'lucide-react';
@@ -65,6 +66,9 @@ export default function AdminStreaming() {
     display_name: '',
     comments: '',
   });
+  const [discard, setDiscard] = useState(false);
+  const changed = Object.values(formData).some(value => value.trim() !== '');
+  useUnsavedChanges('Streaming', changed);
   const [formLoading, setFormLoading] = useState(false);
   const [formError, setFormError] = useState('');
 
@@ -98,6 +102,15 @@ export default function AdminStreaming() {
 
   useEffect(() => { void load(); }, [load]);
 
+  const clearForm = () => {
+    setFormData({ streamer_username: '', streamer_password: '', display_name: '', comments: '' });
+    setFormError('');
+    setDiscard(false);
+    setShowForm(false);
+  };
+
+  const requestClose = () => changed ? setDiscard(true) : clearForm();
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.streamer_username || !formData.streamer_password) {
@@ -108,8 +121,7 @@ export default function AdminStreaming() {
     setFormError('');
     try {
       await createStreamer(formData);
-      setFormData({ streamer_username: '', streamer_password: '', display_name: '', comments: '' });
-      setShowForm(false);
+      clearForm();
       await load();
     } catch {
       setFormError('No se pudo crear el DJ. Verifica que el usuario no exista ya.');
@@ -151,13 +163,79 @@ export default function AdminStreaming() {
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             Actualizar
           </Button>
-          <Button size="sm" className="gap-2" onClick={() => setShowForm((v) => !v)}>
-            <Plus className="w-4 h-4" />
-            Nuevo DJ
+          <Button size="sm" className="gap-2" aria-expanded={showForm} disabled={formLoading} onClick={() => showForm ? requestClose() : setShowForm(true)}>
+            {!showForm && <Plus className="w-4 h-4" />}
+            {showForm ? 'Cancelar' : 'Nuevo DJ'}
           </Button>
         </div>
       </div>
 
+      {/* Formulario nuevo DJ */}
+      {showForm && (
+        <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
+          <Card className="border-primary/40 bg-muted/60">
+            <CardHeader>
+              <CardTitle className="text-base">Crear nuevo DJ</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleCreate} className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label htmlFor="dj-name" className="text-xs font-medium">Nombre para mostrar</label>
+                    <Input id="dj-name"
+                      placeholder="DJ Juanes"
+                      value={formData.display_name}
+                      onChange={(e) => setFormData((d) => ({ ...d, display_name: e.target.value }))}
+                      className="bg-card border-input"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="dj-notes" className="text-xs font-medium">Notas</label>
+                    <Input id="dj-notes"
+                      placeholder="Programa los miércoles..."
+                      value={formData.comments}
+                      onChange={(e) => setFormData((d) => ({ ...d, comments: e.target.value }))}
+                      className="bg-card border-input"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="dj-user" className="text-xs font-medium">Usuario *</label>
+                    <Input id="dj-user"
+                      autoComplete="off" required placeholder="dj_juanes"
+                      value={formData.streamer_username}
+                      onChange={(e) => setFormData((d) => ({ ...d, streamer_username: e.target.value }))}
+                      className="font-mono bg-card border-input"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="dj-password" className="text-xs font-medium">Contraseña *</label>
+                    <Input id="dj-password"
+                      type="password" autoComplete="new-password" required
+                      placeholder="••••••••"
+                      value={formData.streamer_password}
+                      onChange={(e) => setFormData((d) => ({ ...d, streamer_password: e.target.value }))}
+                      className="bg-card border-input"
+                    />
+                  </div>
+                </div>
+                {formError && (
+                  <p role="alert" className="text-sm text-destructive">{formError}</p>
+                )}
+                <div className="flex gap-2 justify-end pt-1">
+                  <Button type="button" variant="ghost" size="sm" disabled={formLoading} onClick={requestClose}>
+                    Cancelar
+                  </Button>
+                  <Button type="submit" size="sm" disabled={formLoading}>
+                    {formLoading ? 'Creando...' : 'Crear DJ'}
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        </motion.div>
+      )}
+
+      <DjAssignments streamers={streamers} />
       {/* Datos de conexión Icecast */}
       <Card className="border-border bg-muted/60">
         <CardHeader>
@@ -176,71 +254,6 @@ export default function AdminStreaming() {
           </p>
         </CardContent>
       </Card>
-
-      {/* Formulario nuevo DJ */}
-      {showForm && (
-        <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
-          <Card className="border-primary/40 bg-muted/60">
-            <CardHeader>
-              <CardTitle className="text-base">Crear nuevo DJ</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleCreate} className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium">Nombre para mostrar</label>
-                    <Input
-                      placeholder="DJ Juanes"
-                      value={formData.display_name}
-                      onChange={(e) => setFormData((d) => ({ ...d, display_name: e.target.value }))}
-                      className="bg-card border-input"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium">Notas</label>
-                    <Input
-                      placeholder="Programa los miércoles..."
-                      value={formData.comments}
-                      onChange={(e) => setFormData((d) => ({ ...d, comments: e.target.value }))}
-                      className="bg-card border-input"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium">Usuario *</label>
-                    <Input
-                      placeholder="dj_juanes"
-                      value={formData.streamer_username}
-                      onChange={(e) => setFormData((d) => ({ ...d, streamer_username: e.target.value }))}
-                      className="font-mono bg-card border-input"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium">Contraseña *</label>
-                    <Input
-                      type="password"
-                      placeholder="••••••••"
-                      value={formData.streamer_password}
-                      onChange={(e) => setFormData((d) => ({ ...d, streamer_password: e.target.value }))}
-                      className="bg-card border-input"
-                    />
-                  </div>
-                </div>
-                {formError && (
-                  <p className="text-xs text-destructive">{formError}</p>
-                )}
-                <div className="flex gap-2 justify-end pt-1">
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setShowForm(false)}>
-                    Cancelar
-                  </Button>
-                  <Button type="submit" size="sm" disabled={formLoading}>
-                    {formLoading ? 'Creando...' : 'Crear DJ'}
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-        </motion.div>
-      )}
 
       {/* Lista de DJs */}
       {streamersError ? (
@@ -353,8 +366,11 @@ export default function AdminStreaming() {
       )}
 
       {/* Asignación de DJs a usuarios del panel */}
-      <DjAssignments streamers={streamers} />
 
+
+      <ConfirmDialog open={discard} onOpenChange={setDiscard} title="¿Descartar el nuevo DJ?"
+        description="Se borrarán los datos y la contraseña que escribiste."
+        confirmLabel="Descartar" cancelLabel="Seguir editando" onConfirm={clearForm} />
       <ConfirmDialog
         open={pendingDelete !== null}
         onOpenChange={(open) => !open && setPendingDelete(null)}

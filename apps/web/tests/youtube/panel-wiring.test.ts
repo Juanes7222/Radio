@@ -30,8 +30,8 @@ const BACKFILL = 'backfillYoutubeChannels.ts';
 
 describe('youtube channels in the panel', () => {
   it('keeps the /admin/youtube entry under the youtube permission', () => {
-    const layout = read(webSrc, 'pages', 'admin', 'AdminLayout.tsx');
-    expect(/to:\s*'\/admin\/youtube'[\s\S]{0,200}?permission:\s*'youtube'/.test(layout)).toBe(true);
+    const navigation = read(webSrc, 'components', 'admin', 'navigation.ts');
+    expect(/to:\s*'\/admin\/youtube'[\s\S]{0,200}?permission:\s*'youtube'/.test(navigation)).toBe(true);
   });
 
   it('calls the channel endpoints by name', () => {

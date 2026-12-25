@@ -1,3 +1,5 @@
+import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
+import { ConfirmDialog } from '@/components/ui-custom/ConfirmDialog';
 import { useEffect, useMemo, useState } from 'react';
 import { ImagePlus, ImageOff, Loader2, Upload, X } from 'lucide-react';
 import {
@@ -98,6 +100,15 @@ export function ProgramFormDialog({ open, program, onClose, onSaved }: Props) {
   const [outroFile, setOutroFile] = useState<File | null>(null);
   const [assetBusy, setAssetBusy] = useState<'intro' | 'outro' | null>(null);
 
+  const [discard, setDiscard] = useState(false);
+  const dirty = JSON.stringify(form) !== JSON.stringify(initialForm(program)) || !!artwork ||
+    !!introFile || !!outroFile || artworkPreview !== (program?.artUrl ?? null);
+  useUnsavedChanges('Programas', open && dirty);
+  const closeEditor = () => {
+    if (saving || assetBusy) return;
+    if (dirty) setDiscard(true);
+    else onClose();
+  };
   const selectedDays = useMemo(() => daysMaskToSet(form.daysMask), [form.daysMask]);
 
   useEffect(() => {
@@ -210,7 +221,9 @@ export function ProgramFormDialog({ open, program, onClose, onSaved }: Props) {
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog open={open} onOpenChange={(next) => !next && closeEditor()}>
+      <ConfirmDialog open={discard} onOpenChange={setDiscard} title="¿Descartar los cambios del programa?"
+        description="Los cambios sin guardar se perderán." confirmLabel="Descartar" onConfirm={onClose} />
       <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{program ? 'Editar programa' : 'Nuevo programa'}</DialogTitle>
@@ -377,6 +390,7 @@ export function ProgramFormDialog({ open, program, onClose, onSaved }: Props) {
             </CardContent>
           </Card>
 
+          <h3 className="border-t border-border pt-4 font-semibold">Emisión y horarios</h3>
           <div className="space-y-1.5">
             <Label htmlFor="program-playlist">Playlist de AzuraCast</Label>
             <Select
@@ -529,8 +543,8 @@ export function ProgramFormDialog({ open, program, onClose, onSaved }: Props) {
           {error && <p className="text-xs text-destructive">{error}</p>}
         </div>
 
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" size="sm" onClick={onClose} disabled={saving}>
+        <div className="sticky bottom-0 flex justify-end gap-2 border-t border-border bg-card py-3">
+          <Button variant="outline" size="sm" onClick={closeEditor} disabled={saving}>
             Cancelar
           </Button>
           <Button size="sm" onClick={() => void handleSave()} disabled={saving}>

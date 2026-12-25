@@ -232,7 +232,7 @@ export default function SettingsSectionCard({
         </p>
       )}
 
-      <div className='flex flex-wrap items-center gap-2 border-t border-border bg-sunken/40 px-5 py-3'>
+      <div className='sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-border bg-card px-5 py-3'>
         <Button type='button' onClick={onSave} disabled={saving || !canSave} className='h-9 gap-2'>
           {saving ? (
             <RefreshCw className='h-4 w-4 animate-spin' />

@@ -196,9 +196,9 @@ export default function AdminBackups() {
               {running ? (
                 <Badge className="border-warning/25 bg-warning/10 text-warning">En ejecución</Badge>
               ) : status?.status === "OK" ? (
-                <Badge className="border-success/25 bg-success/10 text-success">Último: éxito</Badge>
+                <Badge className="border-success/25 bg-success/10 text-success">Último respaldo correcto</Badge>
               ) : status?.status === "FAILED" ? (
-                <Badge className="border-destructive/25 bg-destructive/10 text-destructive">Último: error</Badge>
+                <Badge className="border-destructive/25 bg-destructive/10 text-destructive">Última ejecución fallida</Badge>
               ) : (
                 <Badge variant="outline" className="border-border bg-sunken text-faint">
                   {(overview?.backups.length ?? 0) > 0
@@ -206,18 +206,18 @@ export default function AdminBackups() {
                     : "Sin respaldos aún"}
                 </Badge>
               )}
-              <span className="font-mono text-[11px] text-faint">
-                Archivo: {status?.archive ?? overview?.backups[0]?.name ?? "—"}
-              </span>
-              <span className="font-mono text-[11px] text-faint">
-                Fecha:{" "}
-                {status
-                  ? formatDateTime(status.time)
-                  : formatDateTime(overview?.backups[0]?.mtime ?? null)}
-              </span>
-              <span className="font-mono text-[11px] text-faint">
-                Tamaño: {formatBytes(status?.bytes ?? overview?.backups[0]?.size ?? null)}
-              </span>
+              {status && <span className="font-mono text-xs text-faint">
+                Última ejecución · {formatDateTime(status.time)}
+              </span>}
+              {overview?.backups[0] && (
+                <div className="min-w-0 text-sm">
+                  <p className="text-muted-foreground">Respaldo más reciente disponible</p>
+                  <p className="break-all font-mono text-xs">{overview.backups[0].name}</p>
+                  <p className="text-xs text-faint">
+                    {formatDateTime(overview.backups[0].mtime)} · {formatBytes(overview.backups[0].size)}
+                  </p>
+                </div>
+              )}
               {overview?.run.triggeredBy && (
                 <span className="font-mono text-[11px] text-faint">
                   Por: {overview.run.triggeredBy}
@@ -239,7 +239,7 @@ export default function AdminBackups() {
           <Card>
             <CardContent className="p-4">
               <p className="mb-3 font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-faint">
-                Bundles retenidos ({overview?.backups.length ?? 0})
+                Historial de respaldos ({overview?.backups.length ?? 0})
               </p>
               {(overview?.backups.length ?? 0) === 0 ? (
                 <p className="py-8 text-center text-sm text-faint">
@@ -247,12 +247,13 @@ export default function AdminBackups() {
                 </p>
               ) : (
                 <ul className="divide-y divide-border">
-                  {overview?.backups.map((bundle) => (
+                  {overview?.backups.slice().sort((a, b) => Date.parse(b.mtime) - Date.parse(a.mtime)).map((bundle) => (
                     <li key={`${bundle.scope}-${bundle.name}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
-                      <span className="min-w-0 flex-1 truncate font-mono text-xs">{bundle.name}</span>
+                      <span className="min-w-0 flex-1 break-all font-mono text-xs">{bundle.name}</span>
                       {scopeBadge(bundle.scope)}
                       <span className="font-mono text-[11px] text-faint">{formatBytes(bundle.size)}</span>
                       <span className="font-mono text-[11px] text-faint">{formatDateTime(bundle.mtime)}</span>
+                      {bundle.hasSha256 && <Badge variant="outline">Con SHA-256</Badge>}
                       {!bundle.hasSha256 && (
                         <Badge variant="outline" className="border-warning/25 text-warning">sin sha256</Badge>
                       )}

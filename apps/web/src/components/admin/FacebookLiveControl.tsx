@@ -11,7 +11,7 @@ import { useAdminApi } from '@/hooks/useAdminApi';
  */
 export default function FacebookLiveControl() {
   const { getLiveStatus, clearLiveStatus } = useAdminApi();
-  const [liveActive, setLiveActive] = useState<boolean>(false);
+  const [liveActive, setLiveActive] = useState<boolean | null>(null);
   const [liveUrl, setLiveUrl] = useState<string | null>(null);
   const [liveLoading, setLiveLoading] = useState(true);
   const [clearing, setClearing] = useState(false);
@@ -23,7 +23,7 @@ export default function FacebookLiveControl() {
       setLiveActive(res.active);
       setLiveUrl(res.url);
     } catch {
-      // Silent: the polling retries on the next tick.
+      setLiveActive(null);
     } finally {
       setLiveLoading(false);
     }
@@ -58,24 +58,28 @@ export default function FacebookLiveControl() {
     }
   }, [clearLiveStatus]);
 
+  if (!liveActive) {
+    return (
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm">
+        <VideoOff className="size-4 text-muted-foreground" /> Facebook Live
+        <span className="text-muted-foreground">{liveLoading ? 'Consultando…' : liveActive === null ? 'Sin datos' : 'Inactivo'}</span>
+        <Button variant="ghost" size="icon" className="ml-auto" aria-label="Verificar Facebook Live" onClick={() => void loadLiveStatus()}>
+          <RefreshCw className="size-4" />
+        </Button>
+        {feedback && <p role="status" className="w-full">{feedback}</p>}
+      </div>
+    );
+  }
+
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
-          {liveActive ? <Video className="h-4 w-4 text-tally" /> : <VideoOff className="h-4 w-4 text-muted-foreground" />}
-          Facebook Live
-          {liveActive ? (
-            <Badge variant="destructive" className="bg-tally text-white">EN VIVO</Badge>
-          ) : (
-            <Badge variant="secondary">Inactivo</Badge>
-          )}
+          <Video className="size-4 text-tally" /> Facebook Live
+          <Badge variant="outline">En vivo</Badge>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        {liveLoading ? (
-          <div className="h-10 animate-pulse rounded-md bg-sunken" />
-        ) : liveActive ? (
-          <>
             <p className="text-sm text-muted-foreground">
               Hay una transmisión activa. El video embebido se está mostrando en la web y app.
             </p>
@@ -95,16 +99,6 @@ export default function FacebookLiveControl() {
               {clearing ? 'Desactivando...' : 'Desactivar aviso de live'}
             </Button>
             <p className="text-xs text-faint">Quita el video embebido y notifica a todos los clientes conectados.</p>
-          </>
-        ) : (
-          <>
-            <p className="text-sm text-muted-foreground">No hay transmisión en vivo. El video embebido está oculto.</p>
-            <Button variant="outline" size="sm" onClick={() => void loadLiveStatus()} disabled={liveLoading} className="gap-2">
-              <RefreshCw className={`h-4 w-4 ${liveLoading ? 'animate-spin' : ''}`} />
-              Verificar estado
-            </Button>
-          </>
-        )}
         {feedback && (
           <p className="rounded-md bg-sunken px-3 py-2 text-xs text-muted-foreground">{feedback}</p>
         )}

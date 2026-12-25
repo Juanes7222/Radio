@@ -237,8 +237,11 @@ export default function WorkerCredentialsPanel() {
   }, [getWorkerCredentials]);
 
   useEffect(() => {
-    void refresh();
-    return () => request.current?.abort();
+    const timer = window.setTimeout(() => void refresh(), 0);
+    return () => {
+      window.clearTimeout(timer);
+      request.current?.abort();
+    };
   }, [refresh]);
 
   useEffect(() => {

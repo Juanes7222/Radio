@@ -12,8 +12,8 @@ const srcRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "src")
  */
 describe("bumpers panel entry", () => {
   it("registers /admin/bumpers under the programs permission", () => {
-    const layout = readFileSync(join(srcRoot, "pages", "admin", "AdminLayout.tsx"), "utf8");
-    const entry = /to:\s*'\/admin\/bumpers'[\s\S]{0,200}?permission:\s*'programs'/.exec(layout);
+    const navigation = readFileSync(join(srcRoot, "components", "admin", "navigation.ts"), "utf8");
+    const entry = /to:\s*'\/admin\/bumpers'[\s\S]{0,200}?permission:\s*'programs'/.exec(navigation);
     expect(entry).not.toBeNull();
   });
 });

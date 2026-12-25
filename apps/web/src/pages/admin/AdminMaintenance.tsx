@@ -1,3 +1,4 @@
+import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import { AlertCircle, Eye, RefreshCw, RotateCcw, Save } from 'lucide-react';
@@ -230,6 +231,7 @@ export default function AdminMaintenance() {
   const sourceItem = section ? itemByKey(section, ENABLED_KEY) : null;
   const updated = section ? latestUpdate(section) : null;
   const copyDirty = Object.keys(patchForCopy()).length > 0;
+  useUnsavedChanges('Mantenimiento', copyDirty);
   const canSaveCopy = copyDirty && isCopyValid(copy) && !savingCopy;
 
   return (

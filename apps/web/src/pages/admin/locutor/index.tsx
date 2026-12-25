@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { usePanelPreference } from '@/hooks/usePanelPreference';
 import { AudioLines, Library, Megaphone, NotebookPen } from 'lucide-react';
 import StatusDashboard from './StatusDashboard';
 import AnnouncementSettings from './AnnouncementSettings';
@@ -49,15 +49,14 @@ const SECTIONS: RailSection[] = [
 ];
 
 export default function LocutorAdminPanel() {
-  const [activeId, setActiveId] = useState(SECTIONS[0].id);
+  const [activeId, setActiveId] = usePanelPreference('locutor.tab', SECTIONS[0].id, (v): v is string => SECTIONS.some(section => section.id === v));
 
   return (
     <div>
       <header className="mb-5 space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">Locutor</h1>
         <p className="text-sm text-muted-foreground">
-          La estación anuncia la hora por voz sintetizada. Estos son los motores que la hablan, las
-          horas en las que puede hablar y el texto que dice.
+          Supervisa el motor de voz, ajusta el horario y revisa los anuncios antes de emitirlos.
         </p>
       </header>
 

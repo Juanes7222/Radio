@@ -185,9 +185,9 @@ export default function AdminNotices() {
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0 }}
                         transition={{ delay: Math.min(idx * 0.03, 0.12) }}
-                        className={`group relative flex flex-col overflow-hidden rounded-xl border bg-card text-card-foreground shadow-sm border-l-4 ${cfg.border}`}
+                        className={`group relative flex flex-col overflow-hidden rounded-xl border bg-card text-card-foreground border-border`}
                       >
-                        <div className="flex items-center gap-2 border-b border-border bg-sunken/40 px-3 py-2">
+                        <div className="flex flex-wrap items-center gap-2 border-b border-border bg-sunken/40 px-3 py-2">
                           <span className={`h-2 w-2 rounded-full ${cfg.dot}`} aria-hidden />
                           <span className="font-mono text-[10px] uppercase tracking-widest text-faint">{cfg.label}</span>
                           <span

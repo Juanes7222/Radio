@@ -1,3 +1,4 @@
+import { usePanelPreference, usePanelSearch } from '@/hooks/usePanelPreference';
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { BookOpen, RefreshCw, CalendarDays } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -92,7 +93,8 @@ export default function AdminReadingHistory() {
 
   const [entries, setEntries] = useState<BibleReadingHistoryEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [range, setRange] = useState<RangeFilter>('all');
+  const [range, setRange] = usePanelPreference<RangeFilter>('reading.range', 'all',
+    (value): value is RangeFilter => RANGE_OPTIONS.some(option => option.value === value));
 
   useEffect(() => {
     let cancelled = false;
@@ -112,11 +114,12 @@ export default function AdminReadingHistory() {
   const todayKey = stationDayKey(0);
   const yesterdayKey = stationDayKey(-1);
 
+  const [query, setQuery] = usePanelSearch('reading.query');
   const filtered = useMemo(() => {
-    if (range === 'all') return entries;
-    const minKey = stationDayKey(-Number(range));
-    return entries.filter((entry) => entry.dateKey >= minKey);
-  }, [entries, range]);
+    const minKey = range === 'all' ? '' : stationDayKey(-Number(range));
+    return entries.filter(entry => entry.dateKey >= minKey &&
+      [entry.rotationName, entry.dateKey, formatChapters(entry.chapters)].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  }, [entries, range, query]);
 
   const yesterdayEntry = entries.find((entry) => entry.dateKey === yesterdayKey);
   const todayEntry = entries.find((entry) => entry.dateKey === todayKey);
@@ -155,6 +158,8 @@ export default function AdminReadingHistory() {
             <div className="flex items-center gap-2">
               <BookOpen className="w-5 h-5 text-primary" />
               <CardTitle className="text-base">Historial por día</CardTitle>
+          <input type="search" value={query} onChange={event => setQuery(event.target.value)} aria-label="Buscar lectura"
+            placeholder="Libro, rotación o fecha…" className="w-full max-w-xs rounded-md border border-input bg-sunken px-3 py-2 text-sm" />
             </div>
             <div className="flex gap-1 p-1 rounded-lg bg-card border border-border w-fit">
               {RANGE_OPTIONS.map((option) => (

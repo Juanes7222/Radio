@@ -21,8 +21,8 @@ function readFormSources(): string {
 
 describe("settings panel entry", () => {
   it("registers /admin/settings under the settings permission", () => {
-    const layout = readFileSync(join(srcRoot, "pages", "admin", "AdminLayout.tsx"), "utf8");
-    const entry = /to:\s*'\/admin\/settings'[\s\S]{0,200}?permission:\s*'settings'/.exec(layout);
+    const navigation = readFileSync(join(srcRoot, "components", "admin", "navigation.ts"), "utf8");
+    const entry = /to:\s*'\/admin\/settings'[\s\S]{0,200}?permission:\s*'settings'/.exec(navigation);
 
     expect(entry).not.toBeNull();
   });

@@ -1,17 +1,17 @@
+import { InboxHeader } from '@/components/admin/InboxHeader';
+import { usePanelPreference, usePanelSearch } from '@/hooks/usePanelPreference';
+import { toast } from 'sonner';
+import { ConfirmDialog } from '@/components/ui-custom/ConfirmDialog';
 import { useEffect, useState, useCallback } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import {
   MessageSquare,
-  CheckCircle2,
   XCircle,
   RefreshCw,
   Clock,
-  ExternalLink,
   Info,
   Disc3,
-  Radio,
   Trash2,
-  Volume2,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -47,6 +47,10 @@ export default function AdminRequests() {
   const [requests, setRequests] = useState<SongRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = usePanelSearch('requests.search');
+  const [order, setOrder] = usePanelPreference<'queue' | 'oldest' | 'newest'>('requests.order', 'queue',
+    (value): value is 'queue' | 'oldest' | 'newest' => value === 'queue' || value === 'oldest' || value === 'newest');
+  const [pending, setPending] = useState<SongRequest | null>(null);
   const [actionId, setActionId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -89,99 +93,34 @@ export default function AdminRequests() {
     try {
       await approveRequest(id);
       setRequests((prev) => prev.filter((r) => r.id !== id));
+      window.dispatchEvent(new Event('panel:inbox'));
+      toast.success('Solicitud descartada');
+    } catch {
+      toast.error('No se pudo descartar la solicitud. Vuelve a intentarlo.');
     } finally {
+      setPending(null);
       setActionId(null);
     }
   };
 
-  const oldest = requests.length > 0 ? Math.min(...requests.map((r) => r.timestamp)) : null;
+  const visible = requests.filter(({ song }) => [song.title, song.artist].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  if (order !== 'queue') visible.sort((a, b) => order === 'oldest' ? a.timestamp - b.timestamp : b.timestamp - a.timestamp);
 
   return (
-    <div className="space-y-6">
-      {/* ── Encabezado: consola ─────────────────────────────────────────────── */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0">
-          <p className="font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-faint">
-            Cabina · Cola de pedidos
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">Solicitudes</h1>
-          <p className="mt-1 max-w-[52ch] text-sm leading-relaxed text-muted-foreground">
-            Lo que los oyentes piden ahora mismo. Descartar libera el siguiente turno en AzuraCast.
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleRefresh}
-            disabled={loading}
-            className="gap-1.5 transition-transform duration-150 ease-out-expo active:scale-[0.97]"
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            Actualizar
-          </Button>
-          <a href={`${AZURACAST_URL}/station/1/reports/requests`} target="_blank" rel="noopener noreferrer">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="gap-1.5 text-xs text-muted-foreground transition-transform duration-150 active:scale-[0.97]"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              AzuraCast
-            </Button>
-          </a>
-        </div>
+    <div className="space-y-5">
+      <InboxHeader title="Solicitudes" description="AzuraCast organiza la cola. Aquí puedes descartar pedidos."
+        total={visible.length} loading={loading} refresh={handleRefresh} />
+      <div className="flex flex-wrap items-center gap-3">
+        <input type="search" aria-label="Buscar canción o artista" placeholder="Buscar canción o artista…" value={query}
+          onChange={event => setQuery(event.target.value)} className="min-h-11 min-w-0 flex-1 rounded-md border border-input bg-sunken px-3 text-sm" />
+        <select aria-label="Orden de solicitudes" value={order} onChange={event => setOrder(event.target.value as typeof order)}
+          className="min-h-11 rounded-md border border-input bg-card px-3 text-sm">
+          <option value="queue">Orden de la cola</option><option value="oldest">Más antiguas</option><option value="newest">Más recientes</option>
+        </select>
+        <a className="text-sm text-primary hover:underline" href={`${AZURACAST_URL}/station/1/requests`} target="_blank" rel="noopener noreferrer">Abrir AzuraCast</a>
       </div>
-
-      {/* ── Tira de estado: VU + métricas ─────────────────────────────────── */}
-      <div className="grid grid-cols-3 gap-3">
-        <div className="rounded-xl border border-border bg-card px-4 py-3">
-          <p className="font-mono text-[10px] uppercase tracking-widest text-faint">En cola</p>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-2xl font-semibold tabular-nums tracking-tight">{requests.length}</span>
-            <span className="text-xs text-muted-foreground">{requests.length === 1 ? 'pedido' : 'pedidos'}</span>
-            {requests.length > 0 && (
-              <span className="ml-auto flex items-center gap-1.5">
-                <span className="h-1.5 w-1.5 animate-tally rounded-full bg-tally" aria-hidden />
-                <span className="font-mono text-[10px] uppercase tracking-widest text-tally">Vivo</span>
-              </span>
-            )}
-          </div>
-          {/* VU bars decorativas */}
-          <div className="mt-3 flex items-end gap-0.5">
-            {Array.from({ length: 18 }).map((_, i) => {
-              const active = i < Math.min(requests.length * 2 + 2, 18);
-              return (
-                <span
-                  key={i}
-                  className={`h-1.5 flex-1 rounded-full transition-colors duration-300 ${
-                    active ? 'bg-primary' : 'bg-border'
-                  }`}
-                  style={{ height: `${6 + (i % 3) * 3}px` }}
-                />
-              );
-            })}
-          </div>
-        </div>
-        <div className="rounded-xl border border-border bg-card px-4 py-3">
-          <p className="font-mono text-[10px] uppercase tracking-widest text-faint">Espera más antigua</p>
-          <p className="mt-1 flex items-center gap-1.5 text-sm font-medium tabular-nums">
-            <Clock className="h-3.5 w-3.5 text-faint" />
-            {oldest ? formatElapsed(oldest) : '—'}
-          </p>
-          <p className="mt-1 font-mono text-xs text-muted-foreground">
-            {oldest ? new Date(oldest * 1000).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) : 'Sin cola'}
-          </p>
-        </div>
-        <div className="rounded-xl border border-border bg-sunken px-4 py-3">
-          <p className="font-mono text-[10px] uppercase tracking-widest text-faint">Siguiente acción</p>
-          <p className="mt-1 flex items-center gap-1.5 text-sm font-medium">
-            <Volume2 className="h-3.5 w-3.5 text-primary" />
-            AzuraCast decide el orden
-          </p>
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Aprobar se hace en la cola de AzuraCast. Aquí descartas lo que no va al aire.</p>
-        </div>
-      </div>
+      <ConfirmDialog open={!!pending} onOpenChange={open => !open && setPending(null)} title="¿Descartar la solicitud?"
+        description={pending?.song.title} loading={!!actionId} confirmLabel="Descartar" onConfirm={() => pending && void handleDeny(pending.id)} />
 
       {/* ── Lista principal ─────────────────────────────────────────────────── */}
       <Card className="overflow-hidden">
@@ -199,7 +138,7 @@ export default function AdminRequests() {
               )}
             </CardTitle>
             {!loading && requests.length > 0 && (
-              <span className="hidden font-mono text-xs text-faint sm:block">Desliza o descarta · Se actualiza cada 20s</span>
+              <span className="hidden font-mono text-xs text-faint sm:block">Se actualiza cada 20s</span>
             )}
           </div>
         </CardHeader>
@@ -231,25 +170,14 @@ export default function AdminRequests() {
                 </div>
               ))}
             </div>
-          ) : requests.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border bg-sunken px-6 py-12 text-center">
-              <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-card ring-1 ring-border">
-                <Radio className="h-5 w-5 text-faint" />
-              </span>
-              <p className="mt-4 text-sm font-medium">Cabina en silencio</p>
-              <p className="mx-auto mt-1 max-w-[36ch] text-sm leading-relaxed text-muted-foreground">
-                No hay solicitudes pendientes ahora. Cuando un oyente pida una canción, aparecerá aquí al instante.
-              </p>
-              <div className="mt-4 flex justify-center">
-                <Badge variant="outline" className="gap-1.5 rounded-full font-mono text-xs">
-                  <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden /> Escuchando AzuraCast
-                </Badge>
-              </div>
-            </div>
+          ) : visible.length === 0 ? (
+            <p className="p-4 text-center text-sm text-muted-foreground">
+              {query ? 'Sin coincidencias en la cola.' : 'No hay solicitudes pendientes. La cola se actualiza cada 20 segundos.'}
+            </p>
           ) : (
             <div className="space-y-2.5">
               <AnimatePresence initial={false} mode="popLayout">
-                {requests.map((req, idx) => {
+                {visible.map((req) => {
                   const art = resolveArtworkUrl(req.song.art);
                   return (
                   <motion.div
@@ -261,7 +189,7 @@ export default function AdminRequests() {
                     transition={
                       shouldReduceMotion
                         ? { duration: 0.15 }
-                        : { type: 'spring', duration: 0.42, bounce: 0.12, delay: Math.min(idx * 0.04, 0.18) }
+                        : { type: 'spring', duration: 0.18, bounce: 0.12, delay: 0 }
                     }
                     className="group relative overflow-hidden rounded-xl border border-border bg-sunken transition-colors hover:border-border hover:bg-card focus-within:border-primary/30 focus-within:ring-1 focus-within:ring-primary/20"
                   >
@@ -320,7 +248,7 @@ export default function AdminRequests() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => void handleDeny(req.id)}
+                          onClick={() => setPending(req)}
                           disabled={actionId === req.id}
                           aria-label={`Descartar ${req.song.title}`}
                           className="h-8 gap-1.5 rounded-full px-3 text-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50 transition-[transform,background-color,color] duration-150 ease-out-expo active:scale-[0.97]"
@@ -366,13 +294,6 @@ export default function AdminRequests() {
         </div>
       </div>
 
-      {/* Estado vacío técnico cuando no hay nada pero se quiere dar feedback táctil */}
-      {requests.length === 0 && !loading && !error && (
-        <p className="flex items-center justify-center gap-1.5 font-mono text-xs text-faint">
-          <CheckCircle2 className="h-3.5 w-3.5 text-success" />
-          Todo al día — la consola está al aire
-        </p>
-      )}
     </div>
   );
 }

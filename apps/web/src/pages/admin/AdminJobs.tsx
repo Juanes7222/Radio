@@ -70,7 +70,7 @@ export default function AdminJobs() {
         setLoading(false);
       },
       () => {
-        setLoadError("No se pudieron cargar los jobs del sistema.");
+        setLoadError("No se pudieron cargar las tareas del sistema.");
         setLoading(false);
       }
     );
@@ -102,8 +102,8 @@ export default function AdminJobs() {
           const status = (err as { response?: { status?: number } })?.response?.status;
           toast.error(
             status === 409
-              ? "El job ya está en ejecución"
-              : "No se pudo iniciar el job"
+              ? "La tarea ya está en ejecución"
+              : "No se pudo iniciar la tarea"
           );
         }
       ).finally(() => setRunningKey(null));
@@ -124,7 +124,7 @@ export default function AdminJobs() {
       (err: unknown) => {
         const status = (err as { response?: { status?: number } })?.response?.status;
         toast.error(
-          status === 409 ? "El job ya está en ejecución" : "No se pudo iniciar el job"
+          status === 409 ? "La tarea ya está en ejecución" : "No se pudo iniciar el job"
         );
       }
     ).finally(() => setRunningKey(null));
@@ -143,7 +143,7 @@ export default function AdminJobs() {
                 <span className="grid h-9 w-9 place-items-center rounded-xl bg-primary text-primary-foreground">
                   <Cog className="h-5 w-5" />
                 </span>
-                Jobs del sistema
+                Tareas en segundo plano
               </h1>
               <p className="mt-1.5 max-w-[62ch] text-sm leading-relaxed text-muted-foreground">
                 Ejecuta bajo demanda los mismos trabajos del programador: limpieza,
@@ -183,7 +183,7 @@ export default function AdminJobs() {
         <Card>
           <CardContent className="grid place-items-center gap-2 px-6 py-16 text-center">
             <Cog className="h-8 w-8 text-faint/40" />
-            <p className="text-sm text-faint">No hay jobs registrados.</p>
+            <p className="text-sm text-faint">No hay tareas registradas.</p>
           </CardContent>
         </Card>
       ) : (
@@ -208,6 +208,9 @@ export default function AdminJobs() {
                   <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-faint">
                     <span>Inicio: {formatDateTime(job.state.startedAt)}</span>
                     <span>Fin: {formatDateTime(job.state.finishedAt)}</span>
+                    {!busy && job.state.startedAt && job.state.finishedAt && (
+                      <span>Duración · {Math.max(0, Math.round((Date.parse(job.state.finishedAt) - Date.parse(job.state.startedAt)) / 1000))} s</span>
+                    )}
                     {job.state.triggeredBy && <span>Por: {job.state.triggeredBy}</span>}
                   </div>
                   {job.state.lastError && (
@@ -222,7 +225,7 @@ export default function AdminJobs() {
                     className="gap-1.5 rounded-full"
                   >
                     <Play className="h-3.5 w-3.5" />
-                    {busy ? "En ejecución…" : "Ejecutar ahora"}
+                    {busy ? "En ejecución…" : job.state.status === "error" ? "Reintentar" : "Ejecutar ahora"}
                   </Button>
                 </CardContent>
               </Card>
@@ -234,7 +237,7 @@ export default function AdminJobs() {
       <ConfirmDialog
         open={pendingConfirm !== null}
         onOpenChange={(open) => !open && setPendingConfirm(null)}
-        title={pendingConfirm ? `¿Ejecutar "${pendingConfirm.label}"?` : "Ejecutar job"}
+        title={pendingConfirm ? `¿Ejecutar "${pendingConfirm.label}"?` : "Ejecutar tarea"}
         description={pendingConfirm?.description}
         confirmLabel="Ejecutar"
         onConfirm={handleConfirmRun}

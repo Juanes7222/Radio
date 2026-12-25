@@ -1,3 +1,4 @@
+import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { useEffect, useState, useCallback } from 'react';
 import { ShieldCheck, UserPlus, Pencil, Trash2, KeyRound, Search } from 'lucide-react';
 import axios from 'axios';
@@ -53,10 +54,10 @@ const PERMISSION_GROUPS: { title: string; items: AdminPermission[] }[] = [
   { title: 'Emisión', items: ['dashboard', 'schedule', 'schedule.categories', 'streaming', 'live'] },
   {
     title: 'Contenido',
-    items: ['upload', 'playlists', 'rotations', 'reading.history', 'locutor', 'youtube'],
+    items: ['upload', 'playlists', 'programs', 'rotations', 'reading.history', 'locutor', 'youtube'],
   },
-  { title: 'Audiencia', items: ['requests', 'prayer', 'devices', 'notices'] },
-  { title: 'Sistema', items: ['logs', 'jobs'] },
+  { title: 'Audiencia', items: ['requests', 'prayer', 'feedback', 'devices', 'notices'] },
+  { title: 'Sistema', items: ['logs', 'jobs', 'settings'] },
 ];
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -117,6 +118,16 @@ function PermissionChips({ permissions, role }: { permissions: AdminPermission[]
   );
 }
 
+function userForm(target: ManagedAdminUser): FormState {
+  return {
+    email: target.email,
+    name: target.name,
+    role: target.role,
+    permissions: target.role === 'USER' ? [...target.permissions] : [],
+    isActive: target.isActive,
+  };
+}
+
 export default function AdminUsers() {
   // Destructure stable callbacks: the hook returns a new object identity on
   // every render, so depending on the whole object would refire effects
@@ -127,6 +138,7 @@ export default function AdminUsers() {
   const [rows, setRows] = useState<ManagedAdminUser[]>([]);
   const [state, setState] = useState<LoadState>('loading');
   const [search, setSearch] = useState('');
+  const [discard, setDiscard] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<ManagedAdminUser | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
@@ -137,6 +149,16 @@ export default function AdminUsers() {
     | { kind: 'toggle'; target: ManagedAdminUser }
     | null
   >(null);
+  const initial = editing ? userForm(editing) : EMPTY_FORM;
+  const changed = dialogOpen && JSON.stringify(initial) !== JSON.stringify(form);
+  useUnsavedChanges('Usuarios', changed);
+
+  const requestClose = () => {
+    if (saving) return;
+    if (changed) setDiscard(true);
+    else setDialogOpen(false);
+  };
+
   const [confirmBusy, setConfirmBusy] = useState(false);
 
   const load = useCallback(() => {
@@ -180,13 +202,7 @@ export default function AdminUsers() {
 
   const openEdit = (target: ManagedAdminUser) => {
     setEditing(target);
-    setForm({
-      email: target.email,
-      name: target.name,
-      role: target.role,
-      permissions: target.role === 'USER' ? [...target.permissions] : [],
-      isActive: target.isActive,
-    });
+    setForm(userForm(target));
     setDialogOpen(true);
   };
 
@@ -484,7 +500,7 @@ export default function AdminUsers() {
         </CardContent>
       </Card>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={open => { if (!open) requestClose(); }}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{editing ? 'Editar usuario' : 'Nuevo usuario'}</DialogTitle>
@@ -556,19 +572,19 @@ export default function AdminUsers() {
 
             {form.role === 'USER' && (
               <fieldset className="space-y-3">
-                <legend className="text-sm font-medium">Permisos por sección</legend>
+                <legend className="text-sm font-medium">Permisos por sección · {form.permissions.length} seleccionados</legend>
                 {PERMISSION_GROUPS.map((group) => (
                   <div key={group.title} className="rounded-lg border border-border p-3">
                     <p className="font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-faint">
-                      {group.title}
+                      {group.title} · {group.items.filter(item => form.permissions.includes(item)).length}/{group.items.length}
                     </p>
-                    <div className="mt-2 flex flex-wrap gap-2">
+                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
                       {group.items.map((permission) => {
                         const checked = form.permissions.includes(permission);
                         return (
                           <label
                             key={permission}
-                            className={`inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                            className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
                               checked
                                 ? 'border-primary/40 bg-primary/10 text-primary'
                                 : 'border-border bg-background text-muted-foreground hover:border-primary/30 hover:text-foreground'
@@ -576,7 +592,7 @@ export default function AdminUsers() {
                           >
                             <input
                               type="checkbox"
-                              className="sr-only"
+                              className="size-4 shrink-0 accent-primary"
                               checked={checked}
                               onChange={() => togglePermission(permission)}
                             />
@@ -608,7 +624,7 @@ export default function AdminUsers() {
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)} disabled={saving}>
+            <Button variant="outline" onClick={requestClose} disabled={saving}>
               Cancelar
             </Button>
             <Button onClick={handleSave} disabled={saving}>
@@ -616,6 +632,12 @@ export default function AdminUsers() {
             </Button>
           </DialogFooter>
         </DialogContent>
+        <ConfirmDialog open={discard} onOpenChange={setDiscard} title="¿Descartar los cambios?"
+          description="No se guardarán los cambios de esta cuenta." cancelLabel="Seguir editando"
+          confirmLabel="Descartar" onConfirm={() => {
+            setDiscard(false);
+            setDialogOpen(false);
+          }} />
       </Dialog>
 
       <ConfirmDialog

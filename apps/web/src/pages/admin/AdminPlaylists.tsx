@@ -1,8 +1,13 @@
+import { toast } from 'sonner';
+import { usePanelPreference, usePanelSearch, isFlag } from '@/hooks/usePanelPreference';
+import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { ResponsiveTable } from '@/components/admin/ResponsiveTable';
 import { useEffect, useState, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import {
   ListMusic, Power, Trash2, RefreshCw, Music2, ExternalLink, Plus, X, Info,
-  GripVertical, Copy, CalendarDays,
+  GripVertical, Copy, CalendarDays, Ellipsis,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -29,6 +34,8 @@ const AZURACAST_URL = import.meta.env.VITE_STATION_URL || 'http://localhost';
 export default function AdminPlaylists() {
   const { getPlaylists, createPlaylist, togglePlaylist, deletePlaylist, clonePlaylist } = useAdminApi();
 
+  const [search, setSearch] = usePanelSearch('playlists.search');
+  const [table, setTable] = usePanelPreference('playlists.table', false, isFlag);
   const [playlists, setPlaylists] = useState<AdminPlaylist[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionId, setActionId] = useState<number | null>(null);
@@ -40,6 +47,10 @@ export default function AdminPlaylists() {
     include_in_requests: false,
     order: 'shuffle',
   });
+  const changed = !!createForm.name.trim() || createForm.type !== 'default' ||
+    !createForm.is_enabled || createForm.include_in_requests || createForm.order !== 'shuffle';
+  useUnsavedChanges('Playlists', changed);
+  const [discard, setDiscard] = useState(false);
   const [createLoading, setCreateLoading] = useState(false);
   const [createError, setCreateError] = useState('');
   const [pendingDelete, setPendingDelete] = useState<AdminPlaylist | null>(null);
@@ -70,7 +81,10 @@ export default function AdminPlaylists() {
     setActionId(id);
     try {
       await togglePlaylist(id);
+      toast.success("Estado de la playlist actualizado");
       await load();
+    } catch {
+      toast.error('No se pudo aplicar el cambio. Revisa tu conexión y permisos.');
     } finally {
       setActionId(null);
     }
@@ -81,7 +95,10 @@ export default function AdminPlaylists() {
     setActionId(id);
     try {
       await deletePlaylist(id);
+      toast.success("Playlist eliminada");
       await load();
+    } catch {
+      toast.error('No se pudo aplicar el cambio. Revisa tu conexión y permisos.');
     } finally {
       setActionId(null);
     }
@@ -91,13 +108,22 @@ export default function AdminPlaylists() {
     setActionId(playlist.id);
     try {
       await clonePlaylist(playlist.id);
+      toast.success('Playlist duplicada');
       await load();
     } catch {
-      // Cloning can fail when the API key lacks permissions; surface nothing extra.
+      toast.error('No se pudo duplicar la playlist. Revisa tus permisos.');
     } finally {
       setActionId(null);
     }
   };
+
+  const closeForm = () => {
+    setShowCreateForm(false);
+    setDiscard(false);
+    setCreateError('');
+    setCreateForm({ name: '', type: 'default', is_enabled: true, include_in_requests: false, order: 'shuffle' });
+  };
+  const requestClose = () => changed ? setDiscard(true) : closeForm();
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -106,8 +132,9 @@ export default function AdminPlaylists() {
     setCreateError('');
     try {
       await createPlaylist(createForm);
-      setCreateForm({ name: '', type: 'default', is_enabled: true, include_in_requests: false, order: 'shuffle' });
-      setShowCreateForm(false);
+      toast.success('Playlist creada');
+      closeForm();
+      setSearch('');
       await load();
     } catch {
       setCreateError('No se pudo crear la playlist. Verifica que tu clave API tenga permisos.');
@@ -115,6 +142,25 @@ export default function AdminPlaylists() {
       setCreateLoading(false);
     }
   };
+
+  const visible = playlists.filter(item => item.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const actions = (pl: AdminPlaylist) => (
+    <div className="flex flex-wrap items-center gap-1">
+      <Button variant="outline" size="sm" onClick={() => setContentPlaylist(pl)}><GripVertical />Contenido</Button>
+      <Button variant="outline" size="sm" onClick={() => setSchedulePlaylist(pl)}><CalendarDays />Horario</Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" disabled={actionId !== null} aria-label={`Acciones de ${pl.name}`}><Ellipsis /></Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => setSelectedPlaylist(pl)}><Info />Ver detalles</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void handleToggle(pl.id)}><Power />{pl.is_enabled ? 'Desactivar' : 'Activar'}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void handleClone(pl)}><Copy />Duplicar</DropdownMenuItem>
+          <DropdownMenuItem className="text-destructive" onSelect={() => setPendingDelete(pl)}><Trash2 />Eliminar…</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
 
   return (
     <div className="space-y-6">
@@ -130,7 +176,7 @@ export default function AdminPlaylists() {
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             Actualizar
           </Button>
-          <Button size="sm" className="gap-2" onClick={() => setShowCreateForm((v) => !v)}>
+          <Button size="sm" className="gap-2" disabled={createLoading} onClick={() => showCreateForm ? requestClose() : setShowCreateForm(true)}>
             {showCreateForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
             {showCreateForm ? 'Cancelar' : 'Nueva playlist'}
           </Button>
@@ -148,8 +194,8 @@ export default function AdminPlaylists() {
               <form onSubmit={handleCreate} className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="sm:col-span-2 space-y-1">
-                    <label className="text-xs font-medium">Nombre *</label>
-                    <Input
+                    <label htmlFor="new-playlist" className="text-xs font-medium">Nombre *</label>
+                    <Input id="new-playlist" required
                       placeholder="Ej: Música cristiana"
                       value={createForm.name}
                       onChange={(e) => setCreateForm((f) => ({ ...f, name: e.target.value }))}
@@ -157,12 +203,12 @@ export default function AdminPlaylists() {
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-xs font-medium">Tipo</label>
+                    <label htmlFor="playlist-type" className="text-xs font-medium">Tipo</label>
                     <Select
                       value={createForm.type}
                       onValueChange={(v) => setCreateForm((f) => ({ ...f, type: v }))}
                     >
-                      <SelectTrigger className="w-full bg-card border-input">
+                      <SelectTrigger id="playlist-type" className="w-full bg-card border-input">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -173,12 +219,12 @@ export default function AdminPlaylists() {
                     </Select>
                   </div>
                   <div className="space-y-1">
-                    <label className="text-xs font-medium">Orden de reproducción</label>
+                    <label htmlFor="playlist-order" className="text-xs font-medium">Orden de reproducción</label>
                     <Select
                       value={createForm.order}
                       onValueChange={(v) => setCreateForm((f) => ({ ...f, order: v }))}
                     >
-                      <SelectTrigger className="w-full bg-card border-input">
+                      <SelectTrigger id="playlist-order" className="w-full bg-card border-input">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -211,7 +257,7 @@ export default function AdminPlaylists() {
                 </div>
                 {createError && <p className="text-xs text-destructive">{createError}</p>}
                 <div className="flex gap-2 justify-end">
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setShowCreateForm(false)}>Cancelar</Button>
+                  <Button type="button" variant="ghost" size="sm" disabled={createLoading} onClick={requestClose}>Cancelar</Button>
                   <Button type="submit" size="sm" disabled={createLoading}>
                     {createLoading ? 'Creando...' : 'Crear playlist'}
                   </Button>
@@ -222,6 +268,11 @@ export default function AdminPlaylists() {
         </motion.div>
       )}
 
+      <div className="flex flex-wrap gap-2">
+        <Input type="search" aria-label="Buscar playlist" className="max-w-sm" placeholder="Buscar playlist…" value={search} onChange={event => setSearch(event.target.value)} />
+        <Button variant={table ? 'ghost' : 'secondary'} aria-pressed={!table} onClick={() => setTable(false)}>Tarjetas</Button>
+        <Button variant={table ? 'secondary' : 'ghost'} aria-pressed={table} onClick={() => setTable(true)}>Tabla</Button>
+      </div>
       {loadFailed && !loading ? (
         <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
           No se pudieron cargar las playlists. Pulsa Actualizar para volver a intentarlo.
@@ -252,20 +303,25 @@ export default function AdminPlaylists() {
             </a>
           </CardContent>
         </Card>
+      ) : visible.length === 0 ? (
+        <p role="status">Sin coincidencias. <button className="text-primary underline" onClick={() => setSearch('')}>Limpiar búsqueda</button></p>
+      ) : table ? (
+        <ResponsiveTable label="Playlists" columns={['Nombre', 'Estado', 'Canciones', 'Duración', 'Acciones']}>
+          <thead><tr>{['Nombre', 'Estado', 'Canciones', 'Duración', 'Acciones'].map(name =>
+            <th key={name} scope="col" className="p-3 text-left">{name}</th>)}</tr></thead>
+          <tbody>{visible.map(pl => (
+            <tr key={pl.id} className="border-b border-border">
+              <th scope="row" className="p-3 text-left">{pl.name}</th>
+              <td className="p-3">{pl.is_enabled ? 'Activa' : 'Inactiva'}</td>
+              <td className="p-3">{pl.num_songs}</td><td className="p-3">{formatDuration(pl.total_length)}</td>
+              <td className="p-3">{actions(pl)}</td>
+            </tr>
+          ))}</tbody>
+        </ResponsiveTable>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {playlists.map((pl, i) => (
-            <motion.div
-              key={pl.id}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: i * 0.04 }}
-            >
-              <Card
-                className={`h-full transition-opacity ${
-                  !pl.is_enabled ? 'opacity-50' : ''
-                } border-border bg-muted/60`}
-              >
+        <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
+          {visible.map(pl => (
+              <Card key={pl.id} className="min-w-0">
                 <CardHeader className="pb-2">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
@@ -288,77 +344,16 @@ export default function AdminPlaylists() {
                     <span>·</span>
                     <span>{formatDuration(pl.total_length)}</span>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="gap-1.5 text-xs"
-                      disabled={actionId === pl.id}
-                      onClick={() => handleToggle(pl.id)}
-                    >
-                      <Power className="w-3 h-3" />
-                      {pl.is_enabled ? 'Desactivar' : 'Activar'}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="gap-1.5 text-xs"
-                      disabled={actionId === pl.id}
-                      onClick={() => setContentPlaylist(pl)}
-                    >
-                      <GripVertical className="w-3 h-3" />
-                      Contenido
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="gap-1.5 text-xs"
-                      disabled={actionId === pl.id}
-                      onClick={() => setSchedulePlaylist(pl)}
-                    >
-                      <CalendarDays className="w-3 h-3" />
-                      Horario
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="gap-1.5 text-xs"
-                      disabled={actionId === pl.id}
-                      onClick={() => void handleClone(pl)}
-                      title="Duplicar playlist"
-                    >
-                      <Copy className="w-3 h-3" />
-                      Duplicar
-                    </Button>
-                  </div>
-                  <div className="flex items-center justify-end gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 text-faint hover:text-foreground"
-                      disabled={actionId === pl.id}
-                      onClick={() => setSelectedPlaylist(pl)}
-                      title="Ver detalles"
-                    >
-                      <Info className="w-4 h-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
-                      disabled={actionId === pl.id}
-                      onClick={() => setPendingDelete(pl)}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
-                  </div>
+                  {actions(pl)}
                 </CardContent>
               </Card>
-            </motion.div>
           ))}
         </div>
       )}
 
+      <ConfirmDialog open={discard} onOpenChange={setDiscard} title="¿Descartar la playlist?"
+        description="Perderás los cambios sin guardar." confirmLabel="Descartar"
+        cancelLabel="Seguir editando" onConfirm={closeForm} />
       <ConfirmDialog
         open={pendingDelete !== null}
         onOpenChange={(open) => !open && setPendingDelete(null)}

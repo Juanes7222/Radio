@@ -1,3 +1,5 @@
+import { Fragment } from 'react';
+import { usePanelPreference, usePanelSearch, isFlag } from '@/hooks/usePanelPreference';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { History, RefreshCw, Search, Radio } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -61,14 +63,14 @@ function formatMoment(iso: string): string {
 export default function AdminPlaybackHistory() {
   const { getPlaybackLog, getPlaybackAudios, getPlaybackFilters } = useAdminApi();
 
-  const [tab, setTab] = useState<Tab>('log');
-  const [windowDays, setWindowDays] = useState('30');
-  const [playlist, setPlaylist] = useState<string | null>(null);
+  const [tab, setTab] = usePanelPreference<Tab>('playback.tab', 'log', (v): v is Tab => v === 'log' || v === 'audios');
+  const [windowDays, setWindowDays] = usePanelPreference('playback.days', '30', (v): v is string => WINDOW_OPTIONS.some(option => option.value === v));
+  const [playlist, setPlaylist] = usePanelPreference<string | null>('playback.playlist', null, (v): v is string | null => v === null || typeof v === 'string');
   const [playlists, setPlaylists] = useState<string[]>([]);
-  const [search, setSearch] = useState('');
-  const [searchInput, setSearchInput] = useState('');
-  const [automatedOnly, setAutomatedOnly] = useState(false);
-  const [order, setOrder] = useState<PlaybackAudioOrder>('plays');
+  const [searchInput, setSearchInput] = usePanelSearch('playback.search');
+  const [search, setSearch] = useState(searchInput);
+  const [automatedOnly, setAutomatedOnly] = usePanelPreference('playback.auto', false, isFlag);
+  const [order, setOrder] = usePanelPreference<PlaybackAudioOrder>('playback.order', 'plays', (v): v is PlaybackAudioOrder => ORDER_OPTIONS.some(option => option.value === v));
 
   const [logRows, setLogRows] = useState<PlaybackEventRow[]>([]);
   const [audioRows, setAudioRows] = useState<PlaybackAudioRow[]>([]);
@@ -354,8 +356,13 @@ export default function AdminPlaybackHistory() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {logRows.map((row) => (
-                  <TableRow key={row.shId}>
+                {logRows.map((row, index) => (
+                  <Fragment key={row.shId}>
+                    {(index === 0 || new Date(logRows[index - 1].playedAt).toDateString() !== new Date(row.playedAt).toDateString()) &&
+                      <TableRow><TableCell colSpan={4} className="bg-sunken font-medium text-primary">
+                        {new Date(row.playedAt).toLocaleDateString('es-CO', { dateStyle: 'full' })}
+                      </TableCell></TableRow>}
+                  <TableRow>
                     <TableCell className="whitespace-nowrap text-muted-foreground">
                       {formatMoment(row.playedAt)}
                     </TableCell>
@@ -374,6 +381,7 @@ export default function AdminPlaybackHistory() {
                       {formatClock(row.durationSec)}
                     </TableCell>
                   </TableRow>
+                  </Fragment>
                 ))}
               </TableBody>
             </ResponsiveTable>
