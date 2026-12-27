@@ -9,7 +9,7 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import Svg, { Circle, Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 import type { NowPlaying } from '@radio/types';
 import { Motion } from '@/constants/motion';
 import { Colors } from '@/constants/theme';
@@ -38,12 +38,6 @@ interface VinylProgressProps {
 
 const RING_STROKE = 3;
 const GROOVE_RADII = Array.from({ length: 9 }, (_, index) => 0.73 + index * 0.028);
-
-const BROADCAST_WAVES = [
-  { path: 'M53 48 A63 63 0 0 0 53 132 M147 48 A63 63 0 0 1 147 132', width: 1.5, opacity: 0.88 },
-  { path: 'M43 41 A75 75 0 0 0 43 139 M157 41 A75 75 0 0 1 157 139', width: 1.05, opacity: 0.58 },
-  { path: 'M33 36 A86 86 0 0 0 33 144 M167 36 A86 86 0 0 1 167 144', width: 0.75, opacity: 0.36 },
-] as const;
 
 function DialLighting({ width, height, isSignalActive }: {
   width: number;
@@ -149,7 +143,7 @@ export function DialVivo({
     transform: [{ rotate: `${reduceMotion ? 0 : cycle.value * 360}deg` }],
   }));
   const broadcastStyle = useAnimatedStyle(() => ({
-    opacity: isSignalActive && !reduceMotion ? 0.83 + Math.cos(cycle.value * 2 * Math.PI) * 0.17 : 1,
+    opacity: isLive && isSignalActive && !reduceMotion ? 0.83 + Math.cos(cycle.value * 2 * Math.PI) * 0.17 : 1,
   }));
 
   useFocusEffect(useCallback(() => {
@@ -185,31 +179,14 @@ export function DialVivo({
 
   return (
     <View style={[styles.center, { width: size, height: size }]}>
-      <View
+      <Animated.View
         pointerEvents="none"
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
-        style={[styles.field, fieldPosition]}
+        style={[styles.field, fieldPosition, broadcastStyle]}
       >
         <DialLighting width={fieldWidth} height={fieldHeight} isSignalActive={isSignalActive} />
-        {isLive && (
-          <Animated.View style={[StyleSheet.absoluteFill, broadcastStyle]}>
-            <Svg width={fieldWidth} height={fieldHeight} viewBox="0 0 200 180">
-              {BROADCAST_WAVES.map(({ path, width, opacity }) => (
-                <Path
-                  key={path}
-                  d={path}
-                  fill="none"
-                  stroke={Colors.signalLight}
-                  strokeWidth={width}
-                  strokeLinecap="round"
-                  opacity={opacity}
-                />
-              ))}
-            </Svg>
-          </Animated.View>
-        )}
-      </View>
+      </Animated.View>
       {!isLive && !isTuning && (
         <VinylProgress
           key={`${track?.played_at}-${track?.duration}`}

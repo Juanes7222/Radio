@@ -17,6 +17,8 @@ import { FacebookLivePlayer } from '@/components/FacebookLivePlayer';
 import { BiblePanel } from '@/components/bible/BiblePanel';
 import { ConnectionBanner } from '@/components/player/ConnectionBanner';
 import { PlayerTopBar } from '@/components/player/PlayerTopBar';
+import { StoreUpdateNotice } from '@/components/StoreUpdateNotice';
+import { useStoreUpdate } from '@/hooks/useStoreUpdate';
 import { ListeningOptionsSheet } from '@/components/player/ListeningOptionsSheet';
 import { SleepTimerSheet } from '@/components/player/SleepTimerSheet';
 import type { StreamQuality } from '@radio/types';
@@ -55,7 +57,9 @@ export default function PlayerScreen() {
   const { width, height, fontScale } = useWindowDimensions();
   const tabBarHeight = useBottomTabBarHeight();
   const usableWidth = width - insets.left - insets.right;
-  const availableHeight = height - insets.top - tabBarHeight;
+  const store = useStoreUpdate();
+  const [noticeHeight, setNoticeHeight] = useState(0);
+  const availableHeight = height - insets.top - tabBarHeight - (store?.showNotice ? noticeHeight : 0);
   const horizontalInsets = { paddingLeft: insets.left, paddingRight: insets.right };
   const compact = availableHeight < 620;
   const sectionGap = compact ? Spacing.sm + Spacing.xs : Spacing.lg;
@@ -225,6 +229,10 @@ export default function PlayerScreen() {
             onOpenBible={openBible}
             onOpenOptions={() => setShowOptions(true)}
           />
+          {store?.showNotice && (
+            <StoreUpdateNotice key={store.update.available} update={store.update} prayer={store.prayer}
+              feedback={store.feedback} onDismiss={store.dismiss} onHeightChange={setNoticeHeight} />
+          )}
         </View>
 
         <View style={[

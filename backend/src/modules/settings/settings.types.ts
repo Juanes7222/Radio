@@ -2,6 +2,7 @@ export type SettingFieldType = "number" | "boolean" | "text" | "emailList";
 
 export type SettingSectionId =
   | "maintenance"
+  | "mobileUpdates"
   | "identity"
   | "bible"
   | "health"

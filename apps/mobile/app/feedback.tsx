@@ -26,6 +26,8 @@ import {
 } from '@radio/types';
 import { StationAction } from '@/components/station/StationAction';
 import { SubmissionCode } from '@/components/station/SubmissionCode';
+import { StoreUpdateNotice } from '@/components/StoreUpdateNotice';
+import { useStoreUpdate } from '@/hooks/useStoreUpdate';
 import { BACKEND_URL } from '@/constants/api';
 import { legalUrl } from '@/constants/legalDocuments';
 import { Entrances } from '@/constants/motion';
@@ -88,6 +90,7 @@ function ConversationMark({ received = false }: { received?: boolean }) {
 }
 
 export default function FeedbackScreen() {
+  const store = useStoreUpdate();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const reduceMotion = useReducedMotion();
@@ -147,7 +150,7 @@ export default function FeedbackScreen() {
 
   async function handleSubmit(): Promise<void> {
     const current = draftRef.current;
-    if (pending.current || !current) return;
+    if (store?.feedback || pending.current || !current) return;
 
     const error = getMessageError(current.mensaje);
     setValidateMessage(true);
@@ -244,6 +247,10 @@ export default function FeedbackScreen() {
               <Text style={styles.linkText}>Escribir otro mensaje</Text>
             </StationAction>
           </Animated.View>
+        </ScrollView>
+      ) : store?.feedback && !sending ? (
+        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + Spacing.lg }]}>
+          <StoreUpdateNotice update={store.update} feedback />
         </ScrollView>
       ) : (
         <ScrollView

@@ -60,6 +60,62 @@ export const SETTINGS_CATALOG = {
     parse: parseText,
     format: String,
   },
+  "mobile.androidReleased": {
+    key: "mobile.androidReleased",
+    section: "mobileUpdates",
+    label: "Android publicado para todos",
+    description: "Solo para instalaciones anteriores que recibieron el aviso por Expo. Usa el versionCode de Google Play tras completar el lanzamiento al 100 %. Usa 0 para desactivar este aviso.",
+    type: "number",
+    defaultValue: 0,
+    min: 0,
+    max: 2100000000,
+    parse: parseAndroidCode,
+    format: String,
+  },
+  "mobile.androidPrayer": {
+    key: "mobile.androidPrayer",
+    section: "mobileUpdates",
+    label: "Peticiones de oración en Android",
+    description: "versionCode mínimo para enviar peticiones. Usa 0 para admitir todas las versiones.",
+    type: "number",
+    defaultValue: 0,
+    min: 0,
+    max: 2100000000,
+    parse: parseAndroidCode,
+    format: String,
+  },
+  "mobile.androidFeedback": {
+    key: "mobile.androidFeedback",
+    section: "mobileUpdates",
+    label: "Opiniones en Android",
+    description: "versionCode mínimo para enviar opiniones. Usa 0 para admitir todas las versiones.",
+    type: "number",
+    defaultValue: 0,
+    min: 0,
+    max: 2100000000,
+    parse: parseAndroidCode,
+    format: String,
+  },
+  "mobile.iosPrayer": {
+    key: "mobile.iosPrayer",
+    section: "mobileUpdates",
+    label: "Peticiones de oración en iOS",
+    description: "Versión mínima de App Store para enviar peticiones, por ejemplo 1.2.0. Deja el campo vacío para admitir todas.",
+    type: "text",
+    defaultValue: "",
+    parse: parseIosVersion,
+    format: String,
+  },
+  "mobile.iosFeedback": {
+    key: "mobile.iosFeedback",
+    section: "mobileUpdates",
+    label: "Opiniones en iOS",
+    description: "Versión mínima de App Store para enviar opiniones, por ejemplo 1.2.0. Deja el campo vacío para admitir todas.",
+    type: "text",
+    defaultValue: "",
+    parse: parseIosVersion,
+    format: String,
+  },
   "health.emailEnabled": {
     key: "health.emailEnabled",
     section: "health",
@@ -505,6 +561,11 @@ export const SETTING_SECTIONS: ReadonlyArray<{
     description: "La pantalla que ve el oyente cuando la emisora está fuera de línea.",
   },
   {
+    id: "mobileUpdates",
+    label: "Actualizaciones de la app",
+    description: "Exige una actualización solo si cambió una función y la versión compatible ya está publicada. La radio y el historial siguen disponibles.",
+  },
+  {
     id: "identity",
     label: "Emisora",
     description: "Datos que cambian cómo se leen las horas del sistema.",
@@ -566,7 +627,17 @@ function parseProvider(raw: string): string {
   throw new Error(`Motor de voz desconocido: "${raw}"`);
 }
 
-/** Texto sin recortar el contenido, salvo los espacios de los extremos. */
+function parseAndroidCode(raw: string): number {
+  if (!/^\d{1,10}$/.test(raw) || Number(raw) > 2100000000) throw new Error("Invalid Android version code");
+  return Number(raw);
+}
+
+function parseIosVersion(raw: string): string {
+  const version = raw.trim();
+  if (version && !/^\d{1,8}(\.\d{1,8}){0,2}$/.test(version)) throw new Error("Invalid iOS version");
+  return version;
+}
+
 function parseText(raw: string): string {
   return raw.trim();
 }

@@ -17,6 +17,8 @@ import { usePreventRemove } from 'expo-router/react-navigation';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SUBMISSION_CONSENT, type SubmissionReceipt } from '@radio/types';
 import { PrayerReceipt } from '@/components/prayer/PrayerReceipt';
+import { StoreUpdateNotice } from '@/components/StoreUpdateNotice';
+import { useStoreUpdate } from '@/hooks/useStoreUpdate';
 import { PrayerAction, PrayerNotice, PrayerScaffold, prayerLayout } from '@/components/prayer/PrayerScaffold';
 import { StationAction } from '@/components/station/StationAction';
 import { BACKEND_URL } from '@/constants/api';
@@ -38,6 +40,7 @@ const SUBMISSION_TIMEOUT_MS = 20_000;
 type SubmissionError = 'connection' | 'service';
 
 export default function PrayerComposerScreen() {
+  const store = useStoreUpdate();
   const router = useRouter();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -106,7 +109,7 @@ export default function PrayerComposerScreen() {
   }
 
   async function handleSubmit() {
-    if (!ready || pending.current) return;
+    if (store?.prayer || !ready || pending.current) return;
     setAttempted(true);
     setSubmitError(null);
 
@@ -201,6 +204,10 @@ export default function PrayerComposerScreen() {
           onHistory={() => router.dismissTo('/prayer-history')}
           onBack={() => router.dismissTo('/(tabs)/prayer')}
         />
+      ) : store?.prayer && !sending && !hasDraft ? (
+        <ScrollView contentContainerStyle={[prayerLayout.column, styles.content, { paddingBottom: insets.bottom + Spacing.lg }]}>
+          <StoreUpdateNotice update={store.update} prayer />
+        </ScrollView>
       ) : (
         <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <ScrollView
@@ -326,13 +333,20 @@ export default function PrayerComposerScreen() {
                         : 'El servicio no pudo confirmar el envío. Tu texto sigue aquí. Puedes volver a intentarlo.'}
                     </Text>
                   )}
-                  <PrayerAction
-                    primary
-                    busy={sending}
-                    icon={sending ? undefined : 'send-outline'}
-                    label={sending ? 'Enviando tu petición…' : submitError ? 'Volver a intentar' : 'Enviar petición'}
-                    onPress={() => void handleSubmit()}
-                  />
+                  {store?.prayer && !sending ? (
+                    <>
+                      <Text style={styles.caption}>Copia tu texto antes de actualizar. La app no guarda esta petición.</Text>
+                      <StoreUpdateNotice update={store.update} prayer />
+                    </>
+                  ) : (
+                    <PrayerAction
+                      primary
+                      busy={sending}
+                      icon={sending ? undefined : 'send-outline'}
+                      label={sending ? 'Enviando tu petición…' : submitError ? 'Volver a intentar' : 'Enviar petición'}
+                      onPress={() => void handleSubmit()}
+                    />
+                  )}
                   {submitError === 'connection' && (
                     <PrayerAction label="Ver mis peticiones" onPress={() => router.push('/prayer-history')} />
                   )}

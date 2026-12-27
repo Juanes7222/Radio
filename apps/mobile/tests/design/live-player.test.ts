@@ -72,11 +72,12 @@ describe('live player layout', () => {
     expect(dial).toMatch(/strokeDasharray=\{\[progress \* circumference, circumference\]\}/);
   });
 
-  it('replaces the progress indicator with visible broadcast waves even when the player is paused', () => {
+  it('uses the backlight for live broadcasts without side arcs and keeps it visible when paused', () => {
     const dial = read('components/player/DialVivo.tsx');
     expect(dial).toMatch(/\{!isLive && !isTuning && \(\s*<VinylProgress/);
-    expect(dial).toMatch(/\{isLive && \([\s\S]*?\{BROADCAST_WAVES\.map/);
-    expect(dial).toMatch(/opacity: isSignalActive && !reduceMotion \? [^:]+ : 1/);
+    expect(dial).toMatch(/<Animated\.View[^>]*broadcastStyle[^>]*>\s*<DialLighting\b[^>]*\/>\s*<\/Animated\.View>/);
+    expect(dial).not.toMatch(/BROADCAST_WAVES|<Path\b/);
+    expect(dial).toMatch(/opacity: isLive && isSignalActive && !reduceMotion \? [^:]+ : 1/);
   });
 
   it('keeps the side actions at 48dp without filled circles', () => {

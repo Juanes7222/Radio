@@ -25,6 +25,7 @@ import { StationPlayerProvider } from '@/hooks/useStationPlayer';
 import { ProgramSubscriptionsProvider } from '@/hooks/useProgramSubscriptions';
 import { PrayerAnswersProvider } from '@/hooks/usePrayerAnswers';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { StoreUpdateProvider } from '@/hooks/useStoreUpdate';
 import { useOffline } from '@/hooks/useOffline';
 import { useNotificationNavigation } from '@/hooks/useNotificationNavigation';
 import { ensureNotificationChannels, syncPushPermission, updateFCMToken } from '@/lib/device';
@@ -178,17 +179,19 @@ export default function RootLayout() {
                   )}
                   {stationOpened && <Activity mode={blocked ? 'hidden' : 'visible'}>
                     <View style={styles.navigation}>
-                      <Stack
-                        screenOptions={{
-                          headerShown: false,
-                          contentStyle: { backgroundColor: Colors.background },
-                        }}
-                      >
-                        <Stack.Screen name="(tabs)" />
-                        <Stack.Screen name="prayer/compose" options={prayerTransition} />
-                        <Stack.Screen name="prayer-history" options={prayerTransition} />
-                        <Stack.Screen name="prayer/[id]" options={prayerTransition} />
-                      </Stack>
+                      <StoreUpdateProvider policy={availability.mobileUpdates} offline={offline}>
+                        <Stack
+                          screenOptions={{
+                            headerShown: false,
+                            contentStyle: { backgroundColor: Colors.background },
+                          }}
+                        >
+                          <Stack.Screen name="(tabs)" />
+                          <Stack.Screen name="prayer/compose" options={prayerTransition} />
+                          <Stack.Screen name="prayer-history" options={prayerTransition} />
+                          <Stack.Screen name="prayer/[id]" options={prayerTransition} />
+                        </Stack>
+                      </StoreUpdateProvider>
                       {(serviceState || announcement) && (
                         <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.serviceStatus}>
                           <ServiceNotice state={serviceState ?? 'restored'}

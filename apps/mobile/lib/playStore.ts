@@ -1,4 +1,4 @@
-const LISTING_URL = 'https://play.google.com/store/apps/details?id=com.lavozverdad.radio';
+export const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.lavozverdad.radio';
 
 /** Channel data Play Console reports for a visit that started from a store link. */
 export interface StoreCampaign {
@@ -22,5 +22,5 @@ export function buildPlayStoreUrl(campaign: StoreCampaign): string {
     utm_campaign: campaign.campaign,
   }).toString();
 
-  return `${LISTING_URL}&referrer=${encodeURIComponent(referrer)}`;
+  return `${PLAY_STORE_URL}&referrer=${encodeURIComponent(referrer)}`;
 }

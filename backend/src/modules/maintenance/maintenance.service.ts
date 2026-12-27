@@ -1,5 +1,15 @@
-import type { MaintenanceStatus } from "@radio/types";
-import { getBooleanSetting, getTextSetting } from "../settings/settings.cache";
+import type { MaintenanceStatus, MobileUpdatePolicy } from "@radio/types";
+import { getBooleanSetting, getNumberSetting, getTextSetting } from "../settings/settings.cache";
+
+export function readMobileUpdatePolicy(): MobileUpdatePolicy {
+  return {
+    androidReleased: getNumberSetting("mobile.androidReleased"),
+    androidPrayer: getNumberSetting("mobile.androidPrayer"),
+    androidFeedback: getNumberSetting("mobile.androidFeedback"),
+    iosPrayer: getTextSetting("mobile.iosPrayer"),
+    iosFeedback: getTextSetting("mobile.iosFeedback"),
+  };
+}
 
 /**
  * The whole screen in one read, resolved through the settings cache: a value

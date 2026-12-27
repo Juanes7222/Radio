@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from "express";
-import { readMaintenanceStatus } from "./maintenance.service";
+import { readMaintenanceStatus, readMobileUpdatePolicy } from "./maintenance.service";
 
 /** Public on purpose: the listener reads it before the station renders. */
 const router = Router();
@@ -12,7 +12,7 @@ const router = Router();
  */
 router.get("/", (_req: Request, res: Response) => {
   res.setHeader("Cache-Control", "no-store");
-  res.json(readMaintenanceStatus());
+  res.json({ ...readMaintenanceStatus(), mobileUpdates: readMobileUpdatePolicy() });
 });
 
 export default router;

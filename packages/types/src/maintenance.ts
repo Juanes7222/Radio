@@ -10,3 +10,11 @@ export interface MaintenanceStatus {
   /** Optional line under the message. Empty means the screen omits it. */
   footerNote: string;
 }
+
+export interface MobileUpdatePolicy {
+  androidReleased: number;
+  androidPrayer: number;
+  androidFeedback: number;
+  iosPrayer: string;
+  iosFeedback: string;
+}

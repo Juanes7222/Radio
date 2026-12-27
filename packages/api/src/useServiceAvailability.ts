@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchMaintenanceStatus, type MaintenanceCheck } from './maintenance';
-import type { MaintenanceStatus } from '@radio/types';
+import type { MaintenanceStatus, MobileUpdatePolicy } from '@radio/types';
 
 const POLL_MS = 60_000;
 const MAX_DELAY_MS = 4 * POLL_MS;
 
 export interface ServiceAvailability {
+  mobileUpdates?: MobileUpdatePolicy;
   maintenance: MaintenanceStatus | null;
   stationOpened: boolean;
   result: 'pending' | MaintenanceCheck['state'];
@@ -30,7 +31,8 @@ export function applyServiceCheck(
         : previous.result === 'unknown' ? 'Volvimos a conectar con el servicio.'
           : manual ? 'El servicio respondió.' : '';
   }
-  return { maintenance, stationOpened: previous.stationOpened || maintenance === null, result: check.state, announcement };
+  const mobileUpdates = check.state === 'unknown' ? previous.mobileUpdates : check.mobileUpdates;
+  return { maintenance, mobileUpdates, stationOpened: previous.stationOpened || maintenance === null, result: check.state, announcement };
 }
 
 export function useServiceAvailability(apiBaseUrl: string, active: boolean, offline: boolean) {
