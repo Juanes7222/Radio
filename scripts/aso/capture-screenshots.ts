@@ -2,7 +2,7 @@
  * Captures the six Play Store screenshots from a connected Android device.
  *
  * Run from the repository root: node scripts/aso/capture-screenshots.ts
- * Output: apps/mobile/fastlane/metadata/android/es-CO/images/phoneScreenshots/
+ * Output: apps/mobile/fastlane/metadata/android/es-419/images/phoneScreenshots/
  *
  * The device must show the app with real station data and a 1080x1920 display
  * (`adb shell wm size 1080x1920`). Each step taps a label that the app exposes
@@ -33,7 +33,7 @@ const OUTPUT_DIR = join(
   'fastlane',
   'metadata',
   'android',
-  'es-CO',
+  'es-419',
   'images',
   'phoneScreenshots',
 );

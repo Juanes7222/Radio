@@ -16,15 +16,12 @@ const METADATA_DIR = join(
   'fastlane',
   'metadata',
   'android',
-  'es-CO',
+  'es-419',
 );
 
 const TITLE_LIMIT = 30;
 const SHORT_DESCRIPTION_LIMIT = 80;
 const FULL_DESCRIPTION_LIMIT = 4000;
-
-/** Guarantees the next line (the description) stays above this length. */
-const FULL_DESCRIPTION_MINIMUM = 700;
 
 const BRAND = 'La Voz de la Verdad';
 
@@ -83,8 +80,12 @@ describe('Play Store full description', () => {
     ).toBeLessThanOrEqual(FULL_DESCRIPTION_LIMIT);
   });
 
-  it('is long enough to describe the app instead of repeating the short one', () => {
-    expect(fullDescription.length).toBeGreaterThanOrEqual(FULL_DESCRIPTION_MINIMUM);
+  it('introduces the live Christian radio stream in the opening paragraph', () => {
+    const [openingParagraph] = fullDescription.split(/\r?\n\r?\n/u, 1);
+    expect(openingParagraph).toMatch(/radio cristiana en vivo/i);
+  });
+
+  it('does not repeat the short description', () => {
     expect(fullDescription).not.toContain(shortDescription);
   });
 

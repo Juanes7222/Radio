@@ -2,7 +2,7 @@
  * Renders the Play Store feature graphic from the brand logo.
  *
  * Run from the repository root: node scripts/aso/feature-graphic.ts
- * Output: apps/mobile/fastlane/metadata/android/es-CO/images/featureGraphic.png
+ * Output: apps/mobile/fastlane/metadata/android/es-419/images/featureGraphic.png
  *
  * Play requires exactly 1024x500 in JPEG or 24-bit PNG without alpha, crops the
  * outer edges on some surfaces, and overlays the preview video play button on
@@ -26,7 +26,7 @@ const OUTPUT_PATH = join(
   'fastlane',
   'metadata',
   'android',
-  'es-CO',
+  'es-419',
   'images',
   'featureGraphic.png',
 );
