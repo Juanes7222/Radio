@@ -17,7 +17,7 @@ import type { ReactNode } from 'react';
 interface FaceplateProps {
   /** State lamp. Carries the unit's verdict colour, or bg-border when idle. */
   lamp: string;
-  /** Silkscreen label, two words at most, mono uppercase. */
+  /** Short label for the current state. */
   label: string;
   /** The verdict itself, in the tone the state assigns it. */
   verdict: ReactNode;
@@ -30,7 +30,7 @@ export function Faceplate({ lamp, label, verdict, slots = [] }: FaceplateProps) 
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-sunken/40 px-4 py-3">
       <span aria-hidden className={`size-2.5 shrink-0 rounded-full ${lamp}`} />
       <div className="min-w-0 flex-[1_1_12rem] [overflow-wrap:anywhere]">
-        <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-faint">{label}</p>
+        <p className="text-xs text-muted-foreground">{label}</p>
         <div className="mt-0.5 text-sm font-semibold text-foreground">{verdict}</div>
       </div>
       {slots.map((slot, index) => (
@@ -42,7 +42,7 @@ export function Faceplate({ lamp, label, verdict, slots = [] }: FaceplateProps) 
   );
 }
 
-/** One right-aligned readout for the faceplate, mono eyebrow + value. */
+/** One right-aligned readout for the faceplate, label and value. */
 export function FaceplateReading({
   label,
   children,
@@ -52,7 +52,7 @@ export function FaceplateReading({
 }) {
   return (
     <div className="min-w-0">
-      <p className="sm:text-right font-mono text-[10px] uppercase tracking-[0.16em] text-faint">
+      <p className="sm:text-right text-xs text-muted-foreground">
         {label}
       </p>
       <div className="mt-0.5 sm:text-right text-sm font-medium tabular-nums text-foreground">

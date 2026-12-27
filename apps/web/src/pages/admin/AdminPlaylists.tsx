@@ -3,11 +3,13 @@ import { usePanelPreference, usePanelSearch, isFlag } from '@/hooks/usePanelPref
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { ResponsiveTable } from '@/components/admin/ResponsiveTable';
+import { SegmentedControl } from '@/components/admin/SegmentedControl';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { useEffect, useState, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import {
   ListMusic, Power, Trash2, RefreshCw, Music2, ExternalLink, Plus, X, Info,
-  GripVertical, Copy, CalendarDays, Ellipsis,
+  Copy, CalendarDays, Ellipsis,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -36,6 +38,7 @@ export default function AdminPlaylists() {
 
   const [search, setSearch] = usePanelSearch('playlists.search');
   const [table, setTable] = usePanelPreference('playlists.table', false, isFlag);
+  const mobile = useIsMobile();
   const [playlists, setPlaylists] = useState<AdminPlaylist[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionId, setActionId] = useState<number | null>(null);
@@ -146,7 +149,7 @@ export default function AdminPlaylists() {
   const visible = playlists.filter(item => item.name.toLowerCase().includes(search.trim().toLowerCase()));
   const actions = (pl: AdminPlaylist) => (
     <div className="flex flex-wrap items-center gap-1">
-      <Button variant="outline" size="sm" onClick={() => setContentPlaylist(pl)}><GripVertical />Contenido</Button>
+      <Button variant="outline" size="sm" onClick={() => setContentPlaylist(pl)}><ListMusic />Contenido</Button>
       <Button variant="outline" size="sm" onClick={() => setSchedulePlaylist(pl)}><CalendarDays />Horario</Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -268,10 +271,11 @@ export default function AdminPlaylists() {
         </motion.div>
       )}
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Input type="search" aria-label="Buscar playlist" className="max-w-sm" placeholder="Buscar playlist…" value={search} onChange={event => setSearch(event.target.value)} />
-        <Button variant={table ? 'ghost' : 'secondary'} aria-pressed={!table} onClick={() => setTable(false)}>Tarjetas</Button>
-        <Button variant={table ? 'secondary' : 'ghost'} aria-pressed={table} onClick={() => setTable(true)}>Tabla</Button>
+        <SegmentedControl<'cards' | 'table'> label="Vista de playlists" value={table ? 'table' : 'cards'}
+          onChange={value => setTable(value === 'table')}
+          options={[{ value: 'cards', label: 'Tarjetas' }, { value: 'table', label: mobile ? 'Lista' : 'Tabla' }]} />
       </div>
       {loadFailed && !loading ? (
         <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
@@ -295,16 +299,31 @@ export default function AdminPlaylists() {
             <p className="text-faint">
               No hay playlists configuradas.
             </p>
-            <a href={`${AZURACAST_URL}/station/1/playlists`} target="_blank" rel="noopener noreferrer">
-              <Button variant="outline" size="sm" className="gap-2">
+            <Button variant="outline" size="sm" className="gap-2" asChild>
+              <a href={`${AZURACAST_URL}/station/1/playlists`} target="_blank" rel="noopener noreferrer">
                 <ExternalLink className="w-4 h-4" />
                 Gestionar en AzuraCast
-              </Button>
-            </a>
+              </a>
+            </Button>
           </CardContent>
         </Card>
       ) : visible.length === 0 ? (
         <p role="status">Sin coincidencias. <button className="text-primary underline" onClick={() => setSearch('')}>Limpiar búsqueda</button></p>
+      ) : table && mobile ? (
+        <div className="divide-y divide-border rounded-xl border border-border bg-card">
+          {visible.map(pl => (
+            <details className="px-4" key={pl.id}>
+              <summary className="cursor-pointer py-3 text-sm font-semibold [overflow-wrap:anywhere]">
+                {pl.name}
+                <span className="mt-1 block text-xs font-normal tabular-nums text-muted-foreground">
+                  <span className={pl.is_enabled ? 'text-success' : ''}>{pl.is_enabled ? 'Activa' : 'Inactiva'}</span>
+                  {' · '}{pl.num_songs} canciones · {formatDuration(pl.total_length)}
+                </span>
+              </summary>
+              <div className="pb-3">{actions(pl)}</div>
+            </details>
+          ))}
+        </div>
       ) : table ? (
         <ResponsiveTable label="Playlists" columns={['Nombre', 'Estado', 'Canciones', 'Duración', 'Acciones']}>
           <thead><tr>{['Nombre', 'Estado', 'Canciones', 'Duración', 'Acciones'].map(name =>
@@ -313,7 +332,7 @@ export default function AdminPlaylists() {
             <tr key={pl.id} className="border-b border-border">
               <th scope="row" className="p-3 text-left">{pl.name}</th>
               <td className="p-3">{pl.is_enabled ? 'Activa' : 'Inactiva'}</td>
-              <td className="p-3">{pl.num_songs}</td><td className="p-3">{formatDuration(pl.total_length)}</td>
+              <td className="p-3 tabular-nums">{pl.num_songs}</td><td className="p-3 font-mono tabular-nums">{formatDuration(pl.total_length)}</td>
               <td className="p-3">{actions(pl)}</td>
             </tr>
           ))}</tbody>
@@ -322,22 +341,22 @@ export default function AdminPlaylists() {
         <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
           {visible.map(pl => (
               <Card key={pl.id} className="min-w-0">
-                <CardHeader className="pb-2">
+                <CardHeader>
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Music2 className="w-4 h-4 text-primary shrink-0" />
-                      <CardTitle className="text-sm font-semibold truncate">{pl.name}</CardTitle>
+                    <div className="flex min-w-0 items-start gap-2">
+                      <Music2 className="mt-1 size-4 text-primary shrink-0" />
+                      <CardTitle className="min-w-0 text-base font-semibold">{pl.name}</CardTitle>
                     </div>
                     <Badge
-                      variant={pl.is_enabled ? 'default' : 'secondary'}
-                      className="shrink-0 text-xs"
+                      variant="outline"
+                      className={pl.is_enabled ? 'shrink-0 border-success/30 text-success' : 'shrink-0 text-muted-foreground'}
                     >
                       {pl.is_enabled ? 'Activa' : 'Inactiva'}
                     </Badge>
                   </div>
                 </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="flex flex-wrap gap-2 text-xs text-faint">
+                <CardContent className="mt-auto space-y-4">
+                  <div className="flex flex-wrap gap-2 text-sm tabular-nums text-muted-foreground">
                     <span>{PLAYLIST_TYPES[pl.type] ?? pl.type}</span>
                     <span>·</span>
                     <span>{pl.num_songs} canciones</span>

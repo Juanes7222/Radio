@@ -6,7 +6,6 @@ import { Mic, MicOff, Radio, AlertTriangle, Clock } from 'lucide-react';
 import axios from 'axios';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import {
   Select,
   SelectContent,
@@ -27,7 +26,7 @@ const DOW_LABELS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const STATUS_POLL_MS = 15_000;
 const MAX_RECONNECTS = 3;
 
-type Phase = 'idle' | 'connecting' | 'live' | 'error';
+type Phase = 'testing' | 'idle' | 'connecting' | 'live' | 'error';
 
 function liveRelayUrl(): string {
   const override = import.meta.env.VITE_LIVE_RELAY_URL as string | undefined;
@@ -110,7 +109,7 @@ export default function AdminLive({ visible, monitor, onActiveChange }: LiveProp
     setPhaseState(next);
   }, []);
   const [error, setError] = useState<string | null>(null);
-  const [level, setLevel] = useState(0);
+  const [level, setLevel] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -164,7 +163,7 @@ export default function AdminLive({ visible, monitor, onActiveChange }: LiveProp
     navigator.mediaDevices
       ?.enumerateDevices()
       .then((all) => {
-        const mics = all.filter((d) => d.kind === 'audioinput');
+        const mics = all.filter((d) => d.kind === 'audioinput' && d.deviceId);
         setDevices(mics);
         if (mics[0] && !deviceId) setDeviceId(mics[0].deviceId);
       })
@@ -175,7 +174,7 @@ export default function AdminLive({ visible, monitor, onActiveChange }: LiveProp
 
   const stopMeter = () => {
     cancelAnimationFrame(rafRef.current);
-    setLevel(0);
+    setLevel(null);
     if (audioCtxRef.current) {
       audioCtxRef.current.close().catch(() => undefined);
       audioCtxRef.current = null;
@@ -186,7 +185,7 @@ export default function AdminLive({ visible, monitor, onActiveChange }: LiveProp
   const startMeter = (stream: MediaStream) => {
     try {
       const Ctx = window.AudioContext;
-      if (!Ctx) return;
+      if (!Ctx) return false;
       const ctx = new Ctx();
       audioCtxRef.current = ctx;
       const source = ctx.createMediaStreamSource(stream);
@@ -194,20 +193,23 @@ export default function AdminLive({ visible, monitor, onActiveChange }: LiveProp
       analyser.fftSize = 512;
       source.connect(analyser);
       analyserRef.current = analyser;
-      const data = new Uint8Array(analyser.fftSize);
-      const tick = () => {
-        analyser.getByteTimeDomainData(data);
-        let sum = 0;
-        for (let i = 0; i < data.length; i++) {
-          const v = (data[i] - 128) / 128;
-          sum += v * v;
+      const data = new Float32Array(analyser.fftSize);
+      let lastSample = 0;
+      let peak = 0;
+      const tick = (time: number) => {
+        analyser.getFloatTimeDomainData(data);
+        for (const sample of data) peak = Math.max(peak, Math.abs(sample));
+        if (time - lastSample >= 100) {
+          setLevel(Math.min(0, Math.max(-60, Math.round(20 * Math.log10(peak)))));
+          lastSample = time;
+          peak = 0;
         }
-        setLevel(Math.min(1, Math.sqrt(sum / data.length) * 2.2));
         rafRef.current = requestAnimationFrame(tick);
       };
-      tick();
+      rafRef.current = requestAnimationFrame(tick);
+      return true;
     } catch {
-      // Sin medidor no se bloquea la transmisión.
+      return false;
     }
   };
 
@@ -337,7 +339,13 @@ export default function AdminLive({ visible, monitor, onActiveChange }: LiveProp
     connectRef.current = connectAndGoLive;
   }, [connectAndGoLive]);
 
-  const handleStart = async () => {
+  const testing = phase === 'testing';
+  const stopTest = () => {
+    cleanup();
+    setPhase('idle');
+  };
+
+  const handleStart = async (testOnly = false) => {
     if (!selected) {
       toast.error('Selecciona un DJ.');
       return;
@@ -347,9 +355,9 @@ export default function AdminLive({ visible, monitor, onActiveChange }: LiveProp
       setPhase('error');
       return;
     }
-    if (phaseRef.current === 'connecting' || phaseRef.current === 'live') return;
+    if (phaseRef.current !== 'idle' && phaseRef.current !== 'error') return;
     const currentAttempt = ++attempt.current;
-    setPhase('connecting');
+    setPhase(testOnly ? 'testing' : 'connecting');
     setError(null);
     intentionalStopRef.current = false;
     reconnectsRef.current = 0;
@@ -367,7 +375,22 @@ export default function AdminLive({ visible, monitor, onActiveChange }: LiveProp
         return;
       }
       streamRef.current = stream;
-      startMeter(stream);
+      const metering = startMeter(stream);
+      if (testOnly) {
+        if (!metering) {
+          cleanup();
+          setError('Este navegador no puede medir el nivel de audio.');
+          setPhase('error');
+          return;
+        }
+        stream.getAudioTracks()[0]?.addEventListener('ended', () => {
+          if (attempt.current === currentAttempt) stopTest();
+        }, { once: true });
+        void navigator.mediaDevices.enumerateDevices().then(all => {
+          if (attempt.current === currentAttempt) setDevices(all.filter(d => d.kind === 'audioinput' && d.deviceId));
+        }).catch(() => undefined);
+        return;
+      }
       const mimeType = pickMimeType();
       const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
       recorderRef.current = recorder;
@@ -432,20 +455,16 @@ export default function AdminLive({ visible, monitor, onActiveChange }: LiveProp
   const errMsg = axios.isAxiosError(error) ? 'Error de conexión.' : error;
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-5">
       {liveMonitor}
       <ConfirmDialog open={confirmStop} onOpenChange={setConfirmStop}
         title={phase === 'connecting' ? '¿Cancelar la conexión?' : '¿Detener la transmisión?'}
         description="Se cerrará la conexión del micrófono con la estación."
         confirmLabel={phase === 'connecting' ? 'Cancelar conexión' : 'Detener transmisión'} onConfirm={handleStop} />
       <div>
-        <p className="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-faint">
-          Emisión · Solo en tu franja
-        </p>
         <h1 className="mt-1 text-2xl font-bold tracking-tight">Transmitir en vivo</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Tu micrófono sale al aire por la señal de la estación. Usa audífonos para evitar
-          acople.
+          Prueba el nivel de entrada antes de emitir. Usa audífonos para evitar el acople.
         </p>
       </div>
 
@@ -462,7 +481,7 @@ export default function AdminLive({ visible, monitor, onActiveChange }: LiveProp
                 ? 'bg-tally/60'
                 : 'bg-faint/40'
         }
-        label="Cabina en vivo"
+        label="Estado de la cabina"
         verdict={
           <span
             className={
@@ -482,17 +501,17 @@ export default function AdminLive({ visible, monitor, onActiveChange }: LiveProp
                 : relayFailed ? 'Sin conexión con el relevo'
                 : relay?.active
                   ? `${relay.streamerUsername} está al aire`
-                  : 'Fuera del aire'}
+                  : testing ? 'Prueba local · sin emitir' : 'Tu micrófono está apagado'}
           </span>
         }
         slots={[
           <FaceplateReading
             key="slot"
-            label={current?.inSlot ? 'Franja' : 'Horario'}
+            label={current?.inSlot ? 'En franja' : 'Horario'}
           >
             {current?.inSlot && current.slotEndsAt
               ? `Hasta ${current.slotEndsAt}`
-              : formatSlots(current)}
+              : current?.inSlot ? "Disponible" : formatSlots(current)}
           </FaceplateReading>,
         ]}
       />
@@ -501,7 +520,7 @@ export default function AdminLive({ visible, monitor, onActiveChange }: LiveProp
         <CardHeader className="flex flex-row items-center justify-between gap-3">
           <CardTitle className="flex items-center gap-2 text-base">
             <Radio className={`h-5 w-5 ${phase === 'live' ? 'text-tally' : 'text-primary'}`} />
-            Cabina en vivo
+            Entrada de audio
           </CardTitle>
           {/* The state lives on the faceplate above; the header badge would say
               it a second time. */}
@@ -531,7 +550,7 @@ export default function AdminLive({ visible, monitor, onActiveChange }: LiveProp
                 <div className="space-y-2">
                   <Label>DJ</Label>
                   <Select value={selected} onValueChange={setSelected} disabled={phase !== 'idle' && phase !== 'error'}>
-                    <SelectTrigger aria-label="DJ asignado">
+                    <SelectTrigger className="w-full" aria-label="DJ asignado">
                       <SelectValue placeholder="Selecciona tu DJ" />
                     </SelectTrigger>
                     <SelectContent>
@@ -546,8 +565,8 @@ export default function AdminLive({ visible, monitor, onActiveChange }: LiveProp
                 </div>
                 <div className="space-y-2">
                   <Label>Micrófono</Label>
-                  <Select value={deviceId} onValueChange={setDeviceId} disabled={phase === 'live' || phase === 'connecting'}>
-                    <SelectTrigger aria-label="Micrófono">
+                  <Select value={deviceId} onValueChange={value => { if (testing) stopTest(); setDeviceId(value); }} disabled={phase === 'live' || phase === 'connecting'}>
+                    <SelectTrigger className="w-full" aria-label="Micrófono">
                       <SelectValue placeholder="Micrófono por defecto" />
                     </SelectTrigger>
                     <SelectContent>
@@ -561,46 +580,52 @@ export default function AdminLive({ visible, monitor, onActiveChange }: LiveProp
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm">
-                <Clock className="h-4 w-4 shrink-0 text-faint" />
-                <span className="text-muted-foreground">{formatSlots(current)}</span>
-                {current?.inSlot && current.slotEndsAt && (
-                  <Badge variant="outline" className="ml-auto border-success/30 bg-success/10 text-success">
-                    En franja hasta {current.slotEndsAt}
-                  </Badge>
-                )}
-                {current && !current.inSlot && (
-                  <Badge variant="outline" className="ml-auto border-border bg-muted text-muted-foreground">
-                    Fuera de horario
-                  </Badge>
-                )}
-              </div>
+              {current?.inSlot && current.slots.length > 0 && (
+                <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Clock className="size-4 shrink-0" />{formatSlots(current)}
+                </p>
+              )}
 
-              {(phase === 'live' || phase === 'connecting') && (
-                <div>
-                  <div className="mb-1 flex justify-between text-[11px] text-faint">
-                    <span>Nivel de micrófono</span>
-                    {phase === 'connecting' && <span>Conectando…</span>}
+              {!active && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button variant="outline" onClick={() => testing ? stopTest() : void handleStart(true)}>
+                    {testing ? <MicOff /> : <Mic />}{testing ? 'Detener prueba' : 'Probar micrófono'}
+                  </Button>
+                  <p className="text-sm text-muted-foreground">{testing ? 'Detén la prueba antes de salir al aire.' : 'Prueba local sin grabar ni emitir.'}</p>
+                </div>
+              )}
+              {(testing || active) && (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-medium">{testing ? 'Prueba local · Sin emitir' : phase === 'live' ? 'En vivo' : 'Conectando…'}</span>
+                    <span className="font-mono tabular-nums">{level === null ? 'Sin medición' : level <= -60 ? '≤ −60 dBFS' : `${level} dBFS`}</span>
                   </div>
-                  <div className="h-2 overflow-hidden rounded-full bg-muted" role="meter" aria-label="Nivel de micrófono" aria-valuenow={Math.round(level * 100)} aria-valuemin={0} aria-valuemax={100}>
-                    <div
-                      className={`h-full origin-left transition-transform duration-100 ${phase === 'live' ? 'bg-success' : 'bg-primary'}`}
-                      style={{ transform: `scaleX(${level})` }}
-                    />
-                  </div>
+                  {level !== null && <>
+                    <div className="h-3 overflow-hidden rounded bg-muted" role="meter" aria-label="Pico del micrófono"
+                      aria-valuenow={level} aria-valuemin={-60} aria-valuemax={0} aria-valuetext={`${level} dBFS`}>
+                      <div className={`h-full origin-left ${level >= -1 ? 'bg-tally' : level >= -6 ? 'bg-warning' : 'bg-success'}`}
+                        style={{ transform: `scaleX(${(level + 60) / 60})` }} />
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {level >= -1 ? 'Pico cerca del límite. Reduce la ganancia.' : level <= -60 ? 'Sin señal apreciable. Comprueba el micrófono.' : 'Nivel de entrada · Evita que los picos lleguen a 0 dBFS.'}
+                    </p>
+                  </>}
                 </div>
               )}
 
-              {canOverride && phase !== 'live' && (
-                <label className="flex cursor-pointer items-start gap-2 text-sm text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    className="mt-1"
-                    checked={override}
-                    onChange={(e) => setOverride(e.target.checked)}
-                  />
-                  Transmitir fuera de franja (permiso de admin, queda en bitácora)
-                </label>
+              {canOverride && !active && (
+                <details open={override || undefined}>
+                  <summary className="cursor-pointer py-2 text-sm font-medium">Opciones de administrador{override && ' · Fuera de franja habilitado'}</summary>
+                  <label className="flex cursor-pointer items-start gap-2 text-sm text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      checked={override}
+                      onChange={(e) => setOverride(e.target.checked)}
+                    />
+                    Transmitir fuera de franja (permiso de admin, queda en bitácora)
+                  </label>
+                </details>
               )}
 
               {errMsg && (
@@ -633,8 +658,8 @@ export default function AdminLive({ visible, monitor, onActiveChange }: LiveProp
                 <Button
                   size="lg"
                   className="w-full"
-                  onClick={handleStart}
-                  disabled={!current?.inSlot && !override}
+                  onClick={() => void handleStart()}
+                  disabled={testing || (!current?.inSlot && !override)}
                 >
                   <Mic className="h-5 w-5" />
                   Salir al aire

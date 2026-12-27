@@ -93,6 +93,7 @@ export default function AdminReadingHistory() {
 
   const [entries, setEntries] = useState<BibleReadingHistoryEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [range, setRange] = usePanelPreference<RangeFilter>('reading.range', 'all',
     (value): value is RangeFilter => RANGE_OPTIONS.some(option => option.value === value));
 
@@ -103,7 +104,7 @@ export default function AdminReadingHistory() {
         if (!cancelled) setEntries(data);
       })
       .catch(() => {
-        if (!cancelled) setEntries([]);
+        if (!cancelled) setFailed(true);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -127,8 +128,8 @@ export default function AdminReadingHistory() {
   const handleRefresh = useCallback(() => {
     setLoading(true);
     getReadingHistory(90)
-      .then(setEntries)
-      .catch(() => setEntries([]))
+      .then(data => { setEntries(data); setFailed(false); })
+      .catch(() => setFailed(true))
       .finally(() => setLoading(false));
   }, [getReadingHistory]);
 
@@ -143,100 +144,105 @@ export default function AdminReadingHistory() {
         </div>
         <Button variant="outline" size="sm" onClick={handleRefresh} disabled={loading} className="gap-2">
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          Actualizar
+          {failed ? 'Reintentar' : 'Actualizar'}
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <DaySummaryCard title="Hoy" entry={todayEntry} />
-        <DaySummaryCard title="Ayer" entry={yesterdayEntry} />
-      </div>
-
-      <Card className="border-border bg-muted/60">
-        <CardHeader>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2">
-              <BookOpen className="w-5 h-5 text-primary" />
-              <CardTitle className="text-base">Historial por día</CardTitle>
-          <input type="search" value={query} onChange={event => setQuery(event.target.value)} aria-label="Buscar lectura"
-            placeholder="Libro, rotación o fecha…" className="w-full max-w-xs rounded-md border border-input bg-sunken px-3 py-2 text-sm" />
-            </div>
-            <div className="flex gap-1 p-1 rounded-lg bg-card border border-border w-fit">
-              {RANGE_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => setRange(option.value)}
-                  className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-                    range === option.value
-                      ? 'bg-primary text-primary-foreground'
-                      : 'text-faint hover:text-foreground'
-                  }`}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
+      {failed && <p role="alert" className="text-sm text-destructive">No se pudo consultar el historial.{entries.length > 0 && ' Se muestran los últimos datos disponibles.'}</p>}
+      {(!failed || entries.length > 0) && (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <DaySummaryCard title="Hoy" entry={todayEntry} />
+            <DaySummaryCard title="Ayer" entry={yesterdayEntry} />
           </div>
-        </CardHeader>
-        <CardContent>
-          {loading ? (
-            <div className="space-y-3">
-              {[...Array(5)].map((_, i) => (
-                <div key={i} className="h-11 rounded-lg animate-pulse bg-muted" />
-              ))}
-            </div>
-          ) : filtered.length === 0 ? (
-            <p className="py-10 text-center text-sm text-faint">
-              No hay lecturas registradas en este período. Ejecuta una rotación bíblica para ver el historial.
-            </p>
-          ) : (
-            <ResponsiveTable
-              label="Historial de lecturas bíblicas"
-              columns={['Fecha', 'Programa', 'Capítulos', 'Estado', 'Colocados']}
-            >
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Fecha</TableHead>
-                  <TableHead>Programa</TableHead>
-                  <TableHead>Capítulos</TableHead>
-                  <TableHead>Estado</TableHead>
-                  <TableHead className="text-right">Colocados</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filtered.map((entry) => (
-                  <TableRow key={entry.id}>
-                    <TableCell className="text-muted-foreground whitespace-nowrap">
-                      <span className="flex items-center gap-2">
-                        {formatDateKey(entry.dateKey)}
-                        {entry.dateKey === todayKey && (
-                          <Badge variant="default" className="text-[10px]">Hoy</Badge>
-                        )}
-                        {entry.dateKey === yesterdayKey && (
-                          <Badge variant="secondary" className="text-[10px]">Ayer</Badge>
-                        )}
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-faint">{entry.rotationName}</TableCell>
-                    <TableCell className="max-w-md">
-                      <p className="text-sm text-foreground whitespace-normal break-words">
-                        {formatChapters(entry.chapters)}
-                      </p>
-                    </TableCell>
-                    <TableCell>
-                      <StatusBadge status={entry.status} />
-                    </TableCell>
-                    <TableCell className="text-right text-faint">
-                      {entry.itemsPlaced}/{entry.itemsPicked}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </ResponsiveTable>
-          )}
-        </CardContent>
-      </Card>
+
+          <Card className="border-border bg-muted/60">
+            <CardHeader>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2">
+                  <BookOpen className="w-5 h-5 text-primary" />
+                  <CardTitle className="text-base">Historial por día</CardTitle>
+              <input type="search" value={query} onChange={event => setQuery(event.target.value)} aria-label="Buscar lectura"
+                placeholder="Libro, rotación o fecha…" className="w-full max-w-xs rounded-md border border-input bg-sunken px-3 py-2 text-sm" />
+                </div>
+                <div className="flex gap-1 p-1 rounded-lg bg-card border border-border w-fit">
+                  {RANGE_OPTIONS.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      onClick={() => setRange(option.value)}
+                      className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                        range === option.value
+                          ? 'bg-primary text-primary-foreground'
+                          : 'text-faint hover:text-foreground'
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {loading ? (
+                <div className="space-y-3">
+                  {[...Array(5)].map((_, i) => (
+                    <div key={i} className="h-11 rounded-lg animate-pulse bg-muted" />
+                  ))}
+                </div>
+              ) : filtered.length === 0 ? (
+                <p className="py-10 text-center text-sm text-faint">
+                  No hay lecturas registradas en este período. Ejecuta una rotación bíblica para ver el historial.
+                </p>
+              ) : (
+                <ResponsiveTable
+                  label="Historial de lecturas bíblicas"
+                  columns={['Fecha', 'Programa', 'Capítulos', 'Estado', 'Colocados']}
+                >
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Fecha</TableHead>
+                      <TableHead>Programa</TableHead>
+                      <TableHead>Capítulos</TableHead>
+                      <TableHead>Estado</TableHead>
+                      <TableHead className="text-right">Colocados</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filtered.map((entry) => (
+                      <TableRow key={entry.id}>
+                        <TableCell className="text-muted-foreground whitespace-nowrap">
+                          <span className="flex items-center gap-2">
+                            {formatDateKey(entry.dateKey)}
+                            {entry.dateKey === todayKey && (
+                              <Badge variant="default" className="text-[10px]">Hoy</Badge>
+                            )}
+                            {entry.dateKey === yesterdayKey && (
+                              <Badge variant="secondary" className="text-[10px]">Ayer</Badge>
+                            )}
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-faint">{entry.rotationName}</TableCell>
+                        <TableCell className="max-w-md">
+                          <p className="text-sm text-foreground whitespace-normal break-words">
+                            {formatChapters(entry.chapters)}
+                          </p>
+                        </TableCell>
+                        <TableCell>
+                          <StatusBadge status={entry.status} />
+                        </TableCell>
+                        <TableCell className="text-right text-faint">
+                          {entry.itemsPlaced}/{entry.itemsPicked}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </ResponsiveTable>
+              )}
+            </CardContent>
+          </Card>
+        </>
+      )}
     </div>
   );
 }

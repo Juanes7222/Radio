@@ -236,15 +236,9 @@ export default function AdminStreaming() {
       )}
 
       <DjAssignments streamers={streamers} />
-      {/* Datos de conexión Icecast */}
-      <Card className="border-border bg-muted/60">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-sm">
-            <Mic2 className="w-4 h-4 text-primary" />
-            Datos de conexión para software (BUTT, Mixxx, etc.)
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2">
+      <details className="rounded-xl border border-border bg-card">
+        <summary className="cursor-pointer px-5 py-4 text-sm font-semibold">Conexión con BUTT, Mixxx y otros programas</summary>
+        <div className="space-y-2 px-5 pb-4">
           <InfoRow label="Servidor / Host" value={icecastHost} monospace />
           <InfoRow label="Puerto" value={icecastPort} monospace />
           <InfoRow label="Mount point" value={mountPoint} monospace />
@@ -252,8 +246,8 @@ export default function AdminStreaming() {
           <p className="text-xs pt-2 text-faint">
             Cada DJ usa su propio usuario y contraseña configurados abajo.
           </p>
-        </CardContent>
-      </Card>
+        </div>
+      </details>
 
       {/* Lista de DJs */}
       {streamersError ? (
@@ -296,13 +290,13 @@ export default function AdminStreaming() {
               key={s.id}
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: i * 0.05 }}
+              transition={{ duration: 0.16, delay: Math.min(i * 0.025, 0.1) }}
             >
               <Card className="border-border bg-muted/60">
-                <CardContent className="pt-5 space-y-3">
+                <CardContent className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="font-semibold text-sm truncate">
+                      <p className="font-semibold text-sm [overflow-wrap:anywhere]">
                         {s.display_name || s.streamer_username}
                       </p>
                       {s.comments && (

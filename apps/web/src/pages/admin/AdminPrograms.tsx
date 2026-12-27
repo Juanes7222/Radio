@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CalendarClock,
+  Ellipsis,
   ListMusic,
   Loader2,
   Mic2,
@@ -13,6 +14,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ConfirmDialog } from '@/components/ui-custom/ConfirmDialog';
@@ -93,8 +95,7 @@ export default function AdminPrograms() {
         <div className="min-w-0 flex-[1_1_20rem]">
           <h1 className="text-2xl font-semibold tracking-tight">Programas</h1>
           <p className="text-sm mt-0.5 text-faint">
-            Sube el audio de un episodio y la estación compone la intro y el outro, aplica los metadatos del
-            programa, lo encola una vez y lo archiva al terminar.
+            Sube episodios, revisa la cola y consulta el horario de cada programa.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -175,12 +176,14 @@ export default function AdminPrograms() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <h2 className="font-semibold truncate">{program.name}</h2>
+                        <h2 className="font-semibold leading-snug [overflow-wrap:anywhere]">{program.name}</h2>
                         {!program.active && <Badge className="bg-muted text-muted-foreground">Inactivo</Badge>}
                       </div>
-                      <p className="text-xs text-faint truncate">
-                        {program.playlistName ?? `Playlist #${program.playlistId}`}
-                      </p>
+                      {program.name !== program.playlistName && (
+                        <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                          {program.playlistName ?? `Playlist #${program.playlistId}`}
+                        </p>
+                      )}
                       <p className="font-mono text-[11px] text-faint mt-0.5 truncate">
                         {program.folderName} / {program.pendingFolder}
                       </p>
@@ -207,7 +210,7 @@ export default function AdminPrograms() {
                     {program.airStart && <span className="font-mono text-xs">{program.airStart} {program.airEnd && '– ' + program.airEnd}</span>}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-sm font-medium">Episodios</span>
+                    <span className="sr-only">Episodios</span>
                     <Badge className="bg-muted text-muted-foreground">
                       {program.counts.queued} en cola
                     </Badge>
@@ -216,7 +219,7 @@ export default function AdminPrograms() {
                         {program.counts.draft} sin publicar
                       </Badge>
                     )}
-                    <Badge className="bg-success/10 text-success">{program.counts.played} emitidos</Badge>
+                    <span className="text-xs text-muted-foreground">{program.counts.played} emitidos</span>
                     {program.counts.failed > 0 && (
                       <Badge className="bg-destructive/10 text-destructive">
                         {program.counts.failed} fallidos
@@ -233,48 +236,32 @@ export default function AdminPrograms() {
                       disabled={!program.active}
                       onClick={() => setUploadTo(program)}
                     >
-                      <Upload className="w-3.5 h-3.5" />
+                      <Upload className="hidden size-4 sm:block" />
                       Subir episodio
                     </Button>
                     <Button variant="outline" size="sm" className="gap-2" onClick={() => setEpisodesOf(program)}>
                       <ListMusic className="w-3.5 h-3.5" />
                       Episodios
                     </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="gap-2"
-                      onClick={() => {
-                        setEditing(program);
-                        setFormOpen(true);
-                      }}
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                      Editar
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="gap-2"
-                      disabled={busyId === program.id}
-                      onClick={() => void handleSync(program)}
-                    >
-                      {busyId === program.id ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <RefreshCw className="w-3.5 h-3.5" />
-                      )}
-                      Sincronizar
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="gap-2 text-destructive"
-                      onClick={() => setPendingDelete(program)}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Eliminar
-                    </Button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon" aria-label={`Más acciones de ${program.name}`}>
+                          {busyId === program.id ? <Loader2 className="animate-spin" /> : <Ellipsis />}
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onSelect={() => { setEditing(program); setFormOpen(true); }}>
+                          <Pencil /> Editar
+                        </DropdownMenuItem>
+                        <DropdownMenuItem disabled={busyId === program.id} onSelect={() => void handleSync(program)}>
+                          <RefreshCw /> Sincronizar
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem className="text-destructive" onSelect={() => setPendingDelete(program)}>
+                          <Trash2 /> Eliminar
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </div>
                 </CardContent>
               </Card>

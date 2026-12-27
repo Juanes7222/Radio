@@ -28,7 +28,7 @@ import { timeAgo } from '@/lib/format';
 import { errorMessage } from './programs/shared';
 import type { AdminPlaylist, PlaylistBumper } from '@radio/types';
 
-const NO_PLAYLIST = 'none';
+const NO_PLAYLIST = '';
 
 export default function AdminBumpers() {
   const {
@@ -151,15 +151,13 @@ export default function AdminBumpers() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Intro y outro</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Fija un intro al comienzo y un outro al final de la playlist que emite un programa
-          especial. Si el bloque va pegado, AzuraCast fusiona las pistas y suena como una sola;
-          si no, suenan como pistas separadas al principio y al final.
+          Añade una pista de apertura y otra de cierre a la playlist de un programa.
         </p>
       </div>
 
       <Card>
         <CardContent className="space-y-4 pt-6">
-          <div className="grid gap-4 md:grid-cols-[1fr_1fr_auto] md:items-end">
+          <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end">
             <div className="space-y-2">
               <Label htmlFor="bumper-label">Programa</Label>
               <Input
@@ -173,7 +171,7 @@ export default function AdminBumpers() {
             <div className="space-y-2">
               <Label htmlFor="bumper-playlist">Playlist de AzuraCast</Label>
               <Select value={playlistId} onValueChange={setPlaylistId}>
-                <SelectTrigger id="bumper-playlist">
+                <SelectTrigger id="bumper-playlist" className="w-full">
                   <SelectValue placeholder="Elige la playlist" />
                 </SelectTrigger>
                 <SelectContent>
@@ -194,9 +192,11 @@ export default function AdminBumpers() {
 
           <div className="flex items-center gap-3">
             <Switch id="bumper-glued" checked={glued} onCheckedChange={setGlued} />
-            <Label htmlFor="bumper-glued" className="font-normal">
-              Pegado: el bloque se emite fusionado en una sola pista. Desactívalo para noticias,
-              porque la fusión rompe la limpieza automática de la carpeta de noticias.
+            <Label htmlFor="bumper-glued" className="block leading-relaxed">
+              Fusionar en una sola pista
+              <span className="block text-xs leading-relaxed text-muted-foreground">
+                Desactívalo en noticias para conservar la limpieza automática de la carpeta.
+              </span>
             </Label>
           </div>
         </CardContent>
@@ -228,8 +228,8 @@ export default function AdminBumpers() {
               <CardContent className="space-y-4 pt-6">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-lg font-medium">{bumper.label}</h2>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-base font-semibold [overflow-wrap:anywhere]">{bumper.label}</h2>
                       {bumper.enabled ? (
                         <Badge className="bg-success/10 text-success border-success/20">
                           Activo

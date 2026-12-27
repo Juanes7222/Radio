@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { DatabaseBackup, Play, RefreshCw, ScrollText } from "lucide-react";
+import { Play, RefreshCw, ScrollText } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -131,48 +131,32 @@ export default function AdminBackups() {
 
   return (
     <div className="space-y-5">
-      <div className="relative overflow-hidden rounded-2xl border border-border bg-card">
-        <div className="relative p-5 sm:p-6">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <p className="font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-faint">
-                Sistema · solo superadmin
-              </p>
-              <h1 className="mt-1.5 flex items-center gap-3 text-2xl font-semibold tracking-tight">
-                <span className="grid h-9 w-9 place-items-center rounded-xl bg-primary text-primary-foreground">
-                  <DatabaseBackup className="h-5 w-5" />
-                </span>
-                Respaldos
-              </h1>
-              <p className="mt-1.5 max-w-[62ch] text-sm leading-relaxed text-muted-foreground">
-                Copias automáticas diarias de la base de datos a Cloudflare R2.
-                El respaldo manual corre en segundo plano y no se solapa con
-                una ejecución en curso.
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={load}
-                className="gap-1.5 rounded-full border-border bg-card"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                Recargar
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => setConfirmRun(true)}
-                disabled={running || starting}
-                className="gap-1.5 rounded-full"
-              >
-                <Play className="h-3.5 w-3.5" />
-                {running ? "Respaldando…" : "Crear respaldo"}
-              </Button>
-            </div>
-          </div>
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="font-semibold">Respaldos</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Copias diarias de la base de datos en Cloudflare R2.</p>
         </div>
-      </div>
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={load}
+            className="gap-1.5 rounded-full border-border bg-card"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Recargar
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => setConfirmRun(true)}
+            disabled={running || starting}
+            className="gap-1.5 rounded-full"
+          >
+            <Play className="h-3.5 w-3.5" />
+            {running ? "Respaldando…" : "Crear respaldo"}
+          </Button>
+        </div>
+      </header>
 
       {loading ? (
         <div className="grid gap-3 md:grid-cols-2">
@@ -191,7 +175,7 @@ export default function AdminBackups() {
         </Card>
       ) : (
         <>
-          <Card>
+          <Card className="py-0">
             <CardContent className="flex flex-wrap items-center gap-x-6 gap-y-2 p-4">
               {running ? (
                 <Badge className="border-warning/25 bg-warning/10 text-warning">En ejecución</Badge>
@@ -236,9 +220,9 @@ export default function AdminBackups() {
             </p>
           )}
 
-          <Card>
+          <Card className="py-0">
             <CardContent className="p-4">
-              <p className="mb-3 font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-faint">
+              <p className="mb-3 text-base font-semibold">
                 Historial de respaldos ({overview?.backups.length ?? 0})
               </p>
               {(overview?.backups.length ?? 0) === 0 ? (
@@ -276,10 +260,10 @@ export default function AdminBackups() {
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="py-0">
             <CardContent className="p-4">
               <div className="mb-3 flex items-center justify-between">
-                <p className="flex items-center gap-2 font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-faint">
+                <p className="flex items-center gap-2 text-base font-semibold">
                   <ScrollText className="h-3.5 w-3.5" />
                   Log del respaldo
                 </p>

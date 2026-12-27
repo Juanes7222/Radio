@@ -20,3 +20,31 @@ export function categoryInk(color: string): string {
   const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
   return luminance > 0.179 ? 'black' : 'white';
 }
+
+interface Interval {
+  start_timestamp: number;
+  end_timestamp: number;
+}
+
+/** Allocate lanes per overlapping group, reusing a lane at its end boundary. */
+export function scheduleLanes<T extends Interval>(items: T[]) {
+  const sorted = [...items].sort((a, b) => a.start_timestamp - b.start_timestamp);
+  const output: { item: T; lane: number; lanes: number }[] = [];
+  let groupStart = 0;
+  const ends: number[] = [];
+  const finishGroup = () => {
+    for (let i = groupStart; i < output.length; i++) output[i].lanes = ends.length;
+    groupStart = output.length;
+    ends.length = 0;
+  };
+
+  for (const item of sorted) {
+    if (ends.every(end => end <= item.start_timestamp)) finishGroup();
+    const available = ends.findIndex(end => end <= item.start_timestamp);
+    const lane = available === -1 ? ends.length : available;
+    ends[lane] = item.end_timestamp;
+    output.push({ item, lane, lanes: 1 });
+  }
+  finishGroup();
+  return output;
+}

@@ -132,37 +132,21 @@ export default function AdminJobs() {
 
   return (
     <div className="space-y-5">
-      <div className="relative overflow-hidden rounded-2xl border border-border bg-card">
-        <div className="relative p-5 sm:p-6">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <p className="font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-faint">
-                Sistema · ejecución manual
-              </p>
-              <h1 className="mt-1.5 flex items-center gap-3 text-2xl font-semibold tracking-tight">
-                <span className="grid h-9 w-9 place-items-center rounded-xl bg-primary text-primary-foreground">
-                  <Cog className="h-5 w-5" />
-                </span>
-                Tareas en segundo plano
-              </h1>
-              <p className="mt-1.5 max-w-[62ch] text-sm leading-relaxed text-muted-foreground">
-                Ejecuta bajo demanda los mismos trabajos del programador: limpieza,
-                actualizaciones y generación del locutor. Corren en segundo plano y
-                no se solapan con una ejecución en curso.
-              </p>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={load}
-              className="gap-1.5 rounded-full border-border bg-card"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Recargar
-            </Button>
-          </div>
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="font-semibold">Tareas en segundo plano</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Ejecuta una tarea programada y consulta el resultado de su última ejecución.</p>
         </div>
-      </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={load}
+          className="gap-1.5 rounded-full border-border bg-card"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          Recargar
+        </Button>
+      </header>
 
       {loading ? (
         <div className="grid gap-3 md:grid-cols-2">
@@ -191,12 +175,12 @@ export default function AdminJobs() {
           {jobs.map((job) => {
             const busy = job.state.running || runningKey === job.key;
             return (
-              <Card key={job.key} className="overflow-hidden">
+              <Card key={job.key} className="overflow-hidden py-0">
                 <CardContent className="space-y-3 p-4">
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold">{job.label}</p>
-                      <p className="mt-0.5 font-mono text-[11px] text-faint">
+                      <p className="text-base font-semibold [overflow-wrap:anywhere]">{job.label}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">
                         Programado: {job.schedule}
                       </p>
                     </div>
@@ -219,6 +203,7 @@ export default function AdminJobs() {
                     </p>
                   )}
                   <Button
+                    variant="outline"
                     size="sm"
                     onClick={() => handleRun(job)}
                     disabled={busy}

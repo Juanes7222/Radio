@@ -1,8 +1,7 @@
-import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
+import { InboxFilters, InboxList } from '@/components/admin/InboxList';
 import { InboxHeader } from '@/components/admin/InboxHeader';
 import { usePanelPreference } from '@/hooks/usePanelPreference';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
   Copy,
@@ -14,7 +13,6 @@ import {
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -40,20 +38,17 @@ import {
 const STATUSES = Object.values(FEEDBACK_STATUSES);
 const CATEGORIES = Object.values(FEEDBACK_CATEGORIES);
 
-const STATUS_META: Record<FeedbackStatus, { label: string; chip: string; dot: string }> = {
+const STATUS_META: Record<FeedbackStatus, { label: string; dot: string }> = {
   PENDIENTE: {
     label: 'Pendiente',
-    chip: 'bg-warning/10 text-warning border-warning/20',
     dot: 'bg-warning',
   },
   RESUELTO: {
     label: 'Resuelto',
-    chip: 'bg-success/10 text-success border-success/20',
     dot: 'bg-success',
   },
   DESCARTADO: {
     label: 'Descartado',
-    chip: 'bg-muted text-muted-foreground border-border',
     dot: 'bg-faint',
   },
 };
@@ -68,7 +63,6 @@ const PAGE_SIZE = 20;
 export default function AdminFeedback() {
   const { getFeedbackMessages, updateFeedbackStatus, markFeedbackRead, deleteFeedbackMessage } =
     useAdminApi();
-  const shouldReduceMotion = useReducedMotion();
 
   const [messages, setMessages] = useState<FeedbackMessage[]>([]);
   const [loading, setLoading] = useState(true);
@@ -86,7 +80,6 @@ export default function AdminFeedback() {
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState(searchInput.trim());
 
-  const [detail, setDetail] = useState<FeedbackMessage | null>(null);
   const [incoming, setIncoming] = useState(false);
   const [selection, setSelection] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -236,86 +229,47 @@ export default function AdminFeedback() {
       : 'Aún no hay mensajes. Cuando alguien escriba, aparecerá aquí.';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       <InboxHeader title="Opiniones" description="Mensajes privados para el equipo de la emisora."
         total={total} unread={unreadCount} loading={loading} refresh={handleRefresh} />
 
-      <Card className="overflow-hidden">
-        <CardContent className="p-4 sm:p-5">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                aria-pressed={estadoFilter === 'all'} onClick={() => {
-                  setEstadoFilter('all');
-                  setPage(1);
-                }}
-                className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition-[transform,background-color,border-color,color] duration-150 ease-out-expo active:scale-[0.97] ${
-                  estadoFilter === 'all'
-                    ? 'border-primary/30 bg-primary text-primary-foreground shadow-sm'
-                    : 'border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground'
-                }`}
-              >
-                Todas{counts && ` · ${Object.values(counts).reduce((sum, count) => sum + count, 0)}`}
-              </button>
-              {STATUSES.map((status) => {
-                const meta = STATUS_META[status];
-                const active = estadoFilter === status;
-                return (
-                  <button
-                    key={status}
-                    type="button" aria-pressed={active}
-                    onClick={() => {
-                      setEstadoFilter(status);
-                      setPage(1);
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-[transform,background-color,border-color] duration-150 active:scale-[0.97] ${
-                      active
-                        ? meta.chip
-                        : 'border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground'
-                    }`}
-                  >
-                    <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} aria-hidden />
-                    {meta.label}
-                    {counts ? ` · ${counts[status]}` : ''}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto">
-              <Select
-                value={categoriaFilter}
-                onValueChange={(value) => {
-                  setCategoriaFilter(value as CategoriaFilter);
-                  setPage(1);
-                }}
-              >
-                <SelectTrigger aria-label="Motivo" className="h-9 w-full rounded-full border-border bg-sunken text-xs sm:w-[168px]">
-                  <SelectValue placeholder="Motivo…" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Todos los motivos</SelectItem>
-                  {CATEGORIES.map((category) => (
-                    <SelectItem key={category} value={category}>
-                      {FEEDBACK_CATEGORY_LABELS[category]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <div className="relative w-full sm:w-[260px]">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
-                <Input
-                  value={searchInput}
-                  onChange={(event) => setSearchInput(event.target.value)}
-                  placeholder="Mensaje, nombre o contacto…"
-                  aria-label="Buscar por mensaje, nombre o contacto"
-                  className="h-9 border-border bg-sunken pl-9 text-sm placeholder:text-faint focus-visible:ring-primary/20"
-                />
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <InboxFilters<FeedbackStatus> value={estadoFilter}
+          options={STATUSES.map(value => ({ value, label: STATUS_META[value].label, count: counts?.[value] }))}
+          onChange={value => { setEstadoFilter(value); setPage(1); }}
+          category={categoriaFilter === 'all' ? undefined : FEEDBACK_CATEGORY_LABELS[categoriaFilter]}>
+          <p className="text-sm font-semibold">Motivo</p>
+          <Select
+            value={categoriaFilter}
+            onValueChange={(value) => {
+              setCategoriaFilter(value as CategoriaFilter);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger aria-label="Motivo" className="h-9 w-full border-border bg-sunken text-sm">
+              <SelectValue placeholder="Motivo…" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos los motivos</SelectItem>
+              {CATEGORIES.map((category) => (
+                <SelectItem key={category} value={category}>
+                  {FEEDBACK_CATEGORY_LABELS[category]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </InboxFilters>
+        <div className="relative min-w-0 flex-[1_1_16rem] sm:max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
+          <Input
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
+            placeholder="Mensaje, nombre o contacto…"
+            aria-label="Buscar por mensaje, nombre o contacto"
+            className="h-9 border-border bg-sunken pl-9 text-sm placeholder:text-faint focus-visible:ring-primary/20"
+          />
+        </div>
+      </div>
 
       {incoming && <Button variant="outline" onClick={handleRefresh}>Hay cambios · Actualizar</Button>}
       {selection.length > 0 && (
@@ -324,14 +278,6 @@ export default function AdminFeedback() {
           <Button variant="ghost" onClick={() => setSelection([])}>Cancelar selección</Button>
         </div>
       )}
-      <Sheet open={!!detail} onOpenChange={open => !open && setDetail(null)}>
-        <SheetContent className="w-full overflow-auto p-6 sm:max-w-lg">
-          <SheetTitle>Opinión de {detail?.nombre || 'oyente anónimo'}</SheetTitle>
-          <SheetDescription>{detail && FEEDBACK_CATEGORY_LABELS[detail.categoria]} · {detail && new Date(detail.createdAt).toLocaleString('es-CO')}</SheetDescription>
-          <p className="whitespace-pre-wrap break-words">{detail?.mensaje}</p>
-          {detail?.contacto && <p className="break-words text-sm">{detail.contacto}</p>}
-        </SheetContent>
-      </Sheet>
       {error ? (
         <Card className="border-destructive/20 bg-destructive/5">
           <CardContent className="py-10 text-center">
@@ -392,139 +338,34 @@ export default function AdminFeedback() {
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-3">
-          <AnimatePresence initial={false} mode="popLayout">
-            {messages.map((message) => {
-              const unread = !message.readAt;
-              return (
-                <motion.article
-                  key={message.id}
-                  layout={!shouldReduceMotion}
-                  initial={shouldReduceMotion ? false : { opacity: 0, y: 10, scale: 0.985 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.985 }}
-                  transition={
-                    shouldReduceMotion
-                      ? { duration: 0.16 }
-                      : {
-                          type: 'spring',
-                          duration: 0.2,
-                          bounce: 0.14,
-                          delay: 0,
-                        }
-                  }
-                  className={`overflow-hidden rounded-2xl border bg-card transition-[border-color,box-shadow] duration-200 ease-out-expo hover:shadow-[0_8px_24px_hsl(var(--foreground)/0.06)] ${
-                    unread ? 'border-primary/20' : 'border-border'
-                  }`}
-                >
-                  <div className="p-4 sm:p-5">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-                      <input type="checkbox" className="size-5 accent-primary" aria-label={`Seleccionar mensaje de ${message.nombre || 'oyente anónimo'}`}
-                        disabled={bulkBusy} checked={selection.includes(message.id)}
-                        onChange={event => setSelection(event.target.checked ? [...selection, message.id] : selection.filter(id => id !== message.id))} />
-                      <Button size="sm" variant="ghost" onClick={() => setDetail(message)}>Ver detalle</Button>
-                      {unread && (
-                        <span className="inline-flex items-center">
-                          <span
-                            className="h-2 w-2 animate-pulse rounded-full bg-primary shadow-[0_0_8px_hsl(var(--primary)/0.6)]"
-                            aria-hidden
-                          />
-                          <span className="sr-only">Sin leer</span>
-                        </span>
-                      )}
-                      <Badge
-                        variant="outline"
-                        className="rounded-full border border-border bg-sunken px-2 py-0 text-[11px] font-medium text-muted-foreground"
-                      >
-                        {FEEDBACK_CATEGORY_LABELS[message.categoria]}
-                      </Badge>
-                      <span className="h-1 w-1 rounded-full bg-border" aria-hidden />
-                      <span className="inline-flex items-center gap-1 font-mono text-xs tabular-nums text-faint">
-                        {timeAgo(message.createdAt, now)}
-                      </span>
-                      <span className="font-mono text-xs text-faint">
-                        {new Date(message.createdAt).toLocaleDateString('es-CO', {
-                          day: '2-digit',
-                          month: 'short',
-                          year: 'numeric',
-                        })}
-                      </span>
-                    </div>
-
-                    <p className="mt-3 whitespace-pre-wrap break-words text-[15px] leading-relaxed tracking-[-0.01em] text-foreground/90">
-                      {message.mensaje}
-                    </p>
-
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-3">
-                      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
-                        <span className="text-xs text-muted-foreground">
-                          {message.nombre ?? 'Anónimo'}
-                        </span>
-                        {message.contacto && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => void handleCopyContact(message.contacto as string)}
-                            aria-label={`Copiar el contacto ${message.contacto}`}
-                            className="h-6 gap-1 rounded-full px-2 font-mono text-[11px] text-faint hover:text-foreground"
-                          >
-                            <Copy className="h-3 w-3" />
-                            {message.contacto}
-                          </Button>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <Select
-                          value={message.estado}
-                          onValueChange={(value) =>
-                            void handleQuickStatus(message.id, value as FeedbackStatus)
-                          }
-                          disabled={busyId === message.id}
-                        >
-                          <SelectTrigger
-                            aria-label="Estado del mensaje"
-                            className="h-7 w-[142px] rounded-full border-border bg-sunken text-xs"
-                          >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {STATUSES.map((status) => (
-                              <SelectItem key={status} value={status}>
-                                {STATUS_META[status].label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        {unread && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => void handleMarkRead(message.id)}
-                            disabled={busyId === message.id}
-                            className="h-7 gap-1 rounded-full px-2.5 text-xs text-muted-foreground transition-transform duration-150 hover:bg-accent hover:text-foreground active:scale-[0.97]"
-                          >
-                            <MailOpen className="h-3.5 w-3.5" />
-                            <span className="hidden sm:inline">Leído</span>
-                          </Button>
-                        )}
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setPendingDelete(message)}
-                          disabled={busyId === message.id}
-                          aria-label="Eliminar mensaje"
-                          className="h-7 w-7 rounded-full text-muted-foreground transition-transform duration-150 hover:bg-destructive/10 hover:text-destructive active:scale-[0.97]"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                </motion.article>
-              );
-            })}
-          </AnimatePresence>
-        </div>
+        <InboxList key={`${page}|${estadoFilter}|${categoriaFilter}|${search}`} items={messages} busy={bulkBusy}
+          onToggle={id => setSelection(ids => ids.includes(id) ? ids.filter(key => key !== id) : [...ids, id])}
+          describe={item => ({
+            id: item.id, name: item.nombre || 'Anónimo', text: item.mensaje,
+            unread: !item.readAt, selected: selection.includes(item.id),
+            time: timeAgo(item.createdAt, now),
+            date: new Date(item.createdAt).toLocaleString('es-CO', { timeZone: 'America/Bogota', dateStyle: 'medium', timeStyle: 'short' }),
+            status: STATUS_META[item.estado].label, dot: STATUS_META[item.estado].dot,
+            category: FEEDBACK_CATEGORY_LABELS[item.categoria],
+          })}
+          actions={item => (
+            <>
+              <Select value={item.estado} onValueChange={status => void handleQuickStatus(item.id, status as FeedbackStatus)} disabled={busyId === item.id}>
+                <SelectTrigger aria-label="Estado del mensaje" className="w-auto gap-2"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {STATUSES.map(status => <SelectItem key={status} value={status}>{STATUS_META[status].label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              {!item.readAt && <Button variant="ghost" size="icon" aria-label="Marcar como leído" title="Marcar como leído"
+                onClick={() => void handleMarkRead(item.id)} disabled={busyId === item.id}><MailOpen /></Button>}
+              <Button variant="ghost" size="icon" className="ml-auto hover:text-destructive" aria-label="Eliminar mensaje"
+                onClick={() => setPendingDelete(item)} disabled={busyId === item.id}><Trash2 /></Button>
+            </>
+          )}
+          extra={({ contacto }) => contacto && (
+            <Button variant="outline" size="sm" className="h-auto max-w-full whitespace-normal py-2 [overflow-wrap:anywhere]"
+              onClick={() => void handleCopyContact(contacto)} aria-label={`Copiar contacto · ${contacto}`}><Copy />{contacto}</Button>
+          )} />
       )}
 
       {total > 0 && (

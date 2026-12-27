@@ -41,9 +41,13 @@ function Console({ user }: { user: AdminUser }) {
   const drawer = useRef<HTMLDialogElement>(null);
   const closeDrawer = () => drawer.current?.close();
   const currentPage = resolveCurrentPage(location.pathname);
-  const [hidden, setHidden] = usePanelPreference('hiddenSidebar', false, isFlag);
+  const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 1279px)').matches);
+  const [desktopRail, setDesktopRail] = usePanelPreference('hiddenSidebar', false, isFlag);
+  const [laptopRail, setLaptopRail] = usePanelPreference('laptopRail', true, isFlag);
+  const [hidden, setHidden] = narrow ? [laptopRail, setLaptopRail] : [desktopRail, setDesktopRail];
   const [compact, setCompact] = usePanelPreference('compact', false, isFlag);
   const [favorites, setFavorites] = usePanelPreference('favorites', [], isStringList);
+  const [recent, setRecent] = usePanelPreference('recent', [], isStringList);
   const [collapsed, setCollapsed] = usePanelPreference('collapsed', [], isStringList);
   const [searching, setSearching] = useState(false);
   const [notifications, setNotifications] = useState(false);
@@ -67,6 +71,10 @@ function Console({ user }: { user: AdminUser }) {
   const inboxes = useInboxes();
   const pending = inboxes.reduce((sum, item) => sum + (item.count ?? 0), 0);
   const allowed = ALL_NAV_ITEMS.filter(item => canAccessItem(user, item));
+  const previous = recent.filter(path => path !== currentPage?.to);
+  const quick = [...new Set([...favorites, ...previous])];
+  const priority = (path: string) => quick.includes(path) ? quick.indexOf(path) : quick.length;
+  allowed.sort((a, b) => priority(a.to) - priority(b.to));
   const sidebar = {
     user, close: closeDrawer, collapsed, favorites,
     toggleFavorite: (path: string) => setFavorites(items => toggle(items, path)),
@@ -96,14 +104,25 @@ function Console({ user }: { user: AdminUser }) {
     };
     document.addEventListener('keydown', shortcuts);
     const desktop = window.matchMedia('(min-width: 1024px)');
+    const laptop = window.matchMedia('(max-width: 1279px)');
+    const resize = () => setNarrow(laptop.matches);
+    laptop.addEventListener('change', resize);
     desktop.addEventListener('change', closeDrawer);
     document.body.classList.add('admin-theme');
     return () => {
+      laptop.removeEventListener('change', resize);
       desktop.removeEventListener('change', closeDrawer);
       document.removeEventListener('keydown', shortcuts);
       document.body.classList.remove('admin-theme');
     };
   }, [setHidden]);
+
+  useEffect(() => {
+    const path = currentPage?.to;
+    if (path && canAccessItem(user, currentPage)) {
+      setRecent(paths => paths[0] === path ? paths : [path, ...paths.filter(item => item !== path)].slice(0, 4));
+    }
+  }, [currentPage, user, setRecent]);
 
   useEffect(() => {
     closeDrawer();
@@ -145,11 +164,10 @@ function Console({ user }: { user: AdminUser }) {
     <DraftContext.Provider value={registerDraft}>
       <div data-density={compact ? 'compact' : 'comfortable'} className="admin-theme min-h-screen bg-background text-foreground">
         <a href="#panel" className="skip-link">Saltar al contenido</a>
-        {!hidden && (
-          <aside aria-label="Menú de administración" className="fixed inset-y-0 left-0 z-30 hidden w-64 lg:block">
-            <AdminSidebar {...sidebar} />
-          </aside>
-        )}
+        <aside aria-label="Menú de administración"
+          className={`fixed inset-y-0 left-0 z-30 hidden lg:block ${hidden ? 'w-16' : 'w-64'}`}>
+          <AdminSidebar {...sidebar} rail={hidden} />
+        </aside>
         <dialog ref={drawer} id="admin-menu" aria-label="Menú de administración"
           className="admin-drawer fixed inset-y-0 left-0 m-0 h-dvh max-h-none w-80 max-w-[94vw] bg-background p-0 text-foreground backdrop:bg-background/75"
           onClick={event => { if (event.target === event.currentTarget) closeDrawer(); }}>
@@ -158,21 +176,21 @@ function Console({ user }: { user: AdminUser }) {
           </Button>
           <AdminSidebar {...sidebar} />
         </dialog>
-        <div className={hidden ? '' : 'lg:ml-64'}>
+        <div className={hidden ? 'lg:ml-16' : 'lg:ml-64'}>
           <header className="sticky top-0 z-20 flex min-h-16 items-center gap-1 border-b border-border bg-background px-2 sm:gap-3 sm:px-5">
             <Button variant="ghost" size="icon" className="lg:hidden" aria-haspopup="dialog" aria-controls="admin-menu"
               onClick={() => drawer.current?.showModal()} aria-label="Abrir menú"><Menu /></Button>
             <Button variant="ghost" size="icon" className="hidden lg:flex" aria-keyshortcuts="Control+b"
-              aria-label={hidden ? 'Mostrar menú' : 'Ocultar menú'} title="Alternar menú (Ctrl+B)" onClick={() => setHidden(!hidden)}>
+              aria-label={hidden ? 'Expandir menú' : 'Contraer menú'} title="Alternar menú (Ctrl+B)" onClick={() => setHidden(!hidden)}>
               {hidden ? <PanelLeftOpen /> : <PanelLeftClose />}
             </Button>
             <Button variant="ghost" size="icon" aria-keyshortcuts="Control+k Meta+k" aria-label="Buscar sección"
-              onClick={() => setSearching(true)} className="sm:w-auto sm:border sm:border-border sm:px-3 sm:text-muted-foreground">
-              <Search /><span className="hidden sm:inline">Buscar</span><kbd className="hidden text-xs xl:block">Ctrl K</kbd>
+              onClick={() => setSearching(true)} className="sm:w-auto sm:justify-start sm:border sm:border-border sm:bg-card sm:px-3 sm:text-muted-foreground xl:w-56">
+              <Search /><span className="hidden sm:inline">Buscar</span><kbd className="ml-auto hidden rounded border border-border px-1.5 text-xs xl:block">Ctrl K</kbd>
             </Button>
             <div className="ml-auto min-w-0">
               <div ref={setMonitor} />
-              {!broadcasting && <OnAirStrip />}
+              {!broadcasting && <OnAirStrip compact={currentPage?.to === '/admin/dashboard'} />}
             </div>
             {!!inboxes.length && (
               <Popover open={notifications} onOpenChange={setNotifications}>
@@ -221,7 +239,7 @@ function Console({ user }: { user: AdminUser }) {
                 setSearching(false);
                 void navigate(to);
               }}>
-                <Icon /> {label} <span className="ml-auto text-xs text-faint">{section}</span>
+                <Icon /> {label} <span className="ml-auto text-xs text-faint">{favorites.includes(to) ? 'Favorito' : previous.includes(to) ? 'Reciente' : section}</span>
               </CommandItem>
             ))}
           </CommandList>

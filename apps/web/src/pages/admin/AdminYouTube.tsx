@@ -153,7 +153,7 @@ export default function AdminYouTube() {
         setJobs(result.jobsRes);
         setError(null);
       } else {
-        setError('Error al cargar el estado de workers.');
+        setError('No se pudo consultar el estado de los equipos y las tareas.');
       }
     } finally {
       setLoading(false);
@@ -200,7 +200,7 @@ export default function AdminYouTube() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-[1_1_20rem]">
-          <h1 className="text-2xl font-semibold tracking-tight">YouTube y workers</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">YouTube y procesamiento</h1>
           <p className="text-sm text-faint mt-1">
             Canales que la estación sigue, los videos que entraron y quién los procesa.
           </p>
@@ -228,19 +228,20 @@ export default function AdminYouTube() {
           {['ERROR', 'ABANDONED', 'RETRYING'].map(status => {
             const count = jobs.filter(item => item.status === status).length;
             if (!count) return null;
-            return <Button key={status} size="sm" variant="outline" onClick={() => setStatusFilter(statusFilter === status ? 'all' : status)}
+            return <Button key={status} size="sm" variant="outline" onClick={() => {
+              setStatusFilter(statusFilter === status ? 'all' : status);
+              document.getElementById('processing-jobs')?.scrollIntoView({ block: 'start' });
+            }}
               aria-pressed={statusFilter === status}>{status === 'ERROR' ? 'Errores' : status === 'ABANDONED' ? 'Abandonadas' : 'Reintentando'} · {count}</Button>;
           })}
         </div>
       )}
-      <ChannelList onChanged={() => { void load(); }} />
-
-      <Card className="border-border bg-muted/60">
+      <Card id="processing-jobs" className="scroll-mt-20 border-border bg-muted/60">
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <CardTitle className="flex items-center gap-2 text-base">
-              <Film className="w-4 h-4 text-destructive" />
-              Jobs de procesamiento
+              <Film className="w-4 h-4 text-primary" />
+              Tareas de procesamiento
             </CardTitle>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger aria-label="Filtrar por estado" className="w-44 max-w-full bg-card border-input">
@@ -264,21 +265,23 @@ export default function AdminYouTube() {
                 <div key={i} className="h-12 rounded-lg animate-pulse bg-muted" />
               ))}
             </div>
+          ) : error && !jobs.length ? (
+            <p role="status" className="text-sm text-muted-foreground">Tareas no disponibles.</p>
           ) : visibleJobs.length === 0 ? (
-            <p className="py-6 text-center text-sm text-faint">No hay jobs en este estado.</p>
+            <p className="py-6 text-center text-sm text-faint">No hay tareas en este estado.</p>
           ) : (
             <ResponsiveTable
-              label="Jobs de procesamiento de YouTube"
+              label="Tareas de procesamiento de YouTube"
               columns={['Video', 'Estado', 'Intentos', 'Deadline', 'Siguiente reintento', 'Último error', 'Acción']}
             >
               <TableHeader>
                 <TableRow>
-                  <TableHead>Video</TableHead>
-                  <TableHead>Estado</TableHead>
-                  <TableHead>Intentos</TableHead>
-                  <TableHead>Deadline</TableHead>
-                  <TableHead>Siguiente reintento</TableHead>
-                  <TableHead>Último error</TableHead>
+                  <TableHead scope="col">Video</TableHead>
+                  <TableHead scope="col">Estado</TableHead>
+                  <TableHead scope="col">Intentos</TableHead>
+                  <TableHead scope="col">Deadline</TableHead>
+                  <TableHead scope="col">Siguiente reintento</TableHead>
+                  <TableHead scope="col">Último error</TableHead>
                   <TableHead className="w-10">Acción</TableHead>
                 </TableRow>
               </TableHeader>
@@ -302,7 +305,12 @@ export default function AdminYouTube() {
                           </span>
                         </a>
                       </TableCell>
-                      <TableCell>{statusBadge(job.status, JOB_STATUS_COLORS)}</TableCell>
+                      <TableCell>
+                        <button className="rounded-md hover:underline" aria-label={`Ver tarea de ${job.video.title}`}
+                          onClick={event => { event.stopPropagation(); setSelectedJob(job); }}>
+                          {statusBadge(job.status, JOB_STATUS_COLORS)}
+                        </button>
+                      </TableCell>
                       <TableCell className="text-faint">{job.attempts}</TableCell>
                       <TableCell className="text-faint">{formatDateTime(job.deadlineAt)}</TableCell>
                       <TableCell className="text-faint">{formatDateTime(job.nextRetryAt)}</TableCell>
@@ -320,7 +328,7 @@ export default function AdminYouTube() {
                               void handleRetry(job.id);
                             }}
                             className="h-7 w-7 p-0"
-                            title="Reintento forzoso"
+                            aria-label={`Reintentar ${job.video.title}`} title="Reintentar"
                           >
                             <RotateCcw className={`w-3.5 h-3.5 ${isRetrying ? 'animate-spin' : ''}`} />
                           </Button>
@@ -335,11 +343,13 @@ export default function AdminYouTube() {
         </CardContent>
       </Card>
 
+      <ChannelList onChanged={() => { void load(); }} />
+
       <Card className="border-border bg-muted/60">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
             <Server className="w-4 h-4 text-info" />
-            Workers conectados
+            Equipos de procesamiento
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -349,21 +359,23 @@ export default function AdminYouTube() {
                 <div key={i} className="h-12 rounded-lg animate-pulse bg-muted" />
               ))}
             </div>
+          ) : error && !workers.length ? (
+            <p role="status" className="text-sm text-muted-foreground">Equipos no disponibles.</p>
           ) : workers.length === 0 ? (
-            <p className="py-6 text-center text-sm text-faint">No hay workers registrados.</p>
+            <p className="py-6 text-center text-sm text-faint">No hay equipos registrados.</p>
           ) : (
             <ResponsiveTable
-              label="Workers conectados"
-              columns={['Nombre', 'Estado', 'Versión', 'Jobs activos', 'Máx. concurrentes', 'Último visto']}
+              label="Equipos de procesamiento"
+              columns={['Nombre', 'Estado', 'Versión', 'Tareas activas', 'Máx. concurrentes', 'Último visto']}
             >
               <TableHeader>
                 <TableRow>
-                  <TableHead>Nombre</TableHead>
-                  <TableHead>Estado</TableHead>
-                  <TableHead>Versión</TableHead>
-                  <TableHead>Jobs activos</TableHead>
-                  <TableHead>Máx. concurrentes</TableHead>
-                  <TableHead>Último visto</TableHead>
+                  <TableHead scope="col">Nombre</TableHead>
+                  <TableHead scope="col">Estado</TableHead>
+                  <TableHead scope="col">Versión</TableHead>
+                  <TableHead scope="col">Tareas activas</TableHead>
+                  <TableHead scope="col">Máx. concurrentes</TableHead>
+                  <TableHead scope="col">Último visto</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>

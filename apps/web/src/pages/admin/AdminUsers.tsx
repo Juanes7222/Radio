@@ -1,6 +1,7 @@
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { useEffect, useState, useCallback } from 'react';
-import { ShieldCheck, UserPlus, Pencil, Trash2, KeyRound, Search } from 'lucide-react';
+import { MoreHorizontal, ShieldCheck, UserPlus, Pencil, Trash2, KeyRound, Search } from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import axios from 'axios';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -100,7 +101,7 @@ function PermissionChips({ permissions, role }: { permissions: AdminPermission[]
   const visible = permissions.slice(0, 3);
   const extra = permissions.length - visible.length;
   return (
-    <div className="flex max-w-64 flex-wrap gap-1">
+    <div className="flex min-w-0 max-w-64 flex-wrap gap-1">
       {visible.map((p) => (
         <span
           key={p}
@@ -307,40 +308,27 @@ export default function AdminUsers() {
   const superadmins = rows.filter((r) => r.role === 'SUPERADMIN').length;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-faint">
-            Sistema · Solo superadmin
-          </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight">Usuarios</h1>
-          <p className="mt-1 max-w-xl text-sm text-muted-foreground">
-            El ingreso es siempre con Google. Los admins tienen acceso total excepto a esta
-            sección; los usuarios personalizados solo ven las secciones que selecciones.
-          </p>
-        </div>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">Usuarios</h1>
         <Button onClick={openCreate}>
           <UserPlus className="h-4 w-4" />
           Nuevo usuario
         </Button>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        {[
-          { label: 'Usuarios registrados', value: total },
-          { label: 'Activos', value: active },
-          { label: 'Superadmins', value: superadmins },
-        ].map((stat) => (
-          <Card key={stat.label}>
-            <CardContent className="pt-5">
-              <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-faint">
-                {stat.label}
-              </p>
-              <p className="mt-1 font-mono text-3xl font-semibold">{stat.value}</p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+      {state !== 'loading' && state !== 'error' && (
+        <p className="flex flex-wrap gap-x-4 text-sm tabular-nums text-muted-foreground">
+          <span><strong className="text-foreground">{total}</strong> cuentas</span>
+          <span><strong className="text-foreground">{active}</strong> activas</span>
+          <span><strong className="text-foreground">{superadmins}</strong> superadmins</span>
+        </p>
+      )}
+      <details className="text-sm text-muted-foreground">
+        <summary className="w-fit cursor-pointer py-1">Acceso y permisos</summary>
+        <p className="max-w-prose">El ingreso es con Google. Solo los superadmins gestionan usuarios.
+          Los admins acceden al resto del panel y los usuarios personalizados solo ven las secciones que selecciones.</p>
+      </details>
 
       <Card>
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -383,12 +371,11 @@ export default function AdminUsers() {
             <div className="overflow-x-auto">
               <ResponsiveTable
                 label="Usuarios con acceso al panel"
-                columns={['Usuario', 'Rol', 'Permisos', 'Estado', 'Último acceso', 'Acciones']}
+                columns={['Usuario', 'Permisos', 'Estado', 'Último acceso', 'Acciones']}
               >
                 <TableHeader>
                   <TableRow>
                     <TableHead>Usuario</TableHead>
-                    <TableHead>Rol</TableHead>
                     <TableHead>Permisos</TableHead>
                     <TableHead>Estado</TableHead>
                     <TableHead>Último acceso</TableHead>
@@ -414,7 +401,7 @@ export default function AdminUsers() {
                               </span>
                             )}
                             <div className="min-w-0">
-                              <p className="truncate text-sm font-medium">
+                              <p className="[overflow-wrap:anywhere] text-sm font-medium">
                                 {row.name || 'Sin nombre'}
                                 {isSelf && (
                                   <span className="ml-2 font-mono text-[10px] uppercase tracking-wider text-faint">
@@ -422,14 +409,12 @@ export default function AdminUsers() {
                                   </span>
                                 )}
                               </p>
-                              <p className="truncate font-mono text-xs text-faint">{row.email}</p>
+                              <p className="[overflow-wrap:anywhere] text-xs text-muted-foreground">{row.email}</p>
+                              <Badge variant="outline" className={`mt-1 border ${ROLE_BADGE[row.role]}`}>
+                                {ADMIN_ROLE_LABELS[row.role]}
+                              </Badge>
                             </div>
                           </div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="outline" className={`border ${ROLE_BADGE[row.role]}`}>
-                            {ADMIN_ROLE_LABELS[row.role]}
-                          </Badge>
                         </TableCell>
                         <TableCell>
                           <PermissionChips permissions={row.permissions} role={row.role} />
@@ -445,7 +430,7 @@ export default function AdminUsers() {
                             </Badge>
                           )}
                         </TableCell>
-                        <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+                        <TableCell className="font-mono text-xs text-muted-foreground">
                           {row.lastLoginAt ? formatDateTime(row.lastLoginAt) : '—'}
                         </TableCell>
                         <TableCell>
@@ -456,38 +441,24 @@ export default function AdminUsers() {
                               onClick={() => openEdit(row)}
                               aria-label={`Editar ${row.email}`}
                             >
-                              <Pencil className="h-4 w-4" />
+                              <Pencil className="h-4 w-4" /> Editar
                             </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setConfirm({ kind: 'revoke', target: row })}
-                              aria-label={`Revocar sesiones de ${row.email}`}
-                              title="Revocar sesiones"
-                            >
-                              <KeyRound className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setConfirm({ kind: 'toggle', target: row })}
-                              disabled={isSelf}
-                              aria-label={row.isActive ? `Desactivar ${row.email}` : `Activar ${row.email}`}
-                              title={row.isActive ? 'Desactivar' : 'Activar'}
-                            >
-                              <ShieldCheck className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setConfirm({ kind: 'delete', target: row })}
-                              disabled={isSelf}
-                              aria-label={`Eliminar ${row.email}`}
-                              title="Eliminar"
-                              className="hover:bg-destructive/10 hover:text-destructive"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button size="icon" variant="ghost" aria-label={`Más acciones para ${row.email}`}><MoreHorizontal /></Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem onSelect={() => setConfirm({ kind: 'revoke', target: row })}>
+                                  <KeyRound /> Revocar sesiones
+                                </DropdownMenuItem>
+                                <DropdownMenuItem disabled={isSelf} onSelect={() => setConfirm({ kind: 'toggle', target: row })}>
+                                  <ShieldCheck /> {row.isActive ? 'Desactivar' : 'Activar'}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem disabled={isSelf} variant="destructive" onSelect={() => setConfirm({ kind: 'delete', target: row })}>
+                                  <Trash2 /> Eliminar
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           </div>
                         </TableCell>
                       </TableRow>

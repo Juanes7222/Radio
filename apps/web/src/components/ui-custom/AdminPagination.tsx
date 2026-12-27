@@ -4,9 +4,8 @@ import {
   PaginationContent,
   PaginationEllipsis,
   PaginationItem,
-  PaginationLink,
 } from '@/components/ui/pagination';
-import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 
 interface AdminPaginationProps {
   page: number;
@@ -49,64 +48,40 @@ export function AdminPagination({ page, totalPages, onPageChange, label }: Admin
     }
   };
 
-  const navLinkClass = (disabled: boolean) =>
-    cn('cursor-pointer select-none', disabled && 'pointer-events-none opacity-40');
+  if (safeTotal === 1) return label ? <p className="mt-3 text-xs text-faint">{label}</p> : null;
 
   return (
-    <div className="flex items-center justify-between gap-3 flex-wrap mt-4 pt-4 border-t border-border">
-      {label && <p className="text-xs text-faint">{label}</p>}
-      <Pagination className="mx-0 w-auto">
-        <PaginationContent>
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+      {label && <p className="text-xs text-faint" role="status">{label}</p>}
+      <Pagination aria-label="Paginación" className="mx-0 w-auto max-w-full">
+        <PaginationContent className="flex-wrap">
           <PaginationItem>
-            <PaginationLink
-              className={navLinkClass(safePage <= 1)}
-              onClick={(e) => {
-                e.preventDefault();
-                goTo(safePage - 1);
-              }}
-              aria-disabled={safePage <= 1}
-              aria-label="Página anterior"
-            >
-              <ChevronLeft className="w-4 h-4" />
-              <span className="hidden sm:inline">Anterior</span>
-            </PaginationLink>
+            <Button type="button" variant="ghost" size="sm" disabled={safePage <= 1}
+              onClick={() => goTo(safePage - 1)} aria-label="Página anterior">
+              <ChevronLeft /><span className="hidden sm:inline">Anterior</span>
+            </Button>
           </PaginationItem>
-
           {items.map((item, index) =>
             item === 'ellipsis' ? (
-              <PaginationItem key={`ellipsis-${index}`}>
+              <PaginationItem className="hidden sm:block" key={`ellipsis-${index}`}>
                 <PaginationEllipsis />
               </PaginationItem>
             ) : (
-              <PaginationItem key={item}>
-                <PaginationLink
-                  isActive={item === safePage}
-                  className="cursor-pointer"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    goTo(item);
-                  }}
-                  aria-label={`Ir a la página ${item}`}
-                >
+              <PaginationItem key={item} className={item === safePage ? '' : 'hidden sm:block'}>
+                <Button type="button" variant={item === safePage ? 'outline' : 'ghost'} size="icon"
+                  aria-current={item === safePage ? 'page' : undefined} onClick={() => goTo(item)}
+                  aria-label={`Ir a la página ${item}`}>
                   {item}
-                </PaginationLink>
+                </Button>
               </PaginationItem>
             )
           )}
 
           <PaginationItem>
-            <PaginationLink
-              className={navLinkClass(safePage >= safeTotal)}
-              onClick={(e) => {
-                e.preventDefault();
-                goTo(safePage + 1);
-              }}
-              aria-disabled={safePage >= safeTotal}
-              aria-label="Página siguiente"
-            >
-              <span className="hidden sm:inline">Siguiente</span>
-              <ChevronRight className="w-4 h-4" />
-            </PaginationLink>
+            <Button type="button" variant="ghost" size="sm" disabled={safePage >= safeTotal}
+              onClick={() => goTo(safePage + 1)} aria-label="Página siguiente">
+              <span className="hidden sm:inline">Siguiente</span><ChevronRight />
+            </Button>
           </PaginationItem>
         </PaginationContent>
       </Pagination>

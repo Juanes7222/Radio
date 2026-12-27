@@ -64,6 +64,8 @@ export default function ChannelList({ onChanged }: { onChanged?: () => void }) {
   const { getYoutubeChannels, addYoutubeChannel, removeYoutubeChannel, resubscribeYoutubeChannel } = useAdminApi();
 
   const [channels, setChannels] = useState<YouTubeChannelInfo[]>([]);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [adding, setAdding] = useState(false);
   const [channelId, setChannelId] = useState('');
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<YoutubeChannelCategory>('GENERAL');
@@ -75,8 +77,8 @@ export default function ChannelList({ onChanged }: { onChanged?: () => void }) {
   const load = useCallback(
     () =>
       getYoutubeChannels().then(
-        (rows) => setChannels(rows),
-        () => undefined
+        rows => { setChannels(rows); setLoadState('ready'); },
+        () => setLoadState('failed')
       ),
     [getYoutubeChannels]
   );
@@ -100,6 +102,7 @@ export default function ChannelList({ onChanged }: { onChanged?: () => void }) {
       try {
         await addYoutubeChannel({ channelId: channelId.trim(), title: title.trim(), category });
         setChannelId('');
+      setAdding(false);
         setTitle('');
         setCategory('GENERAL');
         await load();
@@ -159,72 +162,84 @@ export default function ChannelList({ onChanged }: { onChanged?: () => void }) {
             Cada canal que agregues se suscribe solo y sus videos entran a la cola.
           </p>
         </div>
-        <span className="font-mono text-[10px] tracking-[0.16em] text-faint">
-          {channels.length} {channels.length === 1 ? 'CANAL' : 'CANALES'}
-        </span>
+          <div className="flex items-center gap-3">
+            <span className="text-sm tabular-nums text-muted-foreground">
+              {loadState === 'loading' ? 'Consultando…' : loadState === 'failed' ? 'Sin actualizar' : `${channels.length} ${channels.length === 1 ? 'canal' : 'canales'}`}
+            </span>
+            {channels.length > 0 && <Button variant="outline" size="sm" aria-expanded={adding}
+              aria-controls="add-channel" onClick={() => setAdding(value => !value)}>
+              {adding ? 'Ocultar formulario' : <><Plus />Agregar canal</>}
+            </Button>}
+          </div>
       </div>
 
-      <form onSubmit={handleAdd} className="flex flex-wrap items-end gap-2 border-b border-border bg-sunken/40 px-5 py-4">
-        <div className="min-w-[13rem] flex-1">
-          <label htmlFor="channel-id" className="mb-1.5 block font-mono text-[10px] uppercase tracking-[0.14em] text-faint">
-            Identificador o URL
-          </label>
-          <Input
-            id="channel-id"
-            value={channelId}
-            onChange={(e) => setChannelId(e.target.value)}
-            placeholder="UCVqtYvLNHvGymJFoGeRH7nw"
-            aria-invalid={formError !== null}
-            aria-describedby={formError ? 'channel-add-error' : undefined}
-            className="font-mono text-xs"
-          />
-        </div>
-        <div className="min-w-[12rem] flex-1">
-          <label htmlFor="channel-title" className="mb-1.5 block font-mono text-[10px] uppercase tracking-[0.14em] text-faint">
-            Nombre
-          </label>
-          <Input
-            id="channel-title"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Radio Contrapunto - Noticias"
-          />
-        </div>
-        <div>
-          <label htmlFor="channel-category" className="mb-1.5 block font-mono text-[10px] uppercase tracking-[0.14em] text-faint">
-            Destino
-          </label>
-          <select
-            id="channel-category"
-            value={category}
-            onChange={(e) => setCategory(e.target.value as YoutubeChannelCategory)}
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        {loadState === 'failed' && <div role="alert" className="flex flex-wrap items-center gap-3 px-5 py-3 text-sm">
+          No se pudieron consultar los canales.
+          <Button variant="outline" size="sm" onClick={() => void load()}>Reintentar</Button>
+        </div>}
+        <div id="add-channel" hidden={channels.length > 0 && !adding}>
+        <form onSubmit={handleAdd} className="flex flex-wrap items-end gap-2 border-b border-border bg-sunken/40 px-5 py-4">
+          <div className="min-w-[13rem] flex-1">
+            <label htmlFor="channel-id" className="mb-1.5 block text-xs font-medium text-muted-foreground">
+              Identificador o URL
+            </label>
+            <Input
+              id="channel-id"
+              value={channelId}
+              onChange={(e) => setChannelId(e.target.value)}
+              placeholder="UCVqtYvLNHvGymJFoGeRH7nw"
+              aria-invalid={formError !== null}
+              aria-describedby={formError ? 'channel-add-error' : undefined}
+              className="font-mono text-xs"
+            />
+          </div>
+          <div className="min-w-[12rem] flex-1">
+            <label htmlFor="channel-title" className="mb-1.5 block text-xs font-medium text-muted-foreground">
+              Nombre
+            </label>
+            <Input
+              id="channel-title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Radio Contrapunto - Noticias"
+            />
+          </div>
+          <div>
+            <label htmlFor="channel-category" className="mb-1.5 block text-xs font-medium text-muted-foreground">
+              Destino
+            </label>
+            <select
+              id="channel-category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value as YoutubeChannelCategory)}
+              className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              {(Object.keys(CATEGORY_LABELS) as YoutubeChannelCategory[]).map((value) => (
+                <option key={value} value={value}>
+                  {CATEGORY_LABELS[value]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <Button type="submit" disabled={saving} className="h-9 gap-2">
+            {saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+            Agregar canal
+          </Button>
+        </form>
+
+        {formError && (
+          <p
+            id="channel-add-error"
+            role="alert"
+            className="flex items-start gap-2 border-b border-destructive/25 bg-destructive/10 px-5 py-2.5 text-xs leading-relaxed text-destructive"
           >
-            {(Object.keys(CATEGORY_LABELS) as YoutubeChannelCategory[]).map((value) => (
-              <option key={value} value={value}>
-                {CATEGORY_LABELS[value]}
-              </option>
-            ))}
-          </select>
+            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span className="min-w-0 break-words">{formError}</span>
+          </p>
+        )}
         </div>
-        <Button type="submit" disabled={saving} className="h-9 gap-2">
-          {saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-          Agregar canal
-        </Button>
-      </form>
 
-      {formError && (
-        <p
-          id="channel-add-error"
-          role="alert"
-          className="flex items-start gap-2 border-b border-destructive/25 bg-destructive/10 px-5 py-2.5 text-xs leading-relaxed text-destructive"
-        >
-          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span className="min-w-0 break-words">{formError}</span>
-        </p>
-      )}
-
-      {channels.length === 0 ? (
+      {channels.length === 0 && loadState !== 'ready' ? null : channels.length === 0 ? (
         <p className="px-5 py-10 text-center text-sm text-muted-foreground">
           Todavía no hay canales. Agrega el primero y la estación lo sigue automáticamente.
         </p>

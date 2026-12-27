@@ -72,7 +72,7 @@ export function PendingList() {
       {inboxes.map(({ path, label, count }) => (
         <Link key={path} to={path} className="flex min-h-11 items-center gap-3 rounded-md px-2 text-sm hover:bg-accent">
           {label}
-          <span className="ml-auto font-mono text-primary">{count ?? 'Sin datos'}</span>
+          <span className={count ? "ml-auto font-semibold tabular-nums text-primary" : "ml-auto text-muted-foreground"}>{count ?? 'Sin datos'}</span>
           <ChevronRight className="size-4 text-faint" />
         </Link>
       ))}

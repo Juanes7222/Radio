@@ -1,23 +1,16 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { Link } from 'react-router';
-import { Ellipsis, Music, RefreshCw, SkipForward, TrendingUp, Settings2 } from 'lucide-react';
+import { ArrowUp, ArrowDown, ArrowUpRight, AudioLines, Ellipsis, RefreshCw, SkipForward, Settings2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAdminAuth } from '@/hooks/useAdminAuth';
 import { usePanelPreference, isStringList } from '@/hooks/usePanelPreference';
 import { PendingList, useInboxes } from '@/components/admin/InboxProvider';
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
-import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
+import ListenerHistoryChart from './ListenerHistoryChart';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import {
-  ChartContainer,
-  ChartLegend,
-  ChartLegendContent,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from '@/components/ui/chart';
 import { ConfirmDialog } from '@/components/ui-custom/ConfirmDialog';
 import FacebookLiveControl from '@/components/admin/FacebookLiveControl';
 import ConnectedListenersCard from '@/components/admin/ConnectedListenersCard';
@@ -27,11 +20,6 @@ import { useStationStatus, useTrackTime } from '@/hooks/useStationStatus';
 import { formatClock } from '@/lib/format';
 import { resolveArtworkUrl } from '@/lib/artwork';
 import type { ListenerDetail, ListenerHistoryPoint } from '@radio/types';
-
-const LISTENER_CHART_CONFIG = {
-  current: { label: 'Oyentes por muestra', color: 'hsl(var(--primary))' },
-  unique: { label: 'Únicos por muestra', color: 'hsl(var(--info))' },
-} satisfies ChartConfig;
 
 function PlaybackProgress() {
   const { elapsed, duration, progress } = useTrackTime();
@@ -57,6 +45,7 @@ function isUpcoming(row: unknown): row is Upcoming {
 
 function UpcomingPrograms() {
   const { getSchedule } = useAdminApi();
+  const [checkedAt, setCheckedAt] = useState(0);
   const [rows, setRows] = useState<Upcoming[] | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -65,6 +54,7 @@ function UpcomingPrograms() {
       try {
         const data = await getSchedule();
         if (disposed) return;
+        setCheckedAt(Date.now());
         setRows(data.filter(isUpcoming).filter(row => row.start_timestamp > Date.now() / 1000)
           .sort((a, b) => a.start_timestamp - b.start_timestamp).slice(0, 4));
         setFailed(false);
@@ -78,15 +68,19 @@ function UpcomingPrograms() {
   }, [getSchedule]);
   return (
     <Card>
-      <CardHeader><CardTitle className="text-base"><Link className="hover:underline" to="/admin/schedule">Próxima programación</Link></CardTitle></CardHeader>
+      <CardHeader><CardTitle className="text-base"><Link className="flex items-center justify-between gap-2 hover:underline" to="/admin/schedule">Próxima programación<ArrowUpRight className="size-4 text-faint" /></Link></CardTitle></CardHeader>
       <CardContent className="space-y-3 text-sm">
         {failed ? 'No se pudo leer la programación.' : !rows ? 'Consultando…' : rows.length === 0 ? 'Sin próximos bloques.' :
-          rows.map(row => (
-            <div key={row.start_timestamp + row.title} className="flex gap-3">
-              <span className="shrink-0 font-mono text-xs text-primary">{new Date(row.start_timestamp * 1000).toLocaleString('es-CO', {
+          rows.map((row, index) => (
+            <div key={row.start_timestamp + row.title} className="flex items-baseline gap-3">
+              <span className={`shrink-0 font-mono text-xs ${index === 0 ? "text-primary" : "text-muted-foreground"}`}>{new Date(row.start_timestamp * 1000).toLocaleString('es-CO', {
                 timeZone: 'America/Bogota', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
               })}</span>
-              <span className="break-words">{row.title}</span>
+              <div className="min-w-0 [overflow-wrap:anywhere]">
+                <p className={index === 0 ? 'font-semibold' : ''}>{row.title}</p>
+                {index === 0 && row.start_timestamp * 1000 - checkedAt < 3600000 &&
+                  <p className="text-xs text-primary">En {Math.max(1, Math.ceil((row.start_timestamp * 1000 - checkedAt) / 60000))} min</p>}
+              </div>
             </div>
           ))}
         <p className="text-xs text-faint">Hora de Bogotá</p>
@@ -99,10 +93,18 @@ export default function AdminDashboard() {
   const { user, hasPermission } = useAdminAuth();
   const inboxes = useInboxes();
   const [hidden, setHidden] = usePanelPreference('dashboard.' + user?.role, [], isStringList);
-  const widgets = ['Audiencia', 'Conectados', 'Facebook Live'];
-  if (hasPermission('schedule')) widgets.push('Programación');
-  if (inboxes.length) widgets.push('Pendientes');
-  const show = (name: string) => widgets.includes(name) && !hidden.includes(name);
+  const [order, setOrder] = usePanelPreference('dashboard.order.' + user?.role, [], isStringList);
+  const columns = [['Audiencia', 'Conectados'], ['Programación', 'Pendientes', 'Facebook Live']];
+  const rank = (name: string) => order.includes(name) ? order.indexOf(name) : order.length;
+  const groups = columns.map(group => group
+    .filter(name => name !== 'Programación' || hasPermission('schedule'))
+    .filter(name => name !== 'Pendientes' || inboxes.length)
+    .sort((a, b) => rank(a) - rank(b)));
+  const move = (group: string[], index: number, offset: number) => {
+    const next = [...group];
+    next.splice(index + offset, 0, ...next.splice(index, 1));
+    setOrder(groups.flatMap(items => items === group ? next : items));
+  };
   const sequence = useRef(0);
   const [unavailable, setUnavailable] = useState<string[]>([]);
   const { getListeners, getListenerHistory, skipCurrentTrack, restartStation } = useAdminApi();
@@ -113,6 +115,7 @@ export default function AdminDashboard() {
   } = useStationStatus();
 
   const [listeners, setListeners] = useState<ListenerDetail[]>([]);
+  const [updatedAt, setUpdatedAt] = useState(0);
   const [history, setHistory] = useState<ListenerHistoryPoint[]>([]);
   const [loading, setLoading] = useState(true);
   const [skipLoading, setSkipLoading] = useState(false);
@@ -134,7 +137,10 @@ export default function AdminDashboard() {
       if (historyRes.status === 'rejected') missing.push('historial');
       setUnavailable(missing);
       if (listData.status === 'fulfilled') setListeners(listData.value as ListenerDetail[]);
-      if (historyRes.status === 'fulfilled') setHistory(historyRes.value.rows);
+      if (historyRes.status === 'fulfilled') {
+        setHistory(historyRes.value.rows);
+        setUpdatedAt(Date.now());
+      }
 
     } finally {
       if (id === sequence.current) setLoading(false);
@@ -186,26 +192,60 @@ export default function AdminDashboard() {
   const missing = [failed && 'reproducción', !nowPlayingLoading && isOnline === null && 'señal', ...unavailable]
     .filter((item): item is string => typeof item === 'string');
   const inactive = failed || isOnline === false;
-  const secondary = show('Programación') || show('Pendientes') || show('Facebook Live');
+  const panels: Record<string, React.ReactNode> = {
+    Audiencia: <ListenerHistoryChart history={history} updatedAt={updatedAt} failed={unavailable.includes('historial')} />,
+    Conectados: unavailable.includes('oyentes conectados') ? null : (
+      loading && !listeners.length ? <p role="status">Consultando conexiones…</p>
+      : !listeners.length && (nowPlaying?.listeners?.current ?? 0) > 0 ? (
+        <section className="space-y-2 rounded-xl border border-border bg-card p-5">
+          <h2 className="font-semibold">Oyentes conectados</h2>
+          <p className="text-sm text-muted-foreground">
+            La estación registra oyentes. Aún no hay detalles de las conexiones.
+          </p>
+        </section>
+      ) : <ConnectedListenersCard listeners={listeners} onSelectListener={setSelectedListener} />
+    ),
+    Programación: <UpcomingPrograms />,
+    Pendientes: (
+      <section className="rounded-xl border border-border bg-card p-4">
+        <h2 className="mb-2 px-2 font-semibold">Pendientes</h2>
+        <PendingList />
+      </section>
+    ),
+    'Facebook Live': <FacebookLiveControl />,
+  };
+  const visible = groups.map(group => group.filter(name => !hidden.includes(name) && panels[name]));
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 [container-type:inline-size]">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">Resumen</h1>
         <div className="flex items-center gap-1">
           <Button variant="outline" size="sm" onClick={handleRefresh} disabled={loading || nowPlayingLoading}>
             <RefreshCw className={loading ? 'animate-spin' : ''} />Actualizar
           </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="Personalizar resumen"><Settings2 /></Button></DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {widgets.map(name => (
-                <DropdownMenuCheckboxItem key={name} checked={show(name)}
-                  onCheckedChange={checked => setHidden(items => checked ? items.filter(v => v !== name) : [...items, name])}>
-                  {name}
-                </DropdownMenuCheckboxItem>
+          <Popover>
+            <PopoverTrigger asChild><Button variant="ghost" size="icon" aria-label="Personalizar resumen"><Settings2 /></Button></PopoverTrigger>
+            <PopoverContent align="end" aria-label="Personalizar resumen" className="max-h-[75dvh] overflow-y-auto">
+              <p className="mb-2 font-semibold">Personalizar resumen</p>
+              {groups.map((group, column) => (
+                <fieldset key={column} className="mt-3">
+                  <legend className="mb-1 text-xs text-muted-foreground">{column ? 'Actividad' : 'Oyentes'}</legend>
+                  {group.map((name, index) => (
+                    <div key={name} className="flex items-center gap-1">
+                      <label className="flex min-h-11 flex-1 cursor-pointer items-center gap-2 text-sm">
+                        <input type="checkbox" className="size-4 accent-primary" checked={!hidden.includes(name)}
+                          onChange={() => setHidden(items => items.includes(name) ? items.filter(v => v !== name) : [...items, name])} />
+                        {name}
+                      </label>
+                      <Button variant="ghost" size="icon" aria-label={`Subir ${name}`} disabled={!index} onClick={() => move(group, index, -1)}><ArrowUp /></Button>
+                      <Button variant="ghost" size="icon" aria-label={`Bajar ${name}`} disabled={index === group.length - 1} onClick={() => move(group, index, 1)}><ArrowDown /></Button>
+                    </div>
+                  ))}
+                </fieldset>
               ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+              <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => { setOrder([]); setHidden([]); }}>Restablecer vista</Button>
+            </PopoverContent>
+          </Popover>
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="Acciones de la estación"><Ellipsis /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
@@ -219,134 +259,45 @@ export default function AdminDashboard() {
           Datos sin actualizar · {new Intl.ListFormat('es').format(missing)}. Comprueba la conexión y pulsa Actualizar.
         </p>
       )}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.75fr)_minmax(16rem,1fr)]">
-        <section className="min-w-0 rounded-xl border border-border bg-card p-5 sm:p-6" aria-label="Sonando ahora">
+      <div className="studio-monitor grid overflow-hidden rounded-xl border border-border bg-card">
+        <section className="min-w-0 p-4 sm:p-5" aria-label="Sonando ahora">
           <div className="flex items-center gap-4">
-            {dashboardArt ? <img className="size-16 rounded-lg object-cover sm:size-20" alt="" src={dashboardArt} /> :
-              <div className="grid size-16 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Music className="size-7" /></div>}
+            {dashboardArt ? <img className="size-16 shrink-0 rounded-lg object-cover sm:size-24" alt="" src={dashboardArt} /> :
+              <div className="grid size-16 shrink-0 place-items-center rounded-lg border border-border bg-sunken text-primary sm:size-24"><AudioLines className="size-8 sm:size-11" strokeWidth={1.5} /></div>}
             <div className="min-w-0">
               <p className="text-xs font-medium text-primary">{inactive ? song ? 'Última reproducción conocida' : 'Reproducción no disponible' : 'Sonando ahora'}</p>
-              <h2 className="mt-1 break-words text-xl font-semibold leading-tight sm:text-2xl">{song?.title || (nowPlayingLoading ? 'Consultando…' : 'Sin información')}</h2>
+              <h2 className="my-1 [overflow-wrap:anywhere] text-xl font-semibold leading-tight tracking-tight sm:text-2xl">{song?.title || (nowPlayingLoading ? 'Consultando…' : 'Sin información')}</h2>
               <p className="break-words text-sm text-muted-foreground">{song?.artist}</p>
               {nowPlaying?.now_playing?.is_request && <Badge variant="secondary">Solicitud</Badge>}
             </div>
           </div>
           {!live && !inactive && <PlaybackProgress />}
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <span className="min-w-0 flex-1 break-words text-sm text-muted-foreground">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <span className="min-w-0 flex-[1_1_10rem] [overflow-wrap:anywhere] text-sm text-muted-foreground">
               {!inactive && nowPlaying?.playing_next?.song?.title && <>Sigue · {nowPlaying.playing_next.song.title}</>}
             </span>
             {!live && <Button variant="outline" size="sm" disabled={failed || !song || !online || skipLoading}
               onClick={() => setConfirmAction('skip')}><SkipForward /> Saltar canción</Button>}
           </div>
         </section>
-        <section className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-sunken p-5">
+        <section className="flex flex-col justify-center gap-2 border-t border-border bg-sunken p-4 sm:gap-4 sm:p-5">
           <h2 role="status" className="flex items-center gap-2 font-medium">
             <span className={`size-2.5 rounded-full ${isOnline === false ? 'bg-destructive' : failed || !online ? 'bg-faint' : live ? 'bg-tally animate-tally' : 'bg-success'}`} />
             {signal}
           </h2>
           <dl className="grid grid-cols-2 gap-3">
-            <div><dt className="text-sm text-muted-foreground">{inactive ? 'Última muestra' : 'Oyentes ahora'}</dt><dd className="text-3xl font-semibold tabular-nums text-primary">{nowPlaying?.listeners?.current ?? '—'}</dd></div>
-            <div><dt className="text-sm text-muted-foreground">{inactive ? 'Únicos' : 'Únicos ahora'}</dt><dd className="text-3xl font-semibold tabular-nums">{nowPlaying?.listeners?.unique ?? '—'}</dd></div>
+            <div><dt className="text-sm text-muted-foreground">{inactive ? 'Última muestra' : 'Oyentes ahora'}</dt><dd className="text-2xl sm:text-3xl font-semibold tabular-nums text-primary">{nowPlaying?.listeners?.current ?? '—'}</dd></div>
+            <div><dt className="text-sm text-muted-foreground">{inactive ? 'Únicos' : 'Únicos ahora'}</dt><dd className="text-2xl sm:text-3xl font-semibold tabular-nums">{nowPlaying?.listeners?.unique ?? '—'}</dd></div>
           </dl>
-          <p className="text-xs text-faint">{receivedAt ? 'Reproducción actualizada a las ' + new Date(receivedAt).toLocaleTimeString('es-CO') : 'Esperando datos de reproducción'}</p>
+          <p className="text-xs text-faint">{receivedAt ? 'Actualizado · ' + new Date(receivedAt).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hourCycle: 'h23' }) + ' Bogotá' : 'Esperando datos de reproducción'}</p>
         </section>
       </div>
-      <div className={secondary && (show('Audiencia') || show('Conectados')) ? 'grid gap-4 xl:grid-cols-[minmax(0,1.75fr)_minmax(18rem,1fr)]' : 'grid gap-4'}>
-        {(show('Audiencia') || show('Conectados')) && <div className="min-w-0 space-y-4">
-      {/* Gráfica de oyentes */}
-      {show('Audiencia') && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-              <TrendingUp className="h-4 w-4 text-primary" />
-              Oyentes en las últimas 24 horas
-              {history.length > 0 && <Badge variant="secondary">{history.length} muestras</Badge>}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {unavailable.includes('historial') ? <p role="status">Historial no disponible.</p> : history.length === 0 ? (
-              <div className="space-y-1 py-10 text-center">
-                <p className="text-sm text-muted-foreground">Aún no hay datos de historial.</p>
-                <p className="text-xs text-faint">
-                  Se toma una muestra cada 5 minutos; la gráfica se poblará automáticamente.
-                </p>
-              </div>
-            ) : (
-              <ChartContainer config={LISTENER_CHART_CONFIG} className="aspect-auto h-72 w-full">
-                <AreaChart data={history} margin={{ left: 0, right: 0, top: 8, bottom: 0 }}>
-                  <CartesianGrid vertical={false} strokeDasharray="3 3" />
-                  <XAxis
-                    dataKey="recordedAt"
-                    tickLine={false}
-                    axisLine={false}
-                    tickMargin={8}
-                    minTickGap={32}
-                    tickFormatter={(value: string) =>
-                      new Date(value).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })
-                    }
-                  />
-                  <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={32} />
-                  <ChartTooltip
-                    cursor={false}
-                    content={
-                      <ChartTooltipContent
-                        labelFormatter={(label) =>
-                          new Date(String(label)).toLocaleString('es-CO', {
-                            day: '2-digit',
-                            month: 'short',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })
-                        }
-                      />
-                    }
-                  />
-                  <Area
-                    isAnimationActive={false}
-                    dataKey="unique"
-                    type="monotone"
-                    fill="var(--color-unique)"
-                    fillOpacity={0.12}
-                    stroke="var(--color-unique)"
-                    strokeWidth={2}
-                  />
-                  <Area
-                    isAnimationActive={false}
-                    dataKey="current"
-                    type="monotone"
-                    fill="var(--color-current)"
-                    fillOpacity={0.18}
-                    stroke="var(--color-current)"
-                    strokeWidth={2}
-                  />
-                  <ChartLegend content={<ChartLegendContent />} />
-                </AreaChart>
-              </ChartContainer>
-            )}
-          </CardContent>
-        </Card>
-      )}
-          {show('Conectados') && !unavailable.includes('oyentes conectados') && (
-            loading && !listeners.length ? <p role="status">Consultando conexiones…</p>
-              : !listeners.length && (nowPlaying?.listeners?.current ?? 0) > 0 ? (
-                <section className="space-y-2 rounded-xl border border-border bg-card p-5">
-                  <h2 className="font-semibold">Oyentes conectados</h2>
-                  <p className="text-sm text-muted-foreground">
-                    La estación registra oyentes. Aún no hay detalles de las conexiones.
-                  </p>
-                </section>
-              ) : <ConnectedListenersCard listeners={listeners} onSelectListener={setSelectedListener} />
-          )}
-        </div>}
-        {secondary && <div className="min-w-0 space-y-4">
-          {show('Programación') && <UpcomingPrograms />}
-          {show('Pendientes') && <section className="rounded-xl border border-border bg-card p-4">
-            <h2 className="mb-2 px-2 font-semibold">Pendientes</h2>
-            <PendingList />
-          </section>}
-          {show('Facebook Live') && <FacebookLiveControl />}
-        </div>}
+      <div className={visible.every(group => group.length) ? 'grid gap-4 xl:grid-cols-[minmax(0,1.75fr)_minmax(18rem,1fr)]' : 'grid gap-4'}>
+        {visible.map((group, index) => group.length > 0 && (
+          <div key={index} className="min-w-0 space-y-4">
+            {group.map(name => <div key={name}>{panels[name]}</div>)}
+          </div>
+        ))}
       </div>
       {/* Confirmaciones de acciones */}
       <ConfirmDialog

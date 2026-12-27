@@ -348,36 +348,38 @@ export default function AdminSettings() {
           </CardContent>
         </Card>
       ) : (
-        <div className='space-y-4'>
+        <div className="grid items-start gap-5 xl:grid-cols-[14rem_minmax(0,1fr)]">
           {/* Mantenimiento tiene su propia página: un interruptor con
               confirmación y una vista previa no caben en esta lista genérica. */}
-          <div className="space-y-3">
+          <div className="space-y-3 xl:sticky xl:top-20 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto xl:p-1">
             <input type="search" aria-label="Buscar ajustes" placeholder="Buscar ajustes…" value={query}
               onChange={event => setQuery(event.target.value)} className="w-full rounded-lg border border-input bg-sunken px-3 py-2 text-sm" />
-            <nav aria-label="Secciones de ajustes" className="flex flex-wrap gap-2">
+            <nav aria-label="Secciones de ajustes" className="flex flex-wrap gap-2 xl:flex-col xl:gap-1">
               {visibleSections.map(section => <a key={section.id} href={'#settings-' + section.id}
-                className="inline-flex items-center rounded-md border border-border px-3 py-2 text-sm hover:bg-accent">{section.label}</a>)}
+                className="inline-flex items-center rounded-md border border-border px-3 py-2 text-sm hover:bg-accent xl:border-transparent">{section.label}</a>)}
             </nav>
             {pending.length > 0 && <p role="status" className="text-sm text-primary">Cambios pendientes en {pending.map(section => section.label).join(', ')}</p>}
             {!visibleSections.length && <p role="status">Sin ajustes para esta búsqueda.</p>}
           </div>
-          {visibleSections.map((section) => (
-            <div id={'settings-' + section.id} key={section.id} className='space-y-4'>
-              <SettingsSectionCard
-                section={section}
-                drafts={drafts}
-                saving={busySectionId === section.id}
-                canSave={Object.keys(dirtyPatchForSection(section, drafts)).length > 0}
-                error={sectionError?.sectionId === section.id ? sectionError.message : null}
-                onDraftChange={handleDraftChange}
-                onSave={() => handleSave(section)}
-                onReset={() => setResetTargetId(section.id)}
-              />
-              {/* The keys are not catalog settings: they live in their own
-                  encrypted table, with their own endpoints and permission. */}
-              {section.id === 'voice' && <VoiceKeysCard />}
-            </div>
-          ))}
+          <div className="min-w-0 space-y-4">
+            {visibleSections.map((section) => (
+              <div id={'settings-' + section.id} key={section.id} className='space-y-4'>
+                <SettingsSectionCard
+                  section={section}
+                  drafts={drafts}
+                  saving={busySectionId === section.id}
+                  canSave={Object.keys(dirtyPatchForSection(section, drafts)).length > 0}
+                  error={sectionError?.sectionId === section.id ? sectionError.message : null}
+                  onDraftChange={handleDraftChange}
+                  onSave={() => handleSave(section)}
+                  onReset={() => setResetTargetId(section.id)}
+                />
+                {/* The keys are not catalog settings: they live in their own
+                    encrypted table, with their own endpoints and permission. */}
+                {section.id === 'voice' && <VoiceKeysCard />}
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

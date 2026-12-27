@@ -27,7 +27,6 @@ import type { LucideIcon } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { useAdminApi } from "@/hooks/useAdminApi";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
@@ -127,6 +126,8 @@ export default function AdminLogs() {
   const { token } = useAdminAuth();
   const shouldReduceMotion = useReducedMotion();
 
+  const [sourceState, setSourceState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const sourceSequence = useRef(0);
   const [sources, setSources] = useState<LogSourceMeta[]>([]);
   const [activeSource, setActiveSource] = useState<SourceId>("all");
   const [level, setLevel] = useState<LogLevel | "all">("all");
@@ -137,12 +138,28 @@ export default function AdminLogs() {
   const [hist, setHist] = useState<HistogramPoint[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const logSequence = useRef(0);
+  const [logFailed, setLogFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [live, setLive] = useState(true);
   const [selected, setSelected] = useState<LogRow | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
 
   const viewportRef = useRef<HTMLDivElement>(null);
+  const searchField = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable], [role="combobox"]')) return;
+      if (document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return;
+      if (event.key === '/') searchField.current?.focus();
+      else if (event.key.toLowerCase() === 'l') setLive(value => !value);
+      else return;
+      event.preventDefault();
+    }
+    document.addEventListener('keydown', shortcut);
+    return () => document.removeEventListener('keydown', shortcut);
+  }, []);
   const followRef = useRef(live && order === "desc");
   // Mirrored in an effect rather than during render: a ref written while
   // rendering is a side effect React may discard or double-apply. Declared
@@ -166,16 +183,20 @@ export default function AdminLogs() {
   const activeMeta = useMemo(() => sources.find((s) => s.id === activeSource) ?? null, [sources, activeSource]);
 
   const loadSources = useCallback(async () => {
+    const id = ++sourceSequence.current;
     try {
       const res = await getLogSources();
+      if (id !== sourceSequence.current) return;
+      setSourceState('ready');
       setSources(res.sources as LogSourceMeta[]);
     } catch {
-      // silent
+      if (id === sourceSequence.current) setSourceState('failed');
     }
   }, [getLogSources]);
 
   const loadLogs = useCallback(
     async (opts: { cursor?: string; append?: boolean } = {}) => {
+      const id = ++logSequence.current;
       const isMore = Boolean(opts.cursor);
       if (isMore) setLoadingMore(true);
       else setLoading(true);
@@ -188,6 +209,8 @@ export default function AdminLogs() {
           cursor: opts.cursor,
           order,
         });
+        if (logSequence.current !== id) return;
+        setLogFailed(false);
         const incoming = res.rows as LogRow[];
         setRows((prev) => (opts.append ? [...prev, ...incoming] : incoming));
         // Appends only add older rows, so the live cursor only moves on replace.
@@ -203,10 +226,14 @@ export default function AdminLogs() {
           });
         }
       } catch {
-        toast.error("No se pudieron cargar los logs");
+        if (logSequence.current !== id) return;
+        if (isMore) toast.error("No se pudieron cargar más registros.");
+        else setLogFailed(true);
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (logSequence.current === id) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     }, [getLogs, activeSource, level, search, order]);
 
@@ -366,62 +393,57 @@ export default function AdminLogs() {
     });
   };
 
+  const stationHealth = sources.find(source => source.id === 'azuracast')?.health;
+  const sourceLabel = sourceState === 'loading' ? 'Consultando fuentes…'
+    : sourceState === 'failed' ? sources.length ? 'Fuentes sin actualizar' : 'Fuentes no disponibles'
+    : stationHealth === 'ok' ? 'AzuraCast estable' : stationHealth === 'warn' ? 'Aviso en AzuraCast'
+    : stationHealth === 'error' ? 'Error en AzuraCast' : 'AzuraCast sin datos';
+
   const maxHist = Math.max(1, ...hist.map((h) => h.count));
 
   return (
     <div className="space-y-5">
-      {/* ── Header: consola de emisión ────────────────────────── */}
-      <div className="relative overflow-hidden rounded-2xl border border-border bg-card">
-        <div className="relative p-5 sm:p-6">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <h1 className="mt-1.5 flex items-center gap-3 text-2xl font-semibold tracking-tight">
-                <span className="grid h-9 w-9 place-items-center rounded-xl bg-primary text-primary-foreground">
-                  <Terminal className="h-5 w-5" />
-                </span>
-                Bitácora de emisión
-              </h1>
-              <p className="mt-1.5 max-w-[62ch] text-sm leading-relaxed text-muted-foreground">
-                Filtra por servicio y severidad o consulta los cambios realizados desde el panel.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${live ? "border-warning/25 bg-warning/10 text-warning" : "border-border bg-sunken text-faint"}`}>
-                <span className={`h-2 w-2 rounded-full ${live ? "bg-warning animate-pulse" : "bg-faint"}`} aria-hidden />
-                {live ? "SIGUIENDO" : "PAUSADO"}
-              </span>
-              <Badge variant="outline" className="rounded-full border-border bg-sunken font-mono text-xs tabular-nums">
-                {rows.length} líneas
-              </Badge>
-            </div>
-          </div>
-          <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
-            <Button size="sm" variant={search === '[AdminActivity]' ? 'secondary' : 'outline'}
-              aria-pressed={search === '[AdminActivity]'} onClick={() => {
-                const next = search === '[AdminActivity]' ? '' : '[AdminActivity]';
-                setLive(false);
-                setLevel('all');
-                setActiveSource('all');
-                setSearchInput(next);
-                setSearch(next);
-              }}>Actividad administrativa</Button>
-            <span className="inline-flex items-center gap-1.5 font-mono text-faint">
-              <Activity className="h-3.5 w-3.5" />
-              AzuraCast {sources.find((s) => s.id === "azuracast")?.health === "warn" ? "· buffer warn" : "· estable"}
-            </span>
-            <span className="text-border">·</span>
-            <span className="font-mono text-faint">{new Date().toLocaleString("es-CO", { dateStyle: "medium", timeStyle: "short" })}</span>
-            <span className="ml-auto hidden items-center gap-1.5 font-mono text-[11px] text-faint sm:flex">
-              <Eye className="h-3 w-3" /> usa <kbd className="rounded border border-border bg-sunken px-1 py-0.5">/</kbd> para buscar · <kbd className="rounded border border-border bg-sunken px-1 py-0.5">L</kbd> vivo
-            </span>
+      <header>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="font-semibold">Bitácora de emisión</h1>
+            <p className="mt-1.5 max-w-[62ch] text-sm leading-relaxed text-muted-foreground">
+              Filtra por servicio y severidad o consulta los cambios realizados desde el panel.
+            </p>
           </div>
         </div>
-      </div>
+        <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
+          <Button size="sm" variant={search === '[AdminActivity]' ? 'secondary' : 'outline'}
+            aria-pressed={search === '[AdminActivity]'} onClick={() => {
+              const next = search === '[AdminActivity]' ? '' : '[AdminActivity]';
+              setLive(false);
+              setLevel('all');
+              setActiveSource('all');
+              setSearchInput(next);
+              setSearch(next);
+            }}>Actividad administrativa</Button>
+          <span role="status" className="inline-flex items-center gap-1.5 text-muted-foreground">
+            <Activity className="size-4" />{sourceLabel}
+          </span>
+          {sourceState === 'failed' && <Button size="sm" variant="outline" onClick={() => void loadSources()}>Reintentar</Button>}
+          <span className="ml-auto hidden items-center gap-1.5 font-mono text-[11px] text-faint sm:flex">
+            <Eye className="h-3 w-3" /> usa <kbd className="rounded border border-border bg-sunken px-1 py-0.5">/</kbd> para buscar · <kbd className="rounded border border-border bg-sunken px-1 py-0.5">L</kbd> vivo
+          </span>
+        </div>
+      </header>
 
       {/* ── Layout: patchbay + deck ─────────────────────────── */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
         {/* Patchbay */}
-        <Card className="overflow-hidden self-start lg:sticky lg:top-[68px]">
+        <label className="grid gap-2 text-sm lg:hidden">
+          Fuente
+          <select className="min-h-11 w-full rounded-md border bg-card px-3" value={activeSource}
+            onChange={event => setActiveSource(event.target.value as SourceId)}>
+            <option value="all">Todas las fuentes</option>
+            {sources.map(source => <option key={source.id} value={source.id}>{source.shortLabel}</option>)}
+          </select>
+        </label>
+        <Card className="hidden gap-0 self-start overflow-hidden py-0 lg:sticky lg:top-[68px] lg:flex">
           <CardHeader className="border-b border-border bg-sunken/40 py-3">
             <CardTitle className="flex items-center gap-2 font-mono text-xs font-medium uppercase tracking-[0.14em] text-faint">
               <Layers className="h-3.5 w-3.5" />
@@ -440,9 +462,9 @@ export default function AdminLogs() {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className={`block text-sm font-semibold leading-none ${activeSource === "all" ? "text-primary" : ""}`}>Todas</span>
-                  <span className="block truncate font-mono text-[11px] text-faint">Agregado · 6 servicios</span>
+                  <span className="block truncate font-mono text-[11px] text-faint">{sources.length} servicios</span>
                 </span>
-                <span className="font-mono text-xs tabular-nums text-faint">{sources.reduce((a, s) => a + s.total, 0)}</span>
+                <span className="font-mono text-xs tabular-nums text-faint">{sourceState === 'ready' ? sources.reduce((a, s) => a + s.total, 0) : '—'}</span>
               </button>
 
               {sources.map((s) => {
@@ -483,7 +505,6 @@ export default function AdminLogs() {
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-warning/20 bg-warning/10 px-2 py-0.5 text-xs text-warning"><span className="h-1.5 w-1.5 rounded-full bg-warning" />warn</span>
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-destructive/20 bg-destructive/10 px-2 py-0.5 text-xs text-destructive"><span className="h-1.5 w-1.5 rounded-full bg-destructive" />error</span>
               </div>
-              <p className="mt-2 font-mono text-[11px] leading-relaxed text-faint">Rojo solo para error/fatal. Tally queda reservado al vivo.</p>
             </div>
           </CardContent>
         </Card>
@@ -491,18 +512,19 @@ export default function AdminLogs() {
         {/* Deck */}
         <div className="space-y-3">
           {/* Transport + filters */}
-          <Card className="overflow-hidden">
+          <Card className="overflow-hidden py-0">
             <CardContent className="space-y-3 p-3 sm:p-4">
               {/* Row 1: search + transport */}
               <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-                <form onSubmit={handleSearch} className="relative flex flex-1 items-center gap-2">
+                <form onSubmit={handleSearch} className="relative flex min-w-0 flex-1 items-center gap-2">
                   <div className="relative flex-1">
                     <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
                     <Input
+                        ref={searchField} aria-keyshortcuts="/"
                       value={searchInput}
                       onChange={(e) => setSearchInput(e.target.value)}
-                      placeholder="Filtrar por mensaje, reqId, mount… (/ para foco)"
-                      className="h-9 border-border bg-sunken pl-9 pr-9 font-mono text-sm placeholder:text-faint focus-visible:ring-primary/20"
+                      aria-label="Buscar en los registros" placeholder="Buscar…"
+                      className="h-9 border-border bg-sunken pl-9 pr-9 text-sm placeholder:text-faint focus-visible:ring-primary/20"
                       onKeyDown={(e) => {
                         if (e.key === "Escape") {
                           setSearchInput("");
@@ -521,10 +543,10 @@ export default function AdminLogs() {
                   </Button>
                 </form>
 
-                <div className="flex items-center gap-1.5">
-                  <Button variant={live ? "default" : "outline"} size="sm" onClick={() => setLive((v) => !v)} className={`rounded-full gap-1.5 ${live ? "bg-primary text-primary-foreground" : "border-border bg-card"}`} title="Seguir vivo (L)">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button variant={live ? "default" : "outline"} size="sm" onClick={() => setLive((v) => !v)} className={`rounded-full gap-1.5 ${live ? "bg-primary text-primary-foreground" : "border-border bg-card"}`} aria-keyshortcuts="L" aria-pressed={live} title="Seguir vivo (L)">
                     {live ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                    {live ? "Siguiendo" : "Pausado"}
+                    {live ? "Pausar" : "Seguir"}
                   </Button>
                   <Button variant="outline" size="sm" onClick={() => setOrder((o) => (o === "desc" ? "asc" : "desc"))} className="rounded-full border-border bg-card gap-1.5" title="Invertir orden">
                     <ArrowUpDown className="h-3.5 w-3.5" />
@@ -544,6 +566,7 @@ export default function AdminLogs() {
                     return (
                       <button
                         key={lvl}
+                        aria-pressed={active}
                         onClick={() => setLevel(lvl as LogLevel | "all")}
                         className={`rounded-full border px-2.5 py-1 font-mono text-xs font-medium transition-colors active:scale-[0.97] ${active ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground"}`}
                       >
@@ -553,7 +576,7 @@ export default function AdminLogs() {
                   })}
                 </div>
                 <span className="hidden h-4 w-px bg-border sm:block" aria-hidden />
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-sunken px-2.5 py-1 font-mono text-xs">
+                <span className="hidden items-center gap-1.5 rounded-full border border-border bg-sunken px-2.5 py-1 text-xs lg:inline-flex">
                   <span className={`h-2 w-2 rounded-full ${SOURCE_DOT[activeSource] ?? "bg-primary"}`} aria-hidden />
                   {activeMeta ? activeMeta.label : activeSource === "all" ? "Todas las fuentes" : activeSource}
                 </span>
@@ -565,10 +588,9 @@ export default function AdminLogs() {
                 <span className="ml-auto font-mono text-xs text-faint hidden sm:inline">{activeMeta ? `${activeMeta.total} eventos · último ${timeAgo(activeMeta.lastAt)}` : ""}</span>
               </div>
 
-              {/* Histogram: VU strip 60m */}
-              <div className="rounded-xl border border-border bg-sunken p-2">
+              {!logFailed && hist.length > 0 && <div className="rounded-xl border border-border bg-sunken p-2">
                 <div className="mb-1.5 flex items-center justify-between">
-                  <span className="font-mono text-[11px] uppercase tracking-widest text-faint">Densidad 60 min · barras = volumen, rojo = error</span>
+                  <span className="text-xs text-muted-foreground">Registros · 60 min</span>
                   <span className="font-mono text-[11px] tabular-nums text-faint">{hist.filter((h) => h.errors > 0).length} min con error</span>
                 </div>
                 <div className="flex h-10 items-end gap-px overflow-hidden rounded-lg bg-card/40 p-1">
@@ -577,7 +599,7 @@ export default function AdminLogs() {
                     const errPct = h.errors > 0 ? Math.max(2, Math.round((h.errors / Math.max(1, maxHist)) * 100)) : 0;
                     const tsLabel = new Date(h.ts).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
                     return (
-                      <div key={h.ts} className="group relative flex flex-1 flex-col justify-end gap-px" style={{ minWidth: 0 }}>
+                      <div key={h.ts} className="group relative flex h-full flex-1 flex-col justify-end gap-px" style={{ minWidth: 0 }}>
                         <div
                           className="w-full rounded-sm bg-border transition-colors group-hover:bg-primary/30"
                           style={{ height: `${pct}%`, opacity: h.count === 0 ? 0.15 : 0.9 }}
@@ -592,17 +614,16 @@ export default function AdminLogs() {
                     );
                   })}
                 </div>
-              </div>
+              </div>}
             </CardContent>
           </Card>
 
-          {/* Tape viewport */}
-          <Card className="overflow-hidden">
+          <Card className="gap-0 overflow-hidden py-0">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 border-b border-border bg-sunken/50 py-3">
               <CardTitle className="flex items-center gap-2 font-mono text-xs font-medium uppercase tracking-[0.14em] text-faint">
                 <Terminal className="h-3.5 w-3.5" />
-                Cinta · {activeSource === "all" ? "todas" : activeMeta?.shortLabel ?? activeSource} · {rows.length} líneas
-                {live && order === "desc" && <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 font-mono text-[11px] normal-case tracking-normal text-primary ring-1 ring-primary/15"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" /> vivo</span>}
+                {activeSource === 'all' ? 'Registros' : activeMeta?.shortLabel ?? activeSource}
+                {!loading && !logFailed && <span className="font-normal text-muted-foreground">· {rows.length} líneas</span>}
               </CardTitle>
               <Button variant="ghost" size="sm" onClick={() => void loadLogs()} className="h-7 gap-1 rounded-full text-xs">
                 Recargar
@@ -622,22 +643,6 @@ export default function AdminLogs() {
                   scrollbarColor: "hsl(var(--border)) transparent",
                 }}
               >
-                {/* left sprocket rail */}
-                <div
-                  aria-hidden
-                  className="pointer-events-none sticky left-0 top-0 z-[1] hidden h-full w-6 shrink-0 border-r border-border bg-[radial-gradient(ellipse_8px_10px_at_50%_14px,_rgba(255,255,255,0.16)_0_40%,_transparent_41%),linear-gradient(to_bottom,transparent,transparent)] sm:block"
-                  style={{
-                    backgroundRepeat: "repeat-y",
-                    backgroundSize: "100% 28px",
-                    backgroundPosition: "0 6px",
-                    float: "left",
-                    height: "100%",
-                    minHeight: "540px",
-                  }}
-                />
-                {/* scanlines overlay */}
-                <div aria-hidden className="pointer-events-none absolute inset-0 bg-[repeating-linear-gradient(to_bottom,transparent_0_2px,rgba(255,255,255,0.02)_2px_3px)]" />
-
                 <div className="relative">
                   {loading ? (
                     <div className="space-y-1 p-3">
@@ -645,11 +650,16 @@ export default function AdminLogs() {
                         <div key={i} className="h-5 animate-pulse rounded bg-muted" style={{ opacity: 1 - i * 0.07 }} />
                       ))}
                     </div>
+                  ) : logFailed ? (
+                    <div role="alert" className="grid justify-items-center gap-3 py-10 text-sm">
+                      No se pudieron cargar los registros.
+                      <Button variant="outline" size="sm" onClick={() => void loadLogs()}>Reintentar</Button>
+                    </div>
                   ) : rows.length === 0 ? (
                     <div className="grid place-items-center gap-2 px-6 py-16 text-center">
                       <Terminal className="h-8 w-8 text-faint/40" />
                       <p className="font-mono text-sm text-faint">Sin líneas para este filtro.</p>
-                      <p className="max-w-sm font-mono text-xs leading-relaxed text-faint/70">Prueba con otra severidad, otra fuente o limpia la búsqueda. La cinta sigue girando aunque no haya coincidencias.</p>
+                      <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">Cambia la fuente o el nivel de gravedad, o limpia la búsqueda.</p>
                       <Button variant="outline" size="sm" onClick={() => { setSearch(""); setSearchInput(""); setLevel("all"); }} className="mt-1 rounded-full border-border bg-muted text-faint hover:bg-accent hover:text-foreground">
                         Limpiar filtros
                       </Button>

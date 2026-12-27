@@ -67,12 +67,12 @@ export function SectionRail({ sections, activeId, onChange }: SectionRailProps) 
   };
 
   return (
-    <div className="sticky top-14 z-10 -mx-4 bg-background/95 px-4 py-2 backdrop-blur md:-mx-6 md:px-6">
+    <div className="sticky top-16 z-10 -mx-4 bg-background px-4 py-2 md:-mx-6 md:px-6">
       <div
         ref={listRef}
         role="tablist"
         aria-label="Secciones del locutor"
-        className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-sunken/70 p-1 sm:grid-cols-4"
+        className="grid grid-cols-4 gap-1 rounded-xl border border-border bg-sunken/70 p-1"
       >
         {sections.map((section, index) => {
           const active = section.id === activeId;
@@ -89,7 +89,7 @@ export function SectionRail({ sections, activeId, onChange }: SectionRailProps) 
               tabIndex={active ? 0 : -1}
               onClick={() => onChange(section.id)}
               onKeyDown={(event) => handleKeyDown(event, index)}
-              className={`group flex items-center gap-2.5 rounded-lg px-3 py-2 text-left transition-colors ${
+              className={`group flex min-w-0 flex-col items-center gap-1 rounded-lg px-1 sm:flex-row sm:gap-2 sm:px-3 py-2 text-left transition-colors ${
                 active
                   ? 'bg-primary/10 ring-1 ring-inset ring-primary/30'
                   : 'hover:bg-accent/70'
@@ -102,13 +102,13 @@ export function SectionRail({ sections, activeId, onChange }: SectionRailProps) 
 
               <span className="min-w-0 flex-1">
                 <span
-                  className={`block truncate font-mono text-[10px] font-medium uppercase tracking-[0.14em] ${
+                  className={`block text-xs font-semibold sm:text-sm ${
                     active ? 'text-primary' : 'text-muted-foreground'
                   }`}
                 >
-                  {section.label}
+                {section.id === 'plan' ? <>Plan<span className="hidden sm:inline"> de hoy</span></> : section.label}
                 </span>
-                <span className="mt-0.5 block truncate text-xs text-faint">{section.caption}</span>
+                <span className="mt-0.5 hidden xl:block text-xs text-faint">{section.caption}</span>
               </span>
 
               {/* Selection lamp, not an on-air light: steady amber, no pulse and no
@@ -116,7 +116,7 @@ export function SectionRail({ sections, activeId, onChange }: SectionRailProps) 
                   the blink the theme reserves for a live broadcast. */}
               <span
                 aria-hidden
-                className={`size-1.5 shrink-0 rounded-full transition-colors ${
+                className={`hidden size-1.5 xl:block shrink-0 rounded-full transition-colors ${
                   active ? 'bg-primary' : 'bg-border'
                 }`}
               />

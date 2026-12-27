@@ -46,11 +46,11 @@ export function OnAirStrip({ compact = false }: OnAirStripProps) {
       />
 
       <span
-        className={`shrink-0 font-mono text-[11px] font-medium uppercase tracking-[0.14em] ${
-          offline || failed ? 'text-warning' : isLive ? 'text-foreground' : 'text-faint'
+        className={`shrink-0 text-xs font-semibold ${
+          offline || failed ? 'text-warning' : isLive ? 'text-foreground' : 'text-primary'
         }`}
       >
-        {stateLabel}
+        <span className="hidden lg:inline">Estación · </span>{stateLabel}
       </span>
 
       {!compact && !offline && !failed && (
@@ -74,7 +74,7 @@ export function OnAirStrip({ compact = false }: OnAirStripProps) {
       )}
 
       {/* Song progress hairline */}
-      {!offline && !failed && !isLive && song && duration > 0 && (
+      {!compact && !offline && !failed && !isLive && song && duration > 0 && (
         <span aria-hidden className="absolute inset-x-0 bottom-0 h-px bg-border">
           <span
             className="block h-full bg-primary origin-left transition-transform duration-1000 ease-linear motion-reduce:transition-none"

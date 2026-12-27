@@ -1,5 +1,5 @@
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -126,7 +126,7 @@ function PushHistoryTable({ logs, onSelect }: { logs: PushNotificationLog[]; onS
               >
                 <TableCell className="whitespace-nowrap font-mono text-xs tabular-nums text-faint">{formatDateTime(log.createdAt)}</TableCell>
                 <TableCell className="max-w-[280px]">
-                  <p className="truncate text-sm font-medium leading-tight" title={log.title}>{log.title}</p>
+                  <button type="button" className="block w-full truncate text-left text-sm font-medium hover:underline" aria-label={`Ver envío · ${log.title}`} title={log.title}>{log.title}</button>
                   <p className="truncate text-xs text-muted-foreground" title={log.body}>{log.body}</p>
                 </TableCell>
                 <TableCell className="text-xs text-muted-foreground">{AUDIENCE_LABELS[log.audience] ?? log.audience}</TableCell>
@@ -152,6 +152,15 @@ export default function PushNotificationSection() {
   const [pickerData, setPickerData] = useState<AdminDeviceList | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState('');
+  const [pickerPage, setPickerPage] = useState(1);
+  const [pickerFailed, setPickerFailed] = useState(false);
+  const [pickerAttempt, setPickerAttempt] = useState(0);
+  const [logsFailed, setLogsFailed] = useState(false);
+  function changePickerPage(page: number) {
+    setPickerData(null);
+    setPickerFailed(false);
+    setPickerPage(page);
+  }
   const [selectedDevices, setSelectedDevices] = useState<AdminDevice[]>([]);
   const [zones, setZones] = useState<string[]>([]);
   const [campaignTitle, setCampaignTitle] = useState('');
@@ -173,20 +182,35 @@ export default function PushNotificationSection() {
 
   useEffect(() => { let c = false; getDeviceZones().then((r) => { if (!c) setZones(r.zones); }).catch(() => {}); return () => { c = true; }; }, [getDeviceZones]);
   useEffect(() => {
-    let c = false;
-    getDevices({ page: 1, limit: 100, program: pickerQuery.trim() || undefined })
-      .then((r) => { if (!c) setPickerData(r); })
-      .catch(() => {});
-    return () => { c = true; };
-  }, [getDevices, pickerQuery, pickerOpen]);
+    if (!pickerOpen) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      getDevices({ page: pickerPage, limit: 25, program: pickerQuery.trim() || undefined })
+        .then(data => { if (!cancelled) setPickerData(data); })
+        .catch(() => { if (!cancelled) setPickerFailed(true); });
+    }, 200);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [getDevices, pickerPage, pickerQuery, pickerOpen, pickerAttempt]);
 
-  const loadLogs = useCallback(async () => {
-    try {
-      const res = await getPushNotificationLogs({ page: logsPage, limit: 10 }).then((d) => ({ ok: true as const, data: d }), (): { ok: false; data: null } => ({ ok: false, data: null }));
-      if (res.ok) { setLogs(res.data.rows); setLogsTotalPages(Math.max(1, res.data.totalPages)); }
-    } finally { setLogsLoading(false); }
-  }, [getPushNotificationLogs, logsPage]);
-  useEffect(() => { void loadLogs(); }, [loadLogs]);
+  const [logsAttempt, setLogsAttempt] = useState(0);
+  function refreshLogs(page: number) {
+    setLogsPage(page);
+    setLogsLoading(true);
+    setLogsAttempt(attempt => attempt + 1);
+  }
+  useEffect(() => {
+    let cancelled = false;
+    getPushNotificationLogs({ page: logsPage, limit: 10 })
+      .then(data => {
+        if (cancelled) return;
+        setLogs(data.rows);
+        setLogsTotalPages(Math.max(1, data.totalPages));
+        setLogsFailed(false);
+      })
+      .catch(() => { if (!cancelled) setLogsFailed(true); })
+      .finally(() => { if (!cancelled) setLogsLoading(false); });
+    return () => { cancelled = true; };
+  }, [getPushNotificationLogs, logsPage, logsAttempt]);
 
   const toggleDevice = (device: AdminDevice) => setSelectedDevices((prev) => {
     const exists = prev.some((d) => d.deviceId === device.deviceId);
@@ -224,8 +248,7 @@ export default function PushNotificationSection() {
       if (r.failed > 0) toast.warning(`${r.failed} no entregadas (${r.invalidTokens} tokens inválidos)`);
       setEstimate(null);
       setSentKey(campaignKey);
-      setLogsPage(1);
-      void loadLogs();
+      refreshLogs(1);
     } catch { toast.error('Error al enviar la notificación.'); } finally { setSending(false); }
   };
 
@@ -247,20 +270,20 @@ export default function PushNotificationSection() {
         <CardContent className="space-y-5 p-5 sm:p-6">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="space-y-1.5">
-              <label className="font-mono text-xs font-medium tracking-wide text-faint">Título · máx 100</label>
-              <Input value={campaignTitle} onChange={(e) => setCampaignTitle(e.target.value)} placeholder="Ej: Invitación especial de esta noche" maxLength={100} className="border-border bg-sunken focus-visible:ring-primary/20" />
+              <label htmlFor="push-title" className="text-sm font-medium">Título · máx 100</label>
+              <Input id="push-title" value={campaignTitle} onChange={(e) => setCampaignTitle(e.target.value)} placeholder="Ej: Invitación especial de esta noche" maxLength={100} className="border-border bg-sunken focus-visible:ring-primary/20" />
             </div>
             <div className="space-y-1.5">
-              <label className="font-mono text-xs font-medium tracking-wide text-faint">Audiencia</label>
+              <label htmlFor="push-audience" className="text-sm font-medium">Audiencia</label>
               <Select value={campaignAudience} onValueChange={(v) => setCampaignAudience(v as PushAudience)}>
-                <SelectTrigger className="w-full border-border bg-sunken"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="push-audience" className="w-full border-border bg-sunken"><SelectValue /></SelectTrigger>
                 <SelectContent>{(Object.keys(AUDIENCE_LABELS) as PushAudience[]).map((a) => <SelectItem key={a} value={a}>{AUDIENCE_LABELS[a]}</SelectItem>)}</SelectContent>
               </Select>
             </div>
           </div>
           <div className="space-y-1.5">
-            <label className="font-mono text-xs font-medium tracking-wide text-faint">Mensaje · máx 500</label>
-            <Textarea value={campaignBody} onChange={(e) => setCampaignBody(e.target.value)} placeholder="Escribe el mensaje que verán en la notificación…" maxLength={500} rows={3} className="border-border bg-sunken focus-visible:ring-primary/20" />
+            <label htmlFor="push-message" className="text-sm font-medium">Mensaje · máx 500</label>
+            <Textarea id="push-message" value={campaignBody} onChange={(e) => setCampaignBody(e.target.value)} placeholder="Escribe el mensaje que verán en la notificación…" maxLength={500} rows={3} className="border-border bg-sunken focus-visible:ring-primary/20" />
             <p className="text-right font-mono text-xs text-faint">{campaignBody.length}/500</p>
           </div>
 
@@ -268,14 +291,14 @@ export default function PushNotificationSection() {
             <div className="rounded-xl border border-warning/15 bg-warning/5 px-4 py-3">
               <div className="flex flex-wrap items-center gap-2 text-sm leading-relaxed">
                 <span className="inline-flex items-center gap-1.5 font-medium"><Users className="h-3.5 w-3.5 text-warning" />{selectedDevices.length} dispositivo{selectedDevices.length !== 1 ? 's' : ''} seleccionado{selectedDevices.length !== 1 ? 's' : ''}</span>
-                <Button variant="outline" size="sm" onClick={() => setPickerOpen(true)} className="h-7 rounded-full gap-1 border-border bg-card text-xs">Elegir dispositivos</Button>
+                <Button variant="outline" size="sm" onClick={() => { changePickerPage(1); setPickerOpen(true); }} className="h-7 rounded-full gap-1 border-border bg-card text-xs">Elegir dispositivos</Button>
                 {selectedDevices.length > 0 && <Button variant="ghost" size="sm" onClick={() => setSelectedDevices([])} className="ml-auto h-7 rounded-full gap-1 text-xs"><X className="h-3 w-3" />Limpiar</Button>}
               </div>
               {selectedDevices.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {selectedDevices.map((d) => (
                     <button key={d.deviceId} onClick={() => removeDevice(d.deviceId)} className="inline-flex max-w-56 items-center gap-1 truncate rounded-full bg-card px-2.5 py-0.5 font-mono text-xs text-muted-foreground ring-1 ring-border hover:text-foreground" title={`${d.deviceId} — quitar`}>
-                      {d.deviceId.slice(0, 12)}…<X className="h-2.5 w-2.5" />
+                      …{d.deviceId.slice(-6)}<X className="h-2.5 w-2.5" />
                     </button>
                   ))}
                 </div>
@@ -284,45 +307,45 @@ export default function PushNotificationSection() {
           )}
           {campaignAudience === 'zone' && (
             <div className="space-y-2">
-              <label className="font-mono text-xs font-medium tracking-wide text-faint">Zona</label>
-              <Input value={campaignZone} onChange={(e) => setCampaignZone(e.target.value)} placeholder="Ej: Cartago, Pereira…" list="campaign-zones" className="border-border bg-sunken focus-visible:ring-primary/20" />
+              <label htmlFor="push-zone" className="text-sm font-medium">Zona</label>
+              <Input id="push-zone" value={campaignZone} onChange={(e) => setCampaignZone(e.target.value)} placeholder="Ej: Cartago, Pereira…" list="campaign-zones" className="border-border bg-sunken focus-visible:ring-primary/20" />
               <datalist id="campaign-zones">{zones.map((z) => <option key={z} value={z} />)}</datalist>
               {zones.length > 0 && <div className="flex flex-wrap gap-1.5">{zones.map((z) => <button key={z} onClick={() => setCampaignZone(z)} className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors active:scale-[0.97] ${campaignZone === z ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-muted-foreground hover:bg-accent'}`}>{z}</button>)}</div>}
             </div>
           )}
           {campaignAudience === 'platform' && (
             <div className="space-y-1.5">
-              <label className="font-mono text-xs font-medium tracking-wide text-faint">Plataforma</label>
+              <label htmlFor="push-platform" className="text-sm font-medium">Plataforma</label>
               <Select value={campaignPlatform} onValueChange={setCampaignPlatform}>
-                <SelectTrigger className="w-full border-border bg-sunken"><SelectValue placeholder="Selecciona una plataforma" /></SelectTrigger>
+                <SelectTrigger id="push-platform" className="w-full border-border bg-sunken"><SelectValue placeholder="Selecciona una plataforma" /></SelectTrigger>
                 <SelectContent>{Object.keys(PLATFORM_CONFIG).map((p) => <SelectItem key={p} value={p}><PlatformLabel platform={p} /></SelectItem>)}</SelectContent>
               </Select>
             </div>
           )}
           {campaignAudience === 'program' && (
             <div className="space-y-1.5">
-              <label className="font-mono text-xs font-medium tracking-wide text-faint">Programa suscrito</label>
-              <Input value={campaignProgram} onChange={(e) => setCampaignProgram(e.target.value)} placeholder="Ej: Amanecer con fe" className="border-border bg-sunken focus-visible:ring-primary/20" />
+              <label htmlFor="push-program" className="text-sm font-medium">Programa suscrito</label>
+              <Input id="push-program" value={campaignProgram} onChange={(e) => setCampaignProgram(e.target.value)} placeholder="Ej: Amanecer con fe" className="border-border bg-sunken focus-visible:ring-primary/20" />
               <p className="text-xs leading-relaxed text-faint">Solo los dispositivos suscritos a ese programa recibirán el push.</p>
             </div>
           )}
           {campaignAudience === 'active' && (
             <div className="space-y-1.5">
-              <label className="font-mono text-xs font-medium tracking-wide text-faint">Activos en los últimos días</label>
-              <Input type="number" min={1} max={365} value={campaignActiveDays} onChange={(e) => setCampaignActiveDays(e.target.value)} className="w-40 border-border bg-sunken focus-visible:ring-primary/20" />
+              <label htmlFor="push-days" className="text-sm font-medium">Activos en los últimos días</label>
+              <Input id="push-days" type="number" min={1} max={365} value={campaignActiveDays} onChange={(e) => setCampaignActiveDays(e.target.value)} className="w-40 border-border bg-sunken focus-visible:ring-primary/20" />
             </div>
           )}
 
           {(campaignTitle || campaignBody) && (
             <section aria-label="Vista previa de la notificación" className="max-w-md break-words rounded-xl border border-border bg-sunken p-4 text-sm">
-              <h3 className="font-semibold">{campaignTitle}</h3>
-              <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{campaignBody}</p>
+              <h3 className="font-semibold [overflow-wrap:anywhere]">{campaignTitle}</h3>
+              <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-muted-foreground">{campaignBody}</p>
             </section>
           )}
           <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
             <Button variant="outline" size="sm" onClick={() => void handlePreview()} disabled={sending} className="gap-1.5 rounded-full border-border bg-card active:scale-[0.97]"><Eye className="h-4 w-4" />Previsualizar alcance</Button>
             <Button size="sm" onClick={() => setSendConfirmOpen(true)} disabled={sending || !campaignTitle.trim() || !campaignBody.trim() || (campaignAudience === 'devices' && selectedDevices.length === 0)} className="gap-1.5 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 active:scale-[0.97] transition-transform duration-150"><Send className="h-4 w-4" />{sending ? 'Enviando…' : 'Enviar notificación'}</Button>
-            {preview !== null && <span className="rounded-full bg-info/10 px-3 py-1 font-mono text-xs tabular-nums text-info ring-1 ring-info/15">Alcance: {preview} dispositivo{preview !== 1 ? 's' : ''}</span>}
+            {preview === null ? <span className="text-sm text-muted-foreground">{AUDIENCE_LABELS[campaignAudience]} · Alcance sin calcular</span> : <span className="rounded-full bg-info/10 px-3 py-1 font-mono text-xs tabular-nums text-info ring-1 ring-info/15">Alcance: {preview} dispositivo{preview !== 1 ? 's' : ''}</span>}
           </div>
         </CardContent>
       </Card>
@@ -334,25 +357,31 @@ export default function PushNotificationSection() {
         </CardHeader>
         <CardContent className="p-0">
           {logsLoading ? <div className="space-y-2 p-4">{Array.from({ length: 3 }).map((_, i) => <div key={i} className="h-10 animate-pulse rounded-xl bg-sunken" />)}</div>
-            : <div className="p-3 sm:p-4"><PushHistoryTable logs={logs} onSelect={setSelectedLog} />{logsTotalPages > 1 && <div className="pt-3"><AdminPagination page={logsPage} totalPages={logsTotalPages} onPageChange={setLogsPage} label={`Página ${logsPage} de ${logsTotalPages}`} /></div>}</div>}
+            : logsFailed ? <div role="alert" className="flex flex-wrap items-center gap-3 p-4 text-sm">No se pudo cargar el historial.<Button variant="outline" size="sm" onClick={() => refreshLogs(logsPage)}>Reintentar</Button></div>
+            : <div className="p-3 sm:p-4"><PushHistoryTable logs={logs} onSelect={setSelectedLog} />{logsTotalPages > 1 && <div className="pt-3"><AdminPagination page={logsPage} totalPages={logsTotalPages} onPageChange={refreshLogs} label={`Página ${logsPage} de ${logsTotalPages}`} /></div>}</div>}
         </CardContent>
       </Card>
 
-      <ConfirmDialog open={sendConfirmOpen} onOpenChange={setSendConfirmOpen} title="¿Enviar esta notificación?" description={preview !== null ? `Alcance estimado de ${preview} dispositivo${preview !== 1 ? 's' : ''}. No se puede deshacer.` : 'Se enviará a la audiencia elegida. No se puede deshacer.'} confirmLabel="Enviar" loading={sending} onConfirm={() => void handleSend()} />
+      <ConfirmDialog open={sendConfirmOpen} onOpenChange={setSendConfirmOpen} title="¿Enviar esta notificación?" description={preview !== null ? `${AUDIENCE_LABELS[campaignAudience]}. Alcance estimado de ${preview} dispositivo${preview !== 1 ? 's' : ''}. No se puede deshacer.` : `${AUDIENCE_LABELS[campaignAudience]}. Alcance sin calcular. No se puede deshacer.`} confirmLabel="Enviar" loading={sending} onConfirm={() => void handleSend()} />
       <PushLogDetailDialog log={selectedLog} onClose={() => setSelectedLog(null)} />
 
       {/* Device picker */}
       <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
-        <DialogContent className="border-border bg-card">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto border-border bg-card">
           <DialogHeader>
             <DialogTitle>Elegir dispositivos</DialogTitle>
-            <DialogDescription>Busca por programa o ID y toca los dispositivos que recibirán el push.</DialogDescription>
+            <DialogDescription>Filtra por programa. La selección se conserva al cambiar de página.</DialogDescription>
           </DialogHeader>
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
-            <Input value={pickerQuery} onChange={(e) => setPickerQuery(e.target.value)} placeholder="Filtrar por programa…" className="h-9 border-border bg-sunken pl-9 focus-visible:ring-primary/20" />
+            <Input aria-label="Filtrar por programa" value={pickerQuery} onChange={(e) => { changePickerPage(1); setPickerQuery(e.target.value); }} placeholder="Filtrar por programa…" className="h-9 border-border bg-sunken pl-9 focus-visible:ring-primary/20" />
           </div>
-          {!pickerData ? (
+          {pickerFailed ? (
+            <div role="alert" className="space-y-2 text-sm">
+              <p>No se pudieron cargar los dispositivos.</p>
+              <Button size="sm" variant="outline" onClick={() => { setPickerFailed(false); setPickerAttempt(value => value + 1); }}>Reintentar</Button>
+            </div>
+          ) : !pickerData ? (
             <div className="space-y-2">{Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-10 animate-pulse rounded-lg bg-sunken" />)}</div>
           ) : pickerResults.length === 0 ? (
             <p className="py-8 text-center text-sm text-faint">No hay dispositivos con ese filtro.</p>
@@ -362,7 +391,7 @@ export default function PushNotificationSection() {
                 const selected = selectedDevices.some((d) => d.deviceId === device.deviceId);
                 return (
                   <button
-                    key={device.deviceId}
+                    key={device.deviceId} aria-pressed={selected}
                     onClick={() => toggleDevice(device)}
                     className={`flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left transition-colors ${selected ? 'border-primary/40 bg-primary/10' : 'border-border bg-sunken hover:bg-accent'}`}
                   >
@@ -378,7 +407,12 @@ export default function PushNotificationSection() {
               })}
             </div>
           )}
-          <p className="font-mono text-xs text-faint">{selectedDevices.length} seleccionados</p>
+          {pickerData && pickerData.totalPages > 1 && <AdminPagination page={pickerPage} totalPages={pickerData.totalPages}
+            onPageChange={page => page !== pickerPage && changePickerPage(page)} label={`Página ${pickerPage} de ${pickerData.totalPages}`} />}
+          <div className="flex items-center justify-between gap-2">
+            <p role="status" className="text-sm text-muted-foreground">{selectedDevices.length} seleccionados</p>
+            <Button onClick={() => setPickerOpen(false)}>Listo</Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

@@ -145,6 +145,7 @@
     /* Borders and outlines */
     --border: 220 13% 17%;
     --input: 220 13% 19%;
+    --field-edge: 218 12% 47%;
     --ring: 38 95% 62%;
 
     --radius: 0.5rem;
@@ -968,6 +969,17 @@ html:has(.admin-drawer[open]) {
   );
 }
 
+@container (min-width: 46rem) {
+  .studio-monitor {
+    grid-template-columns: minmax(0, 1.75fr) minmax(17rem, 1fr);
+  }
+  .studio-monitor > section + section {
+    border-block-start-width: 0;
+    border-inline-start-width: 1px;
+  }
+}
+
+
 /* ─── Admin data tables ───────────────────────────────────────────────
    The collapse is driven by the table's own width, not the viewport: a
    table in a narrow panel widget has to become cards just like one in a
@@ -1121,7 +1133,7 @@ html:has(.admin-drawer[open]) {
   background: hsl(var(--primary) / .3);
   color: hsl(var(--foreground));
 }
-.admin-theme :is(button, a, input, textarea, select, [tabindex]):focus-visible {
+.admin-theme :is(button, a, input, textarea, select, summary, [tabindex]):focus-visible {
   outline: 2px solid hsl(var(--ring));
   outline-offset: 2px;
 }
@@ -1154,6 +1166,73 @@ html:has(.admin-drawer[open]) {
 .admin-theme [data-slot="card"] {
   border-radius: .875rem;
   box-shadow: none;
+}
+.admin-theme [data-slot="card"].py-6 {
+  padding-block: 1.125rem;
+}
+.admin-theme [data-slot="card"].gap-6 {
+  gap: 1rem;
+}
+.admin-theme [data-slot="card-header"] {
+  min-width: 0;
+  grid-template-rows: auto;
+  grid-auto-columns: minmax(0, 1fr);
+}
+.admin-theme [data-slot="card-title"] {
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.admin-theme [data-slot="card"].py-6 > [data-slot="card-content"].pt-6:first-child {
+  padding-top: 0;
+}
+.admin-theme :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], select):not([aria-invalid="true"], :disabled, :focus-visible) {
+  border-color: hsl(var(--field-edge));
+}
+.admin-theme [data-slot="select-trigger"] {
+  max-width: 100%;
+  min-width: 0;
+}
+.admin-theme [data-slot="select-trigger"] > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.admin-theme [data-slot="button"] {
+  transition-property: color, background-color, border-color, transform;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .admin-theme [data-slot="button"]:enabled:active {
+    transform: scale(.97);
+  }
+}
+.admin-theme .responsive-table thead th {
+  font-family: inherit;
+  font-size: .8125rem;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+  color: hsl(var(--muted-foreground));
+}
+@container (width < 600px) {
+  .admin-theme .responsive-table :is(td, th) {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .admin-theme .responsive-table td {
+    flex-wrap: wrap;
+    gap: .375rem .75rem;
+  }
+  .admin-theme .responsive-table td > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .admin-theme .responsive-table td::before {
+    font-size: .75rem;
+    letter-spacing: normal;
+    text-transform: none;
+  }
 }
 .admin-theme main .transition-all {
   transition-property: color, background-color, border-color, opacity, transform;
@@ -1194,6 +1273,9 @@ html:has(.admin-drawer[open]) {
   .admin-theme :is(input, textarea, select) {
     font-size: 1rem;
   }
+  .admin-theme :is([data-slot="input"], [data-slot="select-trigger"]) {
+    min-height: 44px;
+  }
   .admin-theme main [data-slot="card-header"],
   .admin-theme main [data-slot="card-content"]:not(.p-0) {
     padding-inline: 1rem;
@@ -1210,7 +1292,7 @@ html:has(.admin-drawer[open]) {
   .admin-theme :is(.animate-pulse, .animate-tally, .animate-spin) {
     animation: none;
   }
-  .admin-theme :is(button, [data-state], .transition-transform) {
+  .admin-theme :is(button, [data-state], .transition-transform, [data-slot="button"]) {
     transition: none;
   }
 }

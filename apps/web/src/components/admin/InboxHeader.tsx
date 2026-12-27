@@ -8,20 +8,24 @@ interface Props {
   loading: boolean;
   refresh: () => void;
   description: string;
+  action?: React.ReactNode;
 }
 
-export function InboxHeader({ title, total, unread, loading, refresh, description }: Props) {
+export function InboxHeader({ title, total, unread, loading, refresh, action, description }: Props) {
   return (
-    <header className="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h1 className="text-2xl font-semibold">{title}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+    <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <div className="min-w-0 flex-1">
+        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{title}</h1>
+        <p className="mt-1 hidden text-sm text-muted-foreground sm:block">{description}</p>
+        <p className="text-sm text-muted-foreground" role="status">
+          {loading ? 'Consultando…' : total === 1 ? '1 resultado' : `${total} resultados`}
+          {!!unread && <span className="text-primary"> · {unread} sin leer</span>}
+        </p>
       </div>
-      <div className="flex flex-wrap items-center gap-3 text-sm">
-        <span role="status">{loading ? 'Consultando…' : total === 1 ? '1 resultado' : `${total} resultados`}</span>
-        {!!unread && <span className="text-primary">{unread} sin leer en la bandeja</span>}
-        <Button size="sm" variant="outline" disabled={loading} onClick={refresh}><RefreshCw />Actualizar</Button>
-      </div>
+      {action}
+      <Button size="sm" variant="outline" aria-label="Actualizar" disabled={loading} onClick={refresh}>
+        <RefreshCw className={loading ? 'motion-safe:animate-spin' : ''} /><span className="hidden md:inline">Actualizar</span>
+      </Button>
     </header>
   );
 }

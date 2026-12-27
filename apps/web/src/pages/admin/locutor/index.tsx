@@ -72,7 +72,7 @@ export default function LocutorAdminPanel() {
           className="mt-4 rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           tabIndex={0}
         >
-          {section.id === 'motor' && <StatusDashboard />}
+          {section.id === 'motor' && <StatusDashboard active={activeId === section.id} />}
           {section.id === 'plan' && (
             <div className="space-y-4">
               <AnnouncementSettings />

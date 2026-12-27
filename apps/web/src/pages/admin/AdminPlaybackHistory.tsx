@@ -204,7 +204,7 @@ export default function AdminPlaybackHistory() {
   const rows = tab === 'log' ? logRows : audioRows;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-[1_1_20rem]">
           <h1 className="text-2xl font-semibold tracking-tight">Historial de reproducción</h1>
@@ -218,8 +218,7 @@ export default function AdminPlaybackHistory() {
         </Button>
       </div>
 
-      <Card className="border-border bg-muted/60">
-        <CardContent className="p-4 flex flex-col gap-3 lg:flex-row lg:items-end">
+      <div className="flex flex-wrap items-center gap-3">
           <SegmentedControl
             label="Vista del historial"
             value={tab}
@@ -232,16 +231,73 @@ export default function AdminPlaybackHistory() {
               setPage(1);
             }}
           />
+        <div className="relative min-w-0 flex-[1_1_15rem]">
+          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
+          <Input aria-label="Buscar título o artista" type="search" value={searchInput}
+            onChange={event => setSearchInput(event.target.value)} placeholder="Título o artista" className="pl-9" maxLength={200} />
+        </div>
+      </div>
+      <details className="rounded-lg border border-border bg-card px-4">
+        <summary className="cursor-pointer py-3 text-sm font-medium [overflow-wrap:anywhere]">
+          Filtros <span className="font-normal text-muted-foreground">· {WINDOW_OPTIONS.find(option => option.value === windowDays)?.label}
+            {' · '}{playlist ?? 'Todas las playlists'}{automatedOnly && ' · Automática'}
+            {tab === 'audios' && ` · ${ORDER_OPTIONS.find(option => option.value === order)?.label}`}</span>
+        </summary>
+        <div className="grid items-end gap-3 pb-4 sm:grid-cols-2 xl:grid-cols-4">
+          <label className="flex min-w-0 flex-col gap-1">
+            <span className="text-xs font-medium text-faint">Período</span>
+            <Select value={windowDays} onValueChange={(value) => { setWindowDays(value); setPage(1); }}>
+              <SelectTrigger className="w-full min-w-0">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {WINDOW_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </label>
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end flex-1">
-            <label className="flex flex-col gap-1">
-              <span className="text-xs font-medium text-faint">Período</span>
-              <Select value={windowDays} onValueChange={(value) => { setWindowDays(value); setPage(1); }}>
-                <SelectTrigger className="w-36">
+          <label className="flex min-w-0 flex-col gap-1">
+            <span className="text-xs font-medium text-faint">Playlist</span>
+            <Select
+              value={playlist ?? 'all'}
+              onValueChange={(value) => { setPlaylist(value === 'all' ? null : value); setPage(1); }}
+            >
+              <SelectTrigger className="w-full min-w-0">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas</SelectItem>
+                {playlists.map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {value}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </label>
+          <label className="flex items-center gap-2 pb-2">
+            <input
+              type="checkbox"
+              checked={automatedOnly}
+              onChange={(event) => { setAutomatedOnly(event.target.checked); setPage(1); }}
+              className="h-4 w-4 rounded border-border accent-primary"
+            />
+            <span className="text-xs text-faint">Solo programación automática</span>
+          </label>
+
+          {tab === 'audios' && (
+            <label className="flex min-w-0 flex-col gap-1">
+              <span className="text-xs font-medium text-faint">Orden</span>
+              <Select value={order} onValueChange={(value) => { setOrder(value as PlaybackAudioOrder); setPage(1); }}>
+                <SelectTrigger className="w-full min-w-0">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {WINDOW_OPTIONS.map((option) => (
+                  {ORDER_OPTIONS.map((option) => (
                     <SelectItem key={option.value} value={option.value}>
                       {option.label}
                     </SelectItem>
@@ -249,71 +305,9 @@ export default function AdminPlaybackHistory() {
                 </SelectContent>
               </Select>
             </label>
-
-            <label className="flex flex-col gap-1">
-              <span className="text-xs font-medium text-faint">Playlist</span>
-              <Select
-                value={playlist ?? 'all'}
-                onValueChange={(value) => { setPlaylist(value === 'all' ? null : value); setPage(1); }}
-              >
-                <SelectTrigger className="w-48">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Todas</SelectItem>
-                  {playlists.map((value) => (
-                    <SelectItem key={value} value={value}>
-                      {value}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </label>
-
-            <label className="flex flex-col gap-1 flex-1">
-              <span className="text-xs font-medium text-faint">Buscar</span>
-              <div className="relative">
-                <Search className="absolute left-2.5 top-2.5 w-4 h-4 text-faint" />
-                <Input
-                  value={searchInput}
-                  onChange={(event) => setSearchInput(event.target.value)}
-                  placeholder="Título o artista"
-                  className="pl-8"
-                  maxLength={200}
-                />
-              </div>
-            </label>
-
-            <label className="flex items-center gap-2 pb-2">
-              <input
-                type="checkbox"
-                checked={automatedOnly}
-                onChange={(event) => { setAutomatedOnly(event.target.checked); setPage(1); }}
-                className="h-4 w-4 rounded border-border accent-primary"
-              />
-              <span className="text-xs text-faint">Solo programación automática</span>
-            </label>
-
-            {tab === 'audios' && (
-              <label className="flex flex-col gap-1">
-                <span className="text-xs font-medium text-faint">Orden</span>
-                <Select value={order} onValueChange={(value) => { setOrder(value as PlaybackAudioOrder); setPage(1); }}>
-                  <SelectTrigger className="w-56">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {ORDER_OPTIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </label>
-            )}
-          </div>
-        </CardContent>
-      </Card>
+          )}
+        </div>
+      </details>
 
       <Card className="border-border bg-muted/60">
         <CardHeader>

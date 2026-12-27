@@ -6,21 +6,18 @@ import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
   Heart,
-  CheckCircle2,
   RefreshCw,
-  Clock,
   Save,
   MailOpen,
-  Pencil,
+  Reply,
   Search,
   Trash2,
   Sparkles,
-  Quote,
   ArrowUpRight,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import { InboxFilters, InboxList } from '@/components/admin/InboxList';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -35,11 +32,11 @@ import { PRAYER_STATUS, type PrayerRequest, type PrayerStatus, type PrayerStatus
 
 const STATUSES = Object.values(PRAYER_STATUS);
 
-const STATUS_META: Record<PrayerStatus, { label: string; chip: string; dot: string }> = {
-  PENDIENTE: { label: 'Pendiente', chip: 'bg-warning/10 text-warning border-warning/20', dot: 'bg-warning' },
-  EN_REVISION: { label: 'En revisión', chip: 'bg-info/10 text-info border-info/20', dot: 'bg-info' },
-  RESPONDIDA: { label: 'Respondida', chip: 'bg-success/10 text-success border-success/20', dot: 'bg-success' },
-  CERRADA: { label: 'Cerrada', chip: 'bg-muted text-muted-foreground border-border', dot: 'bg-faint' },
+const STATUS_META: Record<PrayerStatus, { label: string; dot: string }> = {
+  PENDIENTE: { label: 'Pendiente', dot: 'bg-warning' },
+  EN_REVISION: { label: 'En revisión', dot: 'bg-info' },
+  RESPONDIDA: { label: 'Respondida', dot: 'bg-success' },
+  CERRADA: { label: 'Cerrada', dot: 'bg-faint' },
 };
 
 type EstadoFilter = PrayerStatus | 'all';
@@ -282,148 +279,103 @@ export default function AdminPrayerRequests() {
       : 'Aún no hay peticiones. Cuando alguien escriba, aparecerá aquí como una carta.';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       <InboxHeader title="Peticiones de oración" description="Revisa y responde las peticiones de los oyentes."
         total={total} unread={unreadCount} loading={loading} refresh={handleRefresh} />
 
       {incoming > 0 && <Button variant="outline" onClick={handleRefresh}>Ver nuevas peticiones ({incoming})</Button>}
-      {/* ── Filtros · barra de control ─────────────────────────────────────── */}
-      <Card className="overflow-hidden">
-        <CardContent className="p-4 sm:p-5">
-          <div className="flex flex-col gap-4">
-            {/* Fila superior: chips + búsqueda */}
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <InboxFilters<PrayerStatus> value={estadoFilter}
+          options={STATUSES.map(value => ({ value, label: STATUS_META[value].label, count: counts?.[value] }))}
+          onChange={value => { setEstadoFilter(value); setPage(1); }} />
+        <div className="relative min-w-0 flex-[1_1_16rem] sm:max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
+          <Input
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+              aria-label="Buscar por nombre o petición" placeholder="Nombre o petición…"
+            className="h-9 border-border bg-sunken pl-9 text-sm placeholder:text-faint focus-visible:ring-primary/20"
+          />
+        </div>
+    </div>
+
+      <div className="space-y-2">
+        <AnimatePresence>
+          {selectedIds.size > 0 && (
+            <motion.div
+              initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-sunken/80 px-3 py-2.5 backdrop-blur supports-[backdrop-filter]:bg-sunken/60"
+            >
+              <div className="flex items-center gap-3">
+                <span className="inline-flex items-center gap-2 rounded-full bg-primary px-2.5 py-1 font-mono text-xs font-semibold text-primary-foreground">
+                  {selectedIds.size}
+                </span>
+                <span className="text-sm text-muted-foreground">
+                  {selectedIds.size === 1 ? 'seleccionada' : 'seleccionadas'}
+                </span>
                 <button
                   type="button"
-                  aria-pressed={estadoFilter === 'all'} onClick={() => {
-                    setEstadoFilter('all');
-                    setPage(1);
-                  }}
-                  className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition-[transform,background-color,border-color,color] duration-150 ease-out-expo active:scale-[0.97] ${
-                    estadoFilter === 'all'
-                      ? 'border-primary/30 bg-primary text-primary-foreground shadow-sm'
-                      : 'border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground'
-                  }`}
+                  onClick={() => updateSelection(new Set())}
+                  className="font-mono text-xs text-faint underline decoration-border underline-offset-4 hover:text-foreground"
                 >
-                  Todas{counts && ` · ${Object.values(counts).reduce((sum, count) => sum + count, 0)}`}
+                  Limpiar
                 </button>
-                {STATUSES.map((status) => {
-                  const meta = STATUS_META[status];
-                  const active = estadoFilter === status;
-                  return (
-                    <button
-                      key={status}
-                      type="button" aria-pressed={active}
-                      onClick={() => {
-                        setEstadoFilter(status);
-                        setPage(1);
-                      }}
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-[transform,background-color,border-color] duration-150 active:scale-[0.97] ${
-                        active ? meta.chip : 'border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground'
-                      }`}
-                    >
-                      <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} aria-hidden />
-                      {meta.label}
-                      {counts ? ` · ${counts[status]}` : ''}
-                    </button>
-                  );
-                })}
               </div>
-              <div className="relative w-full lg:w-[320px]">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
-                <Input
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="Buscar por nombre o palabra de la oración…"
-                  className="h-9 border-border bg-sunken pl-9 text-sm placeholder:text-faint focus-visible:ring-primary/20"
-                />
-              </div>
-            </div>
-
-            {/* Barra de selección masiva — flotante, con blur */}
-            <AnimatePresence>
-              {selectedIds.size > 0 && (
-                <motion.div
-                  initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -4 }}
-                  transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-sunken/80 px-3 py-2.5 backdrop-blur supports-[backdrop-filter]:bg-sunken/60"
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleBulkRead()}
+                  disabled={bulkBusy}
+                  className="h-7 gap-1.5 rounded-full border-border bg-card text-xs active:scale-[0.97]"
                 >
-                  <div className="flex items-center gap-3">
-                    <span className="inline-flex items-center gap-2 rounded-full bg-primary px-2.5 py-1 font-mono text-xs font-semibold text-primary-foreground">
-                      {selectedIds.size}
-                    </span>
-                    <span className="text-sm text-muted-foreground">
-                      {selectedIds.size === 1 ? 'seleccionada' : 'seleccionadas'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => updateSelection(new Set())}
-                      className="font-mono text-xs text-faint underline decoration-border underline-offset-4 hover:text-foreground"
-                    >
-                      Limpiar
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void handleBulkRead()}
-                      disabled={bulkBusy}
-                      className="h-7 gap-1.5 rounded-full border-border bg-card text-xs active:scale-[0.97]"
-                    >
-                      <MailOpen className="h-3.5 w-3.5" />
-                      Marcar leídas
-                    </Button>
-                    <Select
-                      value={bulkStatusValue}
-                      onValueChange={(v) => {
-                        setBulkStatusValue(v as PrayerStatus);
-                        void handleBulkStatus(v as PrayerStatus);
-                      }}
-                      disabled={bulkBusy}
-                    >
-                      <SelectTrigger className="h-7 w-[148px] rounded-full border-border bg-card text-xs">
-                        <SelectValue placeholder="Cambiar estado…" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {STATUSES.map((s) => (
-                          <SelectItem key={s} value={s}>
-                            {STATUS_META[s].label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPendingBulkDelete(true)}
-                      disabled={bulkBusy}
-                      className="h-7 gap-1 rounded-full border-destructive/20 bg-card text-xs text-destructive hover:bg-destructive/10 hover:text-destructive active:scale-[0.97]"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Eliminar
-                    </Button>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+                  <MailOpen className="h-3.5 w-3.5" />
+                  Marcar leídas
+                </Button>
+                <Select
+                  value={bulkStatusValue}
+                  onValueChange={(v) => {
+                    setBulkStatusValue(v as PrayerStatus);
+                    void handleBulkStatus(v as PrayerStatus);
+                  }}
+                  disabled={bulkBusy}
+                >
+                  <SelectTrigger className="h-7 w-[148px] rounded-full border-border bg-card text-xs">
+                    <SelectValue placeholder="Cambiar estado…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {STATUSES.map((s) => (
+                      <SelectItem key={s} value={s}>
+                        {STATUS_META[s].label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPendingBulkDelete(true)}
+                  disabled={bulkBusy}
+                  className="h-7 gap-1 rounded-full border-destructive/20 bg-card text-xs text-destructive hover:bg-destructive/10 hover:text-destructive active:scale-[0.97]"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Eliminar
+                </Button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-            {/* Toggle seleccionar todo — siempre visible cuando hay filas */}
-            {!loading && requests.length > 0 && (
-              <label className="inline-flex cursor-pointer items-center gap-2 self-start text-xs text-muted-foreground">
-                <Checkbox checked={allOnPageSelected} onCheckedChange={toggleSelectAll} className="border-border data-[state=checked]:bg-primary data-[state=checked]:border-primary" />
-                {allOnPageSelected ? 'Deseleccionar página' : 'Seleccionar página'}
-                <span className="font-mono text-faint">· {requests.length} en esta página</span>
-              </label>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* ── Lista de cartas ─────────────────────────────────────────────────── */}
+        {!loading && requests.length > 0 && (
+          <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 self-start text-xs text-muted-foreground">
+            <Checkbox checked={allOnPageSelected} onCheckedChange={toggleSelectAll} className="border-border data-[state=checked]:bg-primary data-[state=checked]:border-primary" />
+            {allOnPageSelected ? 'Deseleccionar página' : 'Seleccionar página'}
+          </label>
+        )}
+      </div>
       {error ? (
         <Card className="border-destructive/20 bg-destructive/5">
           <CardContent className="py-10 text-center">
@@ -479,169 +431,40 @@ export default function AdminPrayerRequests() {
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-3">
-          <AnimatePresence initial={false} mode="popLayout">
-            {requests.map((req) => {
-              const meta = STATUS_META[req.estado];
-              const unread = !req.readAt;
-              return (
-                <motion.article
-                  key={req.id}
-                  layout={!shouldReduceMotion}
-                  initial={shouldReduceMotion ? false : { opacity: 0, y: 10, scale: 0.985 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.985 }}
-                  transition={
-                    shouldReduceMotion
-                      ? { duration: 0.16 }
-                      : { type: 'spring', duration: 0.2, bounce: 0.14, delay: 0 }
-                  }
-                  className={`group relative overflow-hidden rounded-2xl border bg-card text-card-foreground transition-[border-color,box-shadow,transform] duration-200 ease-out-expo hover:shadow-[0_8px_24px_hsl(var(--foreground)/0.06)] hover:border-border ${
-                    unread ? 'border-primary/20 shadow-[0_0_0_1px_hsl(var(--primary)/0.08)]' : 'border-border'
-                  } ${selectedIds.has(req.id) ? 'ring-1 ring-primary/30 border-primary/30' : ''}`}
-                >
-                  {/* filo de papel — ámbar sutil si no leída */}
-                  <span
-                    aria-hidden
-                    className={`absolute inset-y-0 left-0 w-[3px] transition-colors ${unread ? 'bg-primary/70' : 'bg-border group-hover:bg-border'}`}
-                  />
-                  {/* esquina doblada — firma */}
-                  <span
-                    aria-hidden
-                    className={`pointer-events-none absolute right-0 top-0 h-6 w-6 overflow-hidden rounded-bl-xl border-l border-b bg-sunken transition-opacity ${unread ? 'opacity-100 border-primary/15' : 'opacity-0 group-hover:opacity-60 border-border'}`}
-                    style={{
-                      clipPath: 'polygon(100% 0, 0 0, 100% 100%)',
-                      background: unread ? 'hsl(var(--primary) / 0.06)' : 'hsl(var(--surface-sunken))',
-                    }}
-                  />
-
-                  <div className="p-4 sm:p-5">
-                    {/* Cabecera de la carta */}
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex min-w-0 items-start gap-3">
-                        <Checkbox
-                          checked={selectedIds.has(req.id)}
-                          onCheckedChange={() => toggleSelected(req.id)}
-                          aria-label={`Seleccionar petición de ${req.name}`}
-                          className="mt-1 border-border data-[state=checked]:bg-primary data-[state=checked]:border-primary"
-                        />
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            {unread && (
-                              <span className="inline-flex items-center gap-1.5">
-                                <span className="h-2 w-2 animate-pulse rounded-full bg-primary shadow-[0_0_8px_hsl(var(--primary)/0.6)]" aria-hidden />
-                                <span className="sr-only">Sin leer</span>
-                              </span>
-                            )}
-                            <h3 className="truncate text-sm font-semibold tracking-tight">{req.name}</h3>
-                            <span className="hidden h-1 w-1 rounded-full bg-border sm:block" aria-hidden />
-                            <span className="inline-flex items-center gap-1 font-mono text-xs tabular-nums text-faint">
-                              <Clock className="h-3 w-3" />
-                              {timeAgo(req.createdAt, now)}
-                            </span>
-                            <Badge variant="outline" className={`rounded-full border px-2 py-0 text-[11px] font-medium ${meta.chip}`}>
-                              <span className={`mr-1 h-1.5 w-1.5 rounded-full ${meta.dot}`} aria-hidden />
-                              {meta.label}
-                            </Badge>
-                            {req.respuesta && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-[11px] font-medium text-success">
-                                <CheckCircle2 className="h-3 w-3" /> Respondida
-                              </span>
-                            )}
-                          </div>
-                          <p className="mt-1 font-mono text-xs text-faint">
-                            Recibida {new Date(req.createdAt).toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' })} ·{' '}
-                            {req.readAt ? 'Leída' : 'Sin leer'}
-                            {req.answeredAt ? ` · Respondida ${timeAgo(req.answeredAt, now)}` : ''}
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Acciones rápidas */}
-                      <div className="flex shrink-0 items-center gap-1">
-                        {unread && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => void handleMarkRead(req.id)}
-                            disabled={busyId === req.id}
-                            className="h-7 gap-1 rounded-full px-2.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground active:scale-[0.97] transition-transform duration-150"
-                          >
-                            <MailOpen className="h-3.5 w-3.5" />
-                            <span className="hidden sm:inline">Leída</span>
-                          </Button>
-                        )}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => openEditor(req)}
-                          className="h-7 gap-1 rounded-full px-2.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground active:scale-[0.97] transition-transform duration-150"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                          <span className="hidden sm:inline">Responder</span>
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setPendingDelete(req)}
-                          disabled={busyId === req.id}
-                          aria-label="Eliminar petición"
-                          className="h-7 w-7 rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive active:scale-[0.97] transition-transform duration-150"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    </div>
-
-                    {/* Cuerpo — voz humana en serif */}
-                    <div className="relative mt-3 rounded-xl bg-sunken px-4 py-4 ring-1 ring-border">
-                      <Quote className="absolute right-3 top-3 h-4 w-4 text-faint/40" aria-hidden />
-                      <p className="whitespace-pre-wrap font-serif text-[15px] leading-relaxed tracking-[-0.01em] text-foreground/90">
-                        {req.request}
-                      </p>
-                    </div>
-
-                    {/* Respuesta — si existe, como nota pastoral */}
-                    {req.respuesta && (
-                      <div className="mt-3 rounded-xl border border-success/15 bg-success/5 px-4 py-3">
-                        <p className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-widest text-success">
-                          <ArrowUpRight className="h-3 w-3" /> Respuesta enviada
-                        </p>
-                        <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-foreground/85">{req.respuesta}</p>
-                      </div>
-                    )}
-
-                    {/* Pie — cambio de estado */}
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-3">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs text-faint">Estado</span>
-                        <Select
-                          value={req.estado}
-                          onValueChange={(v) => void handleQuickStatus(req.id, v as PrayerStatus)}
-                          disabled={busyId === req.id}
-                        >
-                          <SelectTrigger className="h-7 w-[160px] rounded-full border-border bg-sunken text-xs">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {STATUSES.map((s) => (
-                              <SelectItem key={s} value={s}>
-                                {STATUS_META[s].label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <span className="font-mono text-xs tabular-nums text-faint">
-                        {timeAgo(req.createdAt, now)} · {req.answeredAt ? `respondida ${timeAgo(req.answeredAt, now)}` : 'sin respuesta'}
-                      </span>
-                    </div>
-                  </div>
-                </motion.article>
-              );
-            })}
-          </AnimatePresence>
-        </div>
+        <InboxList key={viewKey} items={requests} busy={bulkBusy}
+          onToggle={toggleSelected}
+          describe={item => ({
+            id: item.id, name: item.name, text: item.request,
+            unread: !item.readAt, selected: selectedIds.has(item.id),
+            time: timeAgo(item.createdAt, now),
+            date: new Date(item.createdAt).toLocaleString('es-CO', { timeZone: 'America/Bogota', dateStyle: 'medium', timeStyle: 'short' }),
+            status: STATUS_META[item.estado].label, dot: STATUS_META[item.estado].dot,
+          })}
+          actions={item => (
+            <>
+              <Button size="sm" className="max-sm:w-full" onClick={() => openEditor(item)} disabled={busyId === item.id}>
+                <Reply />{item.respuesta ? 'Editar respuesta' : 'Responder'}
+              </Button>
+              <Select value={item.estado} onValueChange={status => void handleQuickStatus(item.id, status as PrayerStatus)} disabled={busyId === item.id}>
+                <SelectTrigger aria-label="Estado del mensaje" className="w-auto gap-2"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {STATUSES.map(status => <SelectItem key={status} value={status}>{STATUS_META[status].label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              {!item.readAt && <Button variant="ghost" size="icon" aria-label="Marcar como leído" title="Marcar como leído"
+                onClick={() => void handleMarkRead(item.id)} disabled={busyId === item.id}><MailOpen /></Button>}
+              <Button variant="ghost" size="icon" className="ml-auto hover:text-destructive" aria-label="Eliminar petición"
+                onClick={() => setPendingDelete(item)} disabled={busyId === item.id}><Trash2 /></Button>
+            </>
+          )}
+          extra={item => item.respuesta && (
+            <div className="space-y-2 border-t border-border pt-4">
+              <p className="flex items-center gap-1 text-sm font-medium text-success"><ArrowUpRight className="size-4" />
+                Respuesta enviada {item.answeredAt && timeAgo(item.answeredAt, now)}
+              </p>
+              <p className="whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">{item.respuesta}</p>
+            </div>
+          )} />
       )}
 
       <ConfirmDialog
@@ -670,18 +493,18 @@ export default function AdminPrayerRequests() {
       <ConfirmDialog open={discard} onOpenChange={setDiscard} title="¿Descartar los cambios?" description="La respuesta y los cambios sin guardar se perderán."
         confirmLabel="Descartar" onConfirm={() => { setDiscard(false); setEditingRequest(null); }} />
       <Sheet open={editingRequest !== null} onOpenChange={open => !open && closeEditor()}>
-        <SheetContent side="right" className="flex w-full flex-col border-border bg-card p-0 sm:max-w-[520px]">
+        <SheetContent side="right" onOpenAutoFocus={event => { event.preventDefault(); document.getElementById('prayer-reply')?.focus(); }} className="flex w-full flex-col border-border bg-card p-0 sm:max-w-[520px]">
           <SheetHeader className="border-b border-border px-6 py-5 pr-10 text-left">
             <SheetTitle className="flex items-center gap-2 text-base">
               <span className="grid h-7 w-7 place-items-center rounded-md bg-primary/10">
                 <Heart className="h-4 w-4 text-primary" />
               </span>
-              Responder con cuidado
+              Responder petición
             </SheetTitle>
-            <SheetDescription className="text-sm leading-relaxed">
+            <SheetDescription className="[overflow-wrap:anywhere] text-sm leading-relaxed">
               {editingRequest ? (
                 <>
-                  Carta de <span className="font-medium text-foreground">{editingRequest.name}</span> · recibida{' '}
+                  Petición de <span className="font-medium text-foreground">{editingRequest.name}</span> · recibida{' '}
                   {timeAgo(editingRequest.createdAt, now)} · {editingRequest.readAt ? 'Leída' : 'Sin leer'}
                 </>
               ) : (
@@ -690,30 +513,26 @@ export default function AdminPrayerRequests() {
             </SheetDescription>
           </SheetHeader>
 
-          <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+            <p className="max-h-32 overflow-auto whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]" tabIndex={0}>{formRequest}</p>
             <div className="space-y-1.5">
-              <label className="font-mono text-xs font-medium tracking-wide text-faint">Nombre</label>
-              <Input
-                value={formName}
-                onChange={(e) => setFormName(e.target.value)}
-                placeholder="Nombre de la persona"
-                className="border-border bg-sunken focus-visible:ring-primary/20"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="font-mono text-xs font-medium tracking-wide text-faint">Petición original</label>
-              <Textarea
-                value={formRequest}
-                onChange={(e) => setFormRequest(e.target.value)}
+              <label htmlFor="prayer-reply" className="text-sm font-medium">Respuesta pastoral</label>
+              <Textarea id="prayer-reply"
+                value={formRespuesta}
+                onChange={(e) => setFormRespuesta(e.target.value)}
                 rows={5}
-                placeholder="Texto de la petición"
-                className="border-border bg-sunken font-serif text-[15px] leading-relaxed focus-visible:ring-primary/20"
+                placeholder="Escribe tu respuesta…"
+                className="border-border bg-sunken text-sm leading-relaxed focus-visible:ring-primary/20"
               />
+              <p className="flex items-start gap-1.5 rounded-lg bg-info/8 px-3 py-2 text-xs leading-relaxed text-muted-foreground ring-1 ring-info/15">
+                <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-info" />
+                Al guardar una respuesta nueva se enviará una notificación si la persona las tiene activadas.
+              </p>
             </div>
             <div className="space-y-1.5">
-              <label className="font-mono text-xs font-medium tracking-wide text-faint">Estado</label>
+              <label htmlFor="prayer-status" className="text-sm font-medium">Estado</label>
               <Select value={formEstado} onValueChange={(v) => setFormEstado(v as PrayerStatus)}>
-                <SelectTrigger className="w-full border-border bg-sunken">
+                <SelectTrigger id="prayer-status" className="w-full border-border bg-sunken">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -725,20 +544,28 @@ export default function AdminPrayerRequests() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5">
-              <label className="font-mono text-xs font-medium tracking-wide text-faint">Respuesta pastoral</label>
-              <Textarea
-                value={formRespuesta}
-                onChange={(e) => setFormRespuesta(e.target.value)}
-                rows={7}
-                placeholder="Escribe una respuesta breve y cercana. Se enviará como notificación si la persona la tiene activa."
-                className="border-border bg-sunken text-sm leading-relaxed focus-visible:ring-primary/20"
-              />
-              <p className="flex items-start gap-1.5 rounded-lg bg-info/8 px-3 py-2 text-xs leading-relaxed text-muted-foreground ring-1 ring-info/15">
-                <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-info" />
-                Si la petición vino desde la app móvil con notificaciones activas, guardar una respuesta nueva envía una push automática.
-              </p>
-            </div>
+            <details>
+              <summary className="cursor-pointer py-2 text-sm font-medium">Editar nombre y petición</summary>
+              <div className="space-y-1.5">
+                <label htmlFor="prayer-name" className="text-sm font-medium">Nombre</label>
+                <Input id="prayer-name"
+                  value={formName}
+                  onChange={(e) => setFormName(e.target.value)}
+                  placeholder="Nombre de la persona"
+                  className="border-border bg-sunken focus-visible:ring-primary/20"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="prayer-request" className="text-sm font-medium">Petición original</label>
+                <Textarea id="prayer-request"
+                  value={formRequest}
+                  onChange={(e) => setFormRequest(e.target.value)}
+                  rows={5}
+                  placeholder="Texto de la petición"
+                  className="border-border bg-sunken text-[15px] leading-relaxed focus-visible:ring-primary/20"
+                />
+              </div>
+            </details>
           </div>
 
           <SheetFooter className="border-t border-border px-6 py-4">
@@ -747,11 +574,11 @@ export default function AdminPrayerRequests() {
             </Button>
             <Button
               onClick={() => void handleSaveEdit()}
-              disabled={saving || !formName.trim() || !formRequest.trim()}
+              disabled={saving || !dirty || !formName.trim() || !formRequest.trim()}
               className="gap-1.5 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 active:scale-[0.97] transition-transform duration-150"
             >
               <Save className="h-3.5 w-3.5" />
-              {saving ? 'Guardando…' : 'Guardar y notificar'}
+              {saving ? 'Guardando…' : formRespuesta.trim() && formRespuesta !== (editingRequest?.respuesta ?? '') ? 'Guardar y notificar' : 'Guardar cambios'}
             </Button>
           </SheetFooter>
         </SheetContent>

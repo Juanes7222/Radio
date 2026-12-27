@@ -20,21 +20,21 @@ export default function AdminPageTabs({ sections, ariaLabel = 'Secciones de la p
   return (
     <nav
       aria-label={ariaLabel}
-      className="flex flex-wrap items-center gap-1 rounded-lg border border-border bg-sunken p-1"
+      className="flex flex-wrap items-center justify-between gap-x-2 border-b border-border sm:justify-start sm:gap-x-5"
     >
       {sections.map(({ to, label, icon: Icon }) => (
         <NavLink
           key={to}
           to={to}
           className={({ isActive }) =>
-            `flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+            `flex items-center gap-2 border-b-2 px-1 py-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
               isActive
-                ? 'bg-card text-primary shadow-sm ring-1 ring-border'
-                : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+                ? 'border-primary text-primary'
+                : 'border-transparent text-muted-foreground hover:border-input hover:text-foreground'
             }`
           }
         >
-          <Icon className="h-4 w-4 shrink-0" />
+          <Icon aria-hidden="true" className="hidden size-4 shrink-0 sm:block" />
           {label}
         </NavLink>
       ))}

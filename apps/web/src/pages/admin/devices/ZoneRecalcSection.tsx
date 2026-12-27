@@ -28,13 +28,15 @@ export default function ZoneRecalcSection({ onRecalc }: { onRecalc?: () => void 
   const [forceManual, setForceManual] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [dryRunLoading, setDryRunLoading] = useState(false);
+  const [statsFailed, setStatsFailed] = useState(false);
 
   const loadStats = useCallback(async () => {
     try {
       const s = await getZoneRecalcStats();
       setRecalcStats(s);
+      setStatsFailed(false);
     } catch {
-      toast.error('No se pudieron cargar las estadísticas de zonas');
+      setStatsFailed(true);
     }
   }, [getZoneRecalcStats]);
 
@@ -87,13 +89,14 @@ export default function ZoneRecalcSection({ onRecalc }: { onRecalc?: () => void 
             <CardTitle className="text-[15px] font-semibold tracking-tight">Recalcular zonas</CardTitle>
             <p className="text-xs leading-relaxed text-muted-foreground">Las instalaciones sin zona reciben una zona aproximada al conectarse. Las zonas manuales se conservan.</p>
           </div>
-          <Button variant="outline" size="sm" onClick={() => void loadStats()} className="ml-auto gap-1.5 rounded-full border-border bg-card">
+          <Button variant="outline" size="sm" aria-label={statsFailed ? "Reintentar" : "Actualizar zonas"} onClick={() => void loadStats()} className="ml-auto gap-1.5 rounded-full border-border bg-card">
             <RefreshCw className="h-3.5 w-3.5" />
-            Actualizar
+            {statsFailed ? 'Reintentar' : 'Actualizar'}
           </Button>
         </div>
       </CardHeader>
       <CardContent className="space-y-4 p-5 sm:p-6">
+          {statsFailed && <p role="alert" className="text-sm text-destructive">No se pudieron cargar las estadísticas. Pulsa Actualizar para reintentar.{recalcStats && ' Se muestran los datos anteriores.'}</p>}
         {recalcStats ? (
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div className="rounded-xl border border-border bg-sunken px-3 py-2.5">
@@ -114,7 +117,7 @@ export default function ZoneRecalcSection({ onRecalc }: { onRecalc?: () => void 
               <p className="font-mono text-[10px] text-faint">{recalcStats.withoutIp} sin IP</p>
             </div>
           </div>
-        ) : (
+        ) : statsFailed ? null : (
           <div className="h-20 animate-pulse rounded-xl bg-sunken" />
         )}
 
@@ -187,7 +190,7 @@ export default function ZoneRecalcSection({ onRecalc }: { onRecalc?: () => void 
                   <TableBody>
                     {recalcResult.changes.slice(0, 20).map((c) => (
                       <TableRow key={c.deviceId} className="border-border">
-                        <TableCell className="max-w-32 truncate font-mono text-xs" title={c.deviceId}>{c.deviceId.slice(0, 8)}…</TableCell>
+                        <TableCell className="max-w-32 truncate font-mono text-xs" title={c.deviceId}>…{c.deviceId.slice(-6)}</TableCell>
                         <TableCell className="text-xs">{c.oldZone ?? <span className="text-faint">—</span>}</TableCell>
                         <TableCell className="text-xs font-medium text-success">{c.newZone ?? '—'}</TableCell>
                         <TableCell className="font-mono text-xs text-faint">{c.newSource ?? '—'}</TableCell>

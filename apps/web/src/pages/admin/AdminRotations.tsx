@@ -913,13 +913,13 @@ export default function AdminRotations() {
           {rotations.map(rotation => (
             <div key={rotation.id} className="min-w-0">
               <Card className={`h-full border-border bg-muted/60 ${!rotation.active ? 'border-dashed' : ''}`}>
-                <CardHeader className="pb-2">
-                  <div className="flex items-start justify-between gap-2">
+                <CardHeader>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <Repeat className="w-4 h-4 text-primary shrink-0" />
-                      <CardTitle className="text-sm font-semibold truncate">{rotation.name}</CardTitle>
+                      <CardTitle className="text-base font-semibold">{rotation.name}</CardTitle>
                     </div>
-                    <div className="flex flex-wrap gap-1 shrink-0">
+                    <div className="flex flex-wrap gap-1">
                       <Badge variant={rotation.active ? 'default' : 'secondary'} className="text-[10px]">
                         {rotation.active ? 'Activa' : 'Inactiva'}
                       </Badge>
@@ -937,22 +937,19 @@ export default function AdminRotations() {
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  <p className="text-xs text-faint flex items-center gap-1.5">
-                    <FolderOpen className="w-3 h-3 text-faint shrink-0" />
-                    {rotation.sourceType === 'folder' ? (
-                      <span className="truncate" title={rotation.sourceFolder ?? ''}>
-                        {rotation.sourceFolder ?? 'Carpeta sin definir'}
-                      </span>
-                    ) : (
-                      <span className="truncate">
-                        {playlists.find((p) => p.id === rotation.sourcePlaylistId)?.name ?? `#${rotation.sourcePlaylistId}`}
-                      </span>
-                    )}
-                    <ArrowRight className="w-3 h-3 shrink-0" />
-                    <span className="truncate">
-                      {playlists.find((p) => p.id === rotation.targetPlaylistId)?.name ?? `#${rotation.targetPlaylistId}`}
-                    </span>
-                  </p>
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-y border-border py-3 text-sm [overflow-wrap:anywhere]">
+                    <div>
+                      <p className="mb-1 flex items-center gap-1 text-xs text-muted-foreground"><FolderOpen className="size-3" /> Origen</p>
+                      {rotation.sourceType === 'folder'
+                        ? rotation.sourceFolder ?? 'Carpeta sin definir'
+                        : playlists.find(p => p.id === rotation.sourcePlaylistId)?.name ?? `#${rotation.sourcePlaylistId}`}
+                    </div>
+                    <ArrowRight className="size-4 text-primary" />
+                    <div>
+                      <p className="mb-1 text-xs text-muted-foreground">Destino</p>
+                      {playlists.find(p => p.id === rotation.targetPlaylistId)?.name ?? `#${rotation.targetPlaylistId}`}
+                    </div>
+                  </div>
                   <div className="flex flex-wrap gap-2 text-xs text-faint">
                     <span>{rotation.itemsPerDay} audios/día</span>
                     <span>·</span>

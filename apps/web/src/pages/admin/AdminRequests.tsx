@@ -109,15 +109,16 @@ export default function AdminRequests() {
   return (
     <div className="space-y-5">
       <InboxHeader title="Solicitudes" description="AzuraCast organiza la cola. Aquí puedes descartar pedidos."
-        total={visible.length} loading={loading} refresh={handleRefresh} />
+        total={visible.length} loading={loading} refresh={handleRefresh} action={
+          <a className="inline-flex min-h-11 items-center text-sm text-primary hover:underline" href={`${AZURACAST_URL}/station/1/requests`} target="_blank" rel="noopener noreferrer">Abrir AzuraCast</a>
+        } />
       <div className="flex flex-wrap items-center gap-3">
         <input type="search" aria-label="Buscar canción o artista" placeholder="Buscar canción o artista…" value={query}
-          onChange={event => setQuery(event.target.value)} className="min-h-11 min-w-0 flex-1 rounded-md border border-input bg-sunken px-3 text-sm" />
+          onChange={event => setQuery(event.target.value)} className="min-h-11 min-w-0 flex-[1_1_17rem] rounded-md border border-input bg-sunken px-3 text-sm" />
         <select aria-label="Orden de solicitudes" value={order} onChange={event => setOrder(event.target.value as typeof order)}
-          className="min-h-11 rounded-md border border-input bg-card px-3 text-sm">
+          className="min-h-11 max-sm:w-full rounded-md border border-input bg-card px-3 text-sm">
           <option value="queue">Orden de la cola</option><option value="oldest">Más antiguas</option><option value="newest">Más recientes</option>
         </select>
-        <a className="text-sm text-primary hover:underline" href={`${AZURACAST_URL}/station/1/requests`} target="_blank" rel="noopener noreferrer">Abrir AzuraCast</a>
       </div>
       <ConfirmDialog open={!!pending} onOpenChange={open => !open && setPending(null)} title="¿Descartar la solicitud?"
         description={pending?.song.title} loading={!!actionId} confirmLabel="Descartar" onConfirm={() => pending && void handleDeny(pending.id)} />
@@ -228,7 +229,7 @@ export default function AdminRequests() {
                       </div>
 
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold leading-tight tracking-tight">{req.song.title || 'Sin título'}</p>
+                        <p className="[overflow-wrap:anywhere] text-sm font-semibold leading-tight tracking-tight">{req.song.title || 'Sin título'}</p>
                         <p className="truncate text-xs text-muted-foreground">{req.song.artist || 'Artista desconocido'}</p>
                         <div className="mt-1 flex items-center gap-2">
                           <span className="inline-flex items-center gap-1 rounded-full bg-card px-2 py-0.5 font-mono text-[11px] tabular-nums text-faint ring-1 ring-border">

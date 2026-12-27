@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { Megaphone, Pin, Trash2, Pencil, RefreshCw, Users, Layers, ShieldCheck, Clock3, Film } from "lucide-react";
+import { Megaphone, Plus, Trash2, Pencil, RefreshCw, Users, Layers, Clock3, Film } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -22,6 +22,7 @@ export default function AdminNotices() {
   const [totalPages, setTotalPages] = useState(1);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [zones, setZones] = useState<string[]>([]);
   const [editing, setEditing] = useState<AppNotice | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AppNotice | null>(null);
@@ -32,9 +33,10 @@ export default function AdminNotices() {
     try {
       const res = await getNotices({ page, limit: 12 });
       setRows(res.rows);
+      setFailed(false);
       setTotalPages(Math.max(1, res.totalPages));
     } catch {
-      toast.error("No se pudo cargar el tablón");
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -91,63 +93,24 @@ export default function AdminNotices() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="relative overflow-hidden rounded-2xl border border-border bg-card">
-        <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-primary/10 blur-2xl" />
-        <div className="relative flex flex-col gap-4 p-5 sm:p-6">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-faint">Cabina · Tablón de avisos</p>
-              <h1 className="mt-1 flex items-center gap-2 font-display text-2xl font-semibold tracking-tight">
-                <span className="grid h-8 w-8 place-items-center rounded-lg bg-primary text-primary-foreground">
-                  <Megaphone className="h-4 w-4" />
-                </span>
-                Avisos para oyentes
-              </h1>
-              <p className="mt-1.5 max-w-[64ch] text-sm leading-relaxed text-muted-foreground">
-                Un anuncio pequeño, no un pop-up agresivo. Elige ventana, frecuencia y zona. Se muestra en web y app hasta que expire o el oyente lo
-                descarte.
-              </p>
-            </div>
-            <Button onClick={openCreate} className="hidden shrink-0 gap-2 rounded-full sm:inline-flex">
-              <Pin className="h-4 w-4" />
-              Nuevo aviso
-            </Button>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-sunken px-3 py-1 font-mono text-xs">
-              <Layers className="h-3 w-3 text-faint" />
-              {rows.length} en esta página
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-success/20 bg-success/10 px-3 py-1 text-xs font-medium text-success">
-              <ShieldCheck className="h-3 w-3" />
-              Respeta no molestar
-            </span>
-            <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading} className="ml-auto gap-1.5 rounded-full">
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-              Actualizar
-            </Button>
-          </div>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Avisos para oyentes</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Programa avisos para la web y la app por fecha, frecuencia y zona.</p>
         </div>
-        <div
-          aria-hidden
-          className="absolute left-1/2 top-0 h-6 w-28 -translate-x-1/2 rounded-b-lg bg-primary/15 backdrop-blur border border-primary/10"
-          style={{ clipPath: "polygon(4% 0, 96% 0, 100% 100%, 0 100%)" }}
-        />
-      </div>
-
-      <Button onClick={openCreate} className="w-full gap-2 rounded-full sm:hidden">
-        <Pin className="h-4 w-4" />
-        Nuevo aviso
-      </Button>
-
-      {/* List */}
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
+            <RefreshCw className={loading ? "motion-safe:animate-spin" : ""} />{failed ? "Reintentar" : "Actualizar"}
+          </Button>
+          <Button size="sm" onClick={openCreate}><Plus />Nuevo aviso</Button>
+        </div>
+      </header>
       <Card className="overflow-hidden">
         <CardHeader className="border-b border-border bg-sunken/30 py-3">
           <div className="flex items-center gap-2">
             <Megaphone className="h-4 w-4 text-faint" />
             <CardTitle className="text-sm">Tablón</CardTitle>
-            <span className="ml-auto font-mono text-xs text-faint">{loading ? "Cargando…" : `${rows.length} avisos`}</span>
+            <span className="ml-auto font-mono text-xs text-faint">{failed ? "" : loading ? "Cargando…" : `${rows.length} en esta página`}</span>
           </div>
         </CardHeader>
         <CardContent className="p-3 sm:p-4">
@@ -157,14 +120,11 @@ export default function AdminNotices() {
                 <div key={i} className="h-44 animate-pulse rounded-xl bg-sunken" />
               ))}
             </div>
+          ) : failed ? (
+            <p className="py-6 text-center text-sm text-destructive" role="alert">No se pudo cargar el tablón. Pulsa Reintentar.</p>
           ) : rows.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border bg-sunken/50 px-6 py-12 text-center">
-              <p className="mx-auto max-w-sm text-sm leading-relaxed text-muted-foreground">
-                Aún no hay avisos. Crea el primero: un recordatorio de evento, un cambio de horario o una invitación breve.
-              </p>
-              <Button onClick={openCreate} className="mt-4 rounded-full">
-                Crear aviso
-              </Button>
+            <div className="px-6 py-10 text-center">
+              <p className="text-sm text-muted-foreground">Todavía no hay avisos. Usa Nuevo aviso para publicar el primero.</p>
             </div>
           ) : (
             <>

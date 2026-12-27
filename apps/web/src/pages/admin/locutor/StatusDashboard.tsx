@@ -131,7 +131,7 @@ function KeyRow({ keyStatus }: { keyStatus: TtsKeyStatus }) {
   );
 }
 
-export default function StatusDashboard() {
+export default function StatusDashboard({ active }: { active: boolean }) {
   const { getLocutorStatus, testLocutorTts } = useAdminApi();
   const [status, setStatus] = useState<LocutorStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -148,20 +148,23 @@ export default function StatusDashboard() {
   }, [getLocutorStatus]);
 
   useEffect(() => {
+    if (!active) return;
     let cancelled = false;
 
     const poll = async () => {
-      if (cancelled) return;
+      if (cancelled || document.hidden) return;
       await loadStatus();
     };
 
     void poll();
+    document.addEventListener('visibilitychange', poll);
     const interval = setInterval(() => void poll(), 30000);
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', poll);
       clearInterval(interval);
     };
-  }, [loadStatus]);
+  }, [active, loadStatus]);
 
   const handleTest = async () => {
     setTesting(true);

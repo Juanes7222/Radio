@@ -70,6 +70,7 @@ export function DjAssignments({ streamers }: { streamers: Streamer[] }) {
   const [available, setAvailable] = useState(false);
   const [rows, setRows] = useState<DjAssignment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<DjAssignment | null>(null);
   const [streamerUsername, setStreamerUsername] = useState('');
@@ -82,8 +83,8 @@ export function DjAssignments({ streamers }: { streamers: Streamer[] }) {
   const load = useCallback((silent = false) => {
     if (!silent) setLoading(true);
     getDjs()
-      .then((res) => setRows(res.assignments))
-      .catch(() => toast.error('No se pudieron consultar las asignaciones.'))
+      .then(res => { setRows(res.assignments); setFailed(false); })
+      .catch(() => setFailed(true))
       .finally(() => setLoading(false));
   }, [getDjs]);
 
@@ -177,15 +178,19 @@ export function DjAssignments({ streamers }: { streamers: Streamer[] }) {
           Vincula cada cuenta DJ con usuarios del panel y su franja semanal en hora de Bogotá.
           Solo en su franja verán habilitado el botón Transmitir.
         </p>
+        {failed && <div className="mb-3 flex flex-wrap items-center gap-3 text-sm" role="alert">
+          <p>No se pudieron consultar las asignaciones.{rows.length > 0 && ' Se muestran los datos anteriores.'}</p>
+          <Button size="sm" variant="outline" disabled={loading} onClick={() => load()}>Reintentar</Button>
+        </div>}
         <Button size="sm" variant={available ? 'secondary' : 'outline'} className="mb-3" aria-pressed={available}
           onClick={() => setAvailable(value => !value)}>En turno ({rows.filter(row => row.inSlot && row.isActive).length})</Button>
-        {available && !rows.some(row => row.inSlot && row.isActive) && <p role="status">Sin DJs activos en esta franja.</p>}
+        {!failed && available && !rows.some(row => row.inSlot && row.isActive) && <p role="status">Sin DJs activos en esta franja.</p>}
         {loading ? (
           <div className="space-y-2">
             <Skeleton className="h-10 w-full" />
             <Skeleton className="h-10 w-full" />
           </div>
-        ) : rows.length === 0 ? (
+        ) : failed && !rows.length ? null : rows.length === 0 ? (
           <p className="py-4 text-center text-sm text-faint">
             Sin asignaciones. Los DJs solo podrán transmitir con software externo hasta que los
             asignes aquí.

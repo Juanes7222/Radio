@@ -151,6 +151,8 @@ export default function AdminHealth() {
     );
   }
 
+  const healthy = overview.checks.filter(check => check.status === 'ok');
+  const incidents = overview.checks.filter(check => check.status !== 'ok');
   const aggregateLamp =
     overview.status === "ok"
       ? "bg-success"
@@ -160,42 +162,38 @@ export default function AdminHealth() {
 
   return (
     <div className="space-y-5">
-      {heading}
-      {/* The panel's faceplate: the aggregate health verdict at top-bar scale,
-          with the run action attached like any unit's action row. */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <Faceplate
-            lamp={aggregateLamp}
-            label="Centro de salud"
-            verdict={
-              <span
-                className={
-                  overview.status === "ok"
-                    ? "text-success"
-                    : overview.status === "degraded"
-                      ? "text-warning"
-                      : "text-destructive"
-                }
-              >
-                Estado {STATUS_STYLES[overview.status].label.toLowerCase()}
-              </span>
-            }
-            slots={[
-              <FaceplateReading key="checked" label="Última revisión">
-                {formatDateTime(overview.checkedAt)}
-              </FaceplateReading>,
-              <FaceplateReading key="alerts" label="Alertas abiertas">
-                {overview.openAlerts.length}
-              </FaceplateReading>,
-            ]}
-          />
-        </div>
-        <Button size="sm" className="shrink-0" onClick={handleRun} disabled={running}>
-          {running ? <RefreshCw className="mr-2 size-4 animate-spin" /> : <Activity className="mr-2 size-4" />}
+        {heading}
+        <Button size="sm" onClick={handleRun} disabled={running}>
+          {running ? <RefreshCw className="size-4 animate-spin" /> : <Activity className="size-4" />}
           Revisar ahora
         </Button>
       </div>
+      <Faceplate
+        lamp={aggregateLamp}
+        label="Centro de salud"
+        verdict={
+          <span
+            className={
+              overview.status === "ok"
+                ? "text-success"
+                : overview.status === "degraded"
+                  ? "text-warning"
+                  : "text-destructive"
+            }
+          >
+            Estado {STATUS_STYLES[overview.status].label.toLowerCase()}
+          </span>
+        }
+        slots={[
+          <FaceplateReading key="checked" label="Última revisión">
+            {formatDateTime(overview.checkedAt)}
+          </FaceplateReading>,
+          <FaceplateReading key="alerts" label="Alertas abiertas">
+            {overview.openAlerts.length}
+          </FaceplateReading>,
+        ]}
+      />
 
       {overview.openAlerts.length > 0 && (
         <Card className="border-destructive/30">
@@ -225,11 +223,19 @@ export default function AdminHealth() {
         </Card>
       )}
 
-      <div className="grid gap-3 md:grid-cols-2">
-        {[...overview.checks].sort((a, b) => Number(a.status === 'ok') - Number(b.status === 'ok')).map((check) => (
-          <CheckCard key={check.key} check={check} />
-        ))}
-      </div>
+      {incidents.length > 0 && (
+        <div className="grid gap-3 md:grid-cols-2">
+          {incidents.map(check => <CheckCard key={check.key} check={check} />)}
+        </div>
+      )}
+      {healthy.length > 0 && (
+        <details open={!incidents.length}>
+          <summary className="cursor-pointer py-3 text-sm font-semibold">Servicios en buen estado ({healthy.length})</summary>
+          <div className="grid gap-3 md:grid-cols-2">
+            {healthy.map(check => <CheckCard key={check.key} check={check} />)}
+          </div>
+        </details>
+      )}
 
       <Card>
         <CardContent className="px-4 py-3">
