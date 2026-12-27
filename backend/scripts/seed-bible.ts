@@ -1,6 +1,5 @@
 import fs from 'fs';
 import path from 'path';
-import { PrismaClient } from '@prisma/client';
 import { prisma } from '../src/infrastructure/database/prisma';
 import { PUBLISHED_TRANSLATION, STATION_TRANSLATION, parseBibleXml } from '../src/modules/bible/bibleTranslations';
 import { countVerses, isAlreadySeeded } from '../src/modules/bible/seedPlan';
@@ -82,7 +81,7 @@ async function seedBible(target: SeedTarget) {
         // that failed during a deploy (a locked database, a missing table)
         // is never retried otherwise, and the biblical search stays broken
         // until someone intervenes by hand.
-        await rebuildBibleFts(prisma);
+        await rebuildBibleFts();
         return;
       }
     }
@@ -149,13 +148,13 @@ async function seedBible(target: SeedTarget) {
 
     console.log('Seeding completed successfully!');
 
-    await rebuildBibleFts(prisma);
+    await rebuildBibleFts();
   } finally {
     await prisma.$disconnect();
   }
 }
 
-async function rebuildBibleFts(prisma: PrismaClient): Promise<void> {
+async function rebuildBibleFts(): Promise<void> {
   try {
     await prisma.$transaction([
       prisma.$executeRaw`CREATE VIRTUAL TABLE IF NOT EXISTS "bible_verse_fts" USING fts5(verse_id UNINDEXED, text, tokenize = 'unicode61')`,
