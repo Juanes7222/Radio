@@ -54,6 +54,8 @@ scraping
 **/packages/*/dist
 
 # Logs / temp
+/reports/
+/apps/mobile/fastlane/
 *.log
 *.tgz
 *.tar.gz

@@ -121,6 +121,7 @@ pids
 !.env.production
 
 # Archivos grandes / temporales
+/fastlane/
 *.tgz
 *.tar.gz
 *.zip
