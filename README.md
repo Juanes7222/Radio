@@ -121,7 +121,7 @@ The process opens two listeners: the HTTP API on `PORT` and the worker WebSocket
 │   ├── types/                @radio/types — shared types and constants
 │   ├── assets/               logos, audio beds, Bible XML (submodule)
 │   └── infisical-config/     Infisical loader
-├── worker/                   Windows worker + Electron installer (submodule)
+├── worker/                   Windows worker + NSIS installer (submodule)
 ├── scripts/                  setup, deploy, backup/restore, Nginx tree
 └── scraping/                 one-off data collection scripts (Python)
 ```
@@ -262,6 +262,8 @@ The watchdog runs every 120 seconds. Only one remediation is automatic — resta
 ### Worker nodes
 
 A worker is a Windows box running the bundled client plus `yt-dlp` and `ffmpeg`. It connects over WebSocket, reports its version and capacity, and only accepts jobs when idle. New releases are pushed from the admin panel, broadcast to connected nodes, verified by SHA-256, staged into `.pending`, and swapped in only when the node has no active job — so a release never interrupts processing.
+
+See the [Windows installer guide](worker/installer/README.md) for build, setup, and migration from the previous installer.
 
 ## Reference
 
