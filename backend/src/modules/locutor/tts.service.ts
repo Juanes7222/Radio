@@ -4,7 +4,7 @@ import { promisify } from "util";
 import path from "path";
 import { config } from "../../config";
 import { logger } from "../../shared/logger/logger";
-import { elevenLabsProvider, getElevenLabsStatus, SARAH_VOICE } from "./tts/elevenLabs.provider";
+import { elevenLabsProvider, getElevenLabsStatus, TALIA_VOICE } from "./tts/elevenLabs.provider";
 import { isKokoroReachable, kokoroProvider } from "./tts/kokoro.provider";
 import { getTextSetting } from "../settings/settings.cache";
 import {
@@ -178,7 +178,7 @@ export async function getTtsStatus(): Promise<TtsRuntimeStatus> {
   return {
     preferredProvider: preferredProviderId(null),
     lastProvider,
-    lastVoice: lastVoice === SARAH_VOICE ? "Sarah" : lastVoice,
+    lastVoice: lastVoice === TALIA_VOICE ? "Talia" : lastVoice,
     lastProviderAt: lastProviderAt ? lastProviderAt.toISOString() : null,
     fallbackCount,
     kokoroReachable: await isKokoroReachable(),

@@ -39,8 +39,8 @@ function voiceSettings() {
 }
 
 const LOG = "TtsElevenLabs";
-const SARAH_VOICE_ID = "EXAVITQu4vr4xnSDxMaL";
-export const SARAH_VOICE = `elevenlabs:${SARAH_VOICE_ID}`;
+const TALIA_VOICE_ID = "OZ0L6eISlOejga3XjDFt";
+export const TALIA_VOICE = `elevenlabs:${TALIA_VOICE_ID}`;
 const PAYMENT_RECHECK_MS = 6 * 60 * 60_000;
 const restrictedVoices = new Map<number, { voiceId: string; until: number }>();
 
@@ -188,34 +188,6 @@ function readFailureDetail(err: unknown): { httpStatus: number | null; status: s
   };
 }
 
-/**
- * Kokoro voices are the labels the announcement templates carry, so the
- * template stays valid whichever provider answers. A template with no mapping
- * falls back to the configured default voice, and a station with neither is
- * not configured for ElevenLabs at all.
- */
-function resolveVoiceId(templateVoice: string | null): string | null {
-  const current = voiceSettings();
-  const mapped =
-    templateVoice === null ? undefined : current.voiceIdByTemplateVoice[templateVoice];
-
-  return mapped || current.defaultVoiceId || null;
-}
-
-/**
- * Whether the provider is usable at all, ignoring which template voice it
- * would be. This is what the status endpoint reports, and requiring a default
- * voice there would make a station that maps only `ef_dora` look like it was
- * still on the fallback engine, which is the opposite of what it wants to see.
- */
-function isConfigured(): boolean {
-  if (pool.isEmpty) return false;
-  const current = voiceSettings();
-  return (
-    Boolean(current.defaultVoiceId) || Object.keys(current.voiceIdByTemplateVoice).length > 0
-  );
-}
-
 function clampSpeed(speed: number): number {
   if (!Number.isFinite(speed)) return 1;
   return Math.min(MAX_SPEED, Math.max(MIN_SPEED, speed));
@@ -320,44 +292,26 @@ async function handleFailure(lease: ApiKeyLease, voiceId: string, err: unknown):
 export const elevenLabsProvider: TtsProvider = {
   id: "elevenlabs",
 
-  isAvailable(templateVoice: string | null): boolean {
-    if (!isConfigured()) return false;
-    if (templateVoice !== null && !resolveVoiceId(templateVoice)) return false;
+  isAvailable(): boolean {
     return pool.availableCount() > 0;
   },
 
   async synthesize({ text, templateVoice, speed }: TtsSynthesisRequest): Promise<TtsProviderOutput> {
-    const voiceId = resolveVoiceId(templateVoice);
-
-    if (!voiceId) {
-      throw new TtsProviderConfigError(
-        "No hay una voz de ElevenLabs para esta plantilla. Configura el mapa de voces o la voz por defecto en los ajustes de voz."
-      );
-    }
-
-    try {
-      return await synthesizeWithVoice(voiceId, text, speed);
-    } catch (err) {
-      const fallbackVoiceId = voiceSettings().defaultVoiceId;
-
-      if (
-        !(err instanceof VoiceNotFoundError) ||
-        fallbackVoiceId === null ||
-        fallbackVoiceId === "" ||
-        fallbackVoiceId === voiceId
-      ) {
-        throw err;
+    const { defaultVoiceId, voiceIdByTemplateVoice } = voiceSettings();
+    const mapped = templateVoice === null ? undefined : voiceIdByTemplateVoice[templateVoice];
+    const voices = new Set([mapped, defaultVoiceId, TALIA_VOICE_ID]);
+    let missingVoice: VoiceNotFoundError | undefined;
+    for (const voiceId of voices) {
+      if (!voiceId) continue;
+      try {
+        return await synthesizeWithVoice(voiceId, text, speed);
+      } catch (error) {
+        if (!(error instanceof VoiceNotFoundError)) throw error;
+        missingVoice = error;
+        logger.warn(LOG, "ElevenLabs voice was not found", { voiceId: error.voiceId });
       }
-
-      // A stale mapping should not silence the station while a usable default
-      // is configured; the panel still reports the original failure.
-      logger.warn(LOG, "Mapped voice does not exist, trying the default one", {
-        missingVoiceId: voiceId,
-        fallbackVoiceId,
-      });
-
-      return synthesizeWithVoice(fallbackVoiceId, text, speed);
     }
+    throw missingVoice ?? new TtsProviderConfigError("No hay una voz de ElevenLabs disponible");
   },
 };
 
@@ -372,25 +326,25 @@ async function synthesizeWithVoice(
     const lease = pool.reserve();
     if (!lease) break;
 
+    const restriction = restrictedVoices.get(lease.index);
+    let selected = restriction?.voiceId === voiceId && restriction.until > Date.now()
+      ? TALIA_VOICE_ID : voiceId;
     try {
-      const restriction = restrictedVoices.get(lease.index);
-      let selected = restriction?.voiceId === voiceId && restriction.until > Date.now()
-        ? SARAH_VOICE_ID : voiceId;
       let audio: Buffer;
       try {
         audio = await requestAudio(lease, selected, text, clampSpeed(speed));
       } catch (err) {
-        if (selected === SARAH_VOICE_ID || !requiresPayment(err)) throw err;
+        if (selected === TALIA_VOICE_ID || !requiresPayment(err)) throw err;
         restrictedVoices.set(lease.index, { voiceId, until: Date.now() + PAYMENT_RECHECK_MS });
-        logger.warn(LOG, "Voice requires a paid plan, trying Sarah", { keyIndex: lease.index });
-        selected = SARAH_VOICE_ID;
+        logger.warn(LOG, "Voice requires a paid plan, trying Talia", { keyIndex: lease.index });
+        selected = TALIA_VOICE_ID;
         audio = await requestAudio(lease, selected, text, clampSpeed(speed));
       }
       if (!audio.length) throw new Error("ElevenLabs devolvió un audio vacío");
       lease.succeed();
       return { audio, voice: `elevenlabs:${selected}` };
     } catch (err) {
-      lastError = await handleFailure(lease, voiceId, err);
+      lastError = await handleFailure(lease, selected, err);
     } finally {
       lease.release();
     }
@@ -493,7 +447,7 @@ export function getElevenLabsStatus(): ElevenLabsStatus {
   }));
 
   return {
-    configured: isConfigured(),
+    configured: !pool.isEmpty,
     modelId: voiceSettings().modelId,
     keys,
     availableKeys: pool.availableCount(),

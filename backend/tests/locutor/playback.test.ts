@@ -3,6 +3,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   slot: { findFirst: vi.fn(), findMany: vi.fn(), count: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
   log: vi.fn(), used: vi.fn(), track: vi.fn(), verdict: vi.fn(), generate: vi.fn(),
+  nextScheduledStart: vi.fn(),
   publish: vi.fn(), withdraw: vi.fn(), confirm: vi.fn(), cleanup: vi.fn(),
 }));
 
@@ -16,10 +17,13 @@ vi.mock("../../src/config", () => ({ config: { locutor: { timezone: "America/Bog
 vi.mock("../../src/modules/locutor/announcementPlan.service", () => ({
   replanAnnouncements: vi.fn(), ANNOUNCEMENT_WINDOW_MS: 300000,
 }));
-vi.mock("node:timers/promises", () => ({ setTimeout: vi.fn() }));
+vi.mock("node:timers/promises", () => ({
+  setTimeout: (ms: number) => new Promise<void>((resolve) => globalThis.setTimeout(resolve, ms)),
+}));
 vi.mock("../../src/modules/locutor/liveState.service", () => ({ evaluateLiveState: mocks.verdict }));
+vi.mock("../../src/modules/locutor/freeWindows.service", () => ({ nextScheduledStart: mocks.nextScheduledStart }));
 vi.mock("../../src/modules/locutor/audioGeneration.service", () => ({ generateOrReuseAudio: mocks.generate }));
-vi.mock("../../src/modules/locutor/tts/elevenLabs.provider", () => ({ SARAH_VOICE: "elevenlabs:sarah" }));
+vi.mock("../../src/modules/locutor/tts/elevenLabs.provider", () => ({ TALIA_VOICE: "elevenlabs:talia" }));
 vi.mock("../../src/modules/locutor/tts.service", () => ({}));
 vi.mock("../../src/modules/settings/settings.cache", () => ({
   getBooleanSetting: () => true, getTextSetting: () => "America/Bogota",
@@ -30,7 +34,7 @@ vi.mock("../../src/modules/locutor/settings.service", () => ({
 }));
 vi.mock("../../src/modules/locutor/liquidsoap.service", async (original) => ({
   ...await original<typeof import("../../src/modules/locutor/liquidsoap.service")>(),
-  currentTrack: mocks.track,
+  readBridgeState: mocks.track,
   prepareNotice: () => ({ id: "notice", durationMs: 7000, cleanup: mocks.cleanup }),
   publishNotice: mocks.publish, withdrawNotice: mocks.withdraw, confirmedAt: mocks.confirm,
 }));
@@ -40,8 +44,11 @@ import { pollSlots } from "../../src/modules/locutor/playback.job";
 describe("automatic clock delivery", () => {
   const now = Date.parse("2026-12-17T20:59:55Z");
   const music = {
-    track: String(now), playlist: 7, remainingMs: 18000, measuredAt: now, bufferMs: 2000, live: false,
+    track: String(now), playlist: 7, remainingMs: 18000, measuredAt: now, bufferMs: 2000,
   };
+  const bridge = { kind: "music", track: music };
+  const offline = { kind: "unavailable", detail: "Falta state.json" };
+  const live = { kind: "live", detail: "Hay un DJ al aire" };
   beforeEach(() => {
     vi.resetAllMocks();
     vi.useFakeTimers();
@@ -51,7 +58,8 @@ describe("automatic clock delivery", () => {
     mocks.slot.findMany.mockResolvedValue([]);
     mocks.slot.count.mockResolvedValue(0);
     mocks.verdict.mockResolvedValue({ allowed: true });
-    mocks.track.mockResolvedValue(music);
+    mocks.track.mockResolvedValue(bridge);
+    mocks.nextScheduledStart.mockImplementation((_from, until) => Promise.resolve(until));
     mocks.generate.mockResolvedValue({ audioId: "audio", textRendered: "Son las cuatro en punto.", provider: "elevenlabs" });
   });
   afterEach(() => { vi.useRealTimers(); });
@@ -84,14 +92,39 @@ describe("automatic clock delivery", () => {
 
   it("cancels when a program starts during synthesis", async () => {
     mocks.verdict.mockResolvedValueOnce({ allowed: true }).mockResolvedValueOnce({ allowed: false, detail: "Programa" });
-    await pollSlots();
+    const run = pollSlots();
+    await vi.advanceTimersByTimeAsync(300_000);
+    await run;
     expect(mocks.publish).not.toHaveBeenCalled();
     expect(mocks.cleanup).toHaveBeenCalledOnce();
   });
 
+  it("waits for fresh Liquidsoap state and for a DJ or a program to finish", async () => {
+    mocks.track.mockResolvedValueOnce(offline).mockResolvedValueOnce(live);
+    mocks.verdict.mockResolvedValueOnce({ allowed: false, detail: "Programa" });
+    mocks.confirm.mockResolvedValue(new Date(now + 20000));
+    const run = pollSlots();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await run;
+    expect(mocks.generate).toHaveBeenCalledOnce();
+    expect(mocks.publish).toHaveBeenCalledOnce();
+    expect(mocks.used).toHaveBeenCalledOnce();
+  });
+
+  it("holds the notice if a program starts before it would finish", async () => {
+    mocks.nextScheduledStart.mockResolvedValue(now + 24_000);
+    const run = pollSlots();
+    await vi.advanceTimersByTimeAsync(300_000);
+    await run;
+    expect(mocks.publish).not.toHaveBeenCalled();
+    expect(mocks.log).toHaveBeenCalledWith({
+      data: expect.objectContaining({ detail: "No hay espacio para el aviso antes del próximo programa" }),
+    });
+  });
+
   it("never counts an unconfirmed offer as played", async () => {
-    mocks.confirm.mockImplementation(() => { vi.setSystemTime(now + 90000); return null; });
-    mocks.track.mockResolvedValueOnce(music).mockResolvedValueOnce(music).mockResolvedValueOnce(null);
+    mocks.confirm.mockResolvedValue(null);
+    mocks.track.mockResolvedValueOnce(bridge).mockResolvedValueOnce(bridge).mockResolvedValueOnce(offline);
     const run = pollSlots();
     await vi.advanceTimersByTimeAsync(5000);
     await run;
@@ -100,10 +133,12 @@ describe("automatic clock delivery", () => {
     expect(mocks.log).toHaveBeenCalledWith({ data: expect.objectContaining({ outcome: "skipped" }) });
   });
 
-  it.each([null, { ...music, live: true }, { ...music, remainingMs: 400_000 }])(
+  it.each([offline, live, { kind: "music", track: { ...music, remainingMs: 400_000 } }])(
     "avoids synthesis without an eligible music transition", async (state) => {
       mocks.track.mockResolvedValue(state);
-      await pollSlots();
+      const run = pollSlots();
+      await vi.advanceTimersByTimeAsync(300_000);
+      await run;
       expect(mocks.generate).not.toHaveBeenCalled();
       expect(mocks.publish).not.toHaveBeenCalled();
     }
