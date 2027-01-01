@@ -7,16 +7,20 @@ import { getStationDayStart, getStationTime } from "../../shared/utils/date";
 import { ANNOUNCEMENT_WINDOW_MS, replanAnnouncements } from "./announcementPlan.service";
 import { generateOrReuseAudio } from "./audioGeneration.service";
 import { getGroupForHour } from "./timeSlotPlanner.service";
-import { SARAH_VOICE } from "./tts/elevenLabs.provider";
+import { TALIA_VOICE } from "./tts/elevenLabs.provider";
 import { getBooleanSetting, getTextSetting } from "../settings/settings.cache";
 import { evaluateLiveState } from "./liveState.service";
+import { nextScheduledStart } from "./freeWindows.service";
 import { getAnnouncementPolicy, getSettings } from "./settings.service";
 import {
-  confirmedAt, currentTrack, prepareNotice, publishNotice, selectionWindow, withdrawNotice,
+  confirmedAt, readBridgeState, prepareNotice, publishNotice, selectionWindow, withdrawNotice,
   type TrackState,
 } from "./liquidsoap.service";
 
 const PREPARE_MS = 65_000;
+const TRACK_POLL_MS = 2_000;
+const STATION_RECHECK_MS = 6_000;
+const MIN_PREPARE_MS = 2_500;
 let planning: Promise<number> | null = null;
 let busy = false;
 
@@ -42,6 +46,8 @@ type Result =
   | { status: "skipped" | "failed"; reason: string }
   | { status: "played"; reason: string; playedAt: Date; audioId: string; durationMs: number };
 
+type TransitionResult = Result | { status: "retry"; reason: string };
+
 function skip(reason: string): Result {
   return { status: "skipped", reason };
 }
@@ -59,8 +65,8 @@ async function waitForConfirmation(id: string, state: TrackState, stop: number):
   while (Date.now() < timeout) {
     const played = await confirmedAt(id);
     if (played) return played;
-    const track = await currentTrack();
-    if (!track || track.track !== state.track || track.live || !getBooleanSetting("announcements.enabled")) {
+    const bridge = await readBridgeState();
+    if (bridge.kind !== "music" || bridge.track.track !== state.track || !getBooleanSetting("announcements.enabled")) {
       await withdrawNotice(id);
       // A selected notice can still be crossing the output buffer.
       await sleep(state.bufferMs + 2000);
@@ -71,10 +77,7 @@ async function waitForConfirmation(id: string, state: TrackState, stop: number):
   return confirmedAt(id);
 }
 
-async function tryTransition(state: TrackState, targetMs: number, deadline: number): Promise<Result | null> {
-  const verdict = await checkMusic(state);
-  if (!verdict.allowed) return skip(verdict.detail);
-
+async function tryTransition(state: TrackState, targetMs: number, deadline: number): Promise<TransitionResult> {
   const target = getStationTime(new Date(targetMs));
   const settings = await getSettings();
   if (!settings.enabled) return skip("Deshabilitado desde el panel");
@@ -103,23 +106,39 @@ async function tryTransition(state: TrackState, targetMs: number, deadline: numb
 
   const notice = await prepareNotice(audio, settings);
   try {
-    const window = selectionWindow(targetMs, notice.durationMs, state.bufferMs, deadline);
-    if (!window || Date.now() >= window.stop * 1000) return null;
+    const expired = { status: "retry", reason: "La transición cambió mientras se preparaba el aviso" } as const;
+    const proposed = selectionWindow(targetMs, notice.durationMs, state.bufferMs, deadline);
+    if (!proposed || Date.now() >= proposed.stop * 1000) return expired;
 
-    const finalCheck = await checkMusic(state);
-    if (!finalCheck.allowed) return skip(finalCheck.detail);
-    const current = await currentTrack();
-    if (!current || current.live || !getBooleanSetting("announcements.enabled")) return skip("Emisión no disponible");
+    const [finalCheck, cutoff] = await Promise.all([
+      checkMusic(state),
+      nextScheduledStart(Date.now(), Math.min(deadline, proposed.start * 1000 + 60_000))
+        .catch(() => null),
+    ]);
+    if (!finalCheck.allowed) return { status: "retry", reason: finalCheck.detail };
+    if (cutoff === null) return { status: "retry", reason: "No se pudo confirmar el horario del próximo programa" };
+    const bridge = await readBridgeState();
+    if (bridge.kind !== "music") return { status: "retry", reason: bridge.detail };
+    if (!getBooleanSetting("announcements.enabled")) return skip("Deshabilitado desde el panel");
+    const current = bridge.track;
     if (current.track !== state.track || current.playlist !== state.playlist ||
-        current.bufferMs !== state.bufferMs || Date.now() >= window.stop * 1000) return null;
+        current.bufferMs !== state.bufferMs) return expired;
 
     const decisionMs = current.measuredAt + current.remainingMs;
-    if (decisionMs < window.start * 1000 || decisionMs >= window.stop * 1000) return null;
+    if (Date.now() >= proposed.stop * 1000 || decisionMs < proposed.start * 1000 ||
+        decisionMs >= proposed.stop * 1000) return expired;
+    const window = selectionWindow(targetMs, notice.durationMs, state.bufferMs, cutoff);
+    if (!window || decisionMs >= window.stop * 1000) {
+      return { status: "retry", reason: "No hay espacio para el aviso antes del próximo programa" };
+    }
     await publishNotice(notice, state.track, window);
     const playedAt = await waitForConfirmation(notice.id, state, window.stop);
     if (!playedAt) return skip("Liquidsoap no confirmó el aviso dentro del minuto previsto");
+    if (Math.floor(playedAt.getTime() / 60_000) !== Math.floor(targetMs / 60_000)) {
+      return { status: "failed", reason: "Liquidsoap confirmó el aviso fuera del minuto anunciado" };
+    }
     const engine = audio.provider === "elevenlabs"
-      ? (audio.voice === SARAH_VOICE ? "ElevenLabs (Sarah)" : "ElevenLabs")
+      ? (audio.voice === TALIA_VOICE ? "ElevenLabs (Talia)" : "ElevenLabs")
       : "Kokoro";
     return {
       status: "played", playedAt, durationMs: notice.durationMs, audioId: audio.audioId,
@@ -133,32 +152,49 @@ async function tryTransition(state: TrackState, targetMs: number, deadline: numb
 
 async function runSlot(slot: AnnouncementSlot): Promise<Result> {
   const deadline = slot.plannedFor.getTime() + ANNOUNCEMENT_WINDOW_MS;
-  const attempted = new Set<string>();
   const policy = getAnnouncementPolicy();
+  let attemptedTrack: string | null = null;
+  let nextStationCheck = 0;
+  let reason = "Sin transición segura antes de vencer el aviso";
+
   while (Date.now() < deadline) {
     if (!getBooleanSetting("announcements.enabled")) return skip("Deshabilitado desde el panel");
-    const state = await currentTrack();
-    if (!state) return skip("Sin datos recientes de Liquidsoap o pista sin identificar");
-    if (state.live) return skip("Hay una transmisión en vivo");
+    const bridge = await readBridgeState();
+    if (bridge.kind !== "music") {
+      reason = bridge.detail;
+      await sleep(TRACK_POLL_MS);
+      continue;
+    }
+    const state = bridge.track;
     const decisionMs = state.measuredAt + state.remainingMs;
     const targetMs = decisionMs + state.bufferMs;
     const target = getStationTime(new Date(targetMs));
-    if (targetMs >= deadline || target.dayKey !== slot.planDate ||
-        target.hour < policy.activeFromHour || target.hour >= policy.activeToHour) {
-      return skip("La canción termina fuera de la ventana de cinco minutos");
-    }
-
-    if (state.remainingMs <= PREPARE_MS && state.remainingMs > 2500 && !attempted.has(state.track)) {
-      attempted.add(state.track);
+    const inSlot = targetMs < deadline && target.dayKey === slot.planDate &&
+      target.hour >= policy.activeFromHour && target.hour < policy.activeToHour;
+    if (!inSlot) {
+      reason = "La pista termina fuera de la ventana del aviso";
+    } else if (decisionMs - Date.now() > MIN_PREPARE_MS && decisionMs - Date.now() <= PREPARE_MS &&
+               state.track !== attemptedTrack && Date.now() >= nextStationCheck) {
       const window = selectionWindow(targetMs, 6000, state.bufferMs, deadline);
       if (window && decisionMs >= window.start * 1000 && decisionMs < window.stop * 1000) {
-        const result = await tryTransition(state, targetMs, deadline);
-        if (result) return result;
+        const verdict = await checkMusic(state);
+        nextStationCheck = Date.now() + STATION_RECHECK_MS;
+        if (verdict.allowed && decisionMs - Date.now() > MIN_PREPARE_MS) {
+          attemptedTrack = state.track;
+          const result = await tryTransition(state, targetMs, deadline);
+          if (result.status !== "retry") return result;
+          reason = result.reason;
+        } else {
+          reason = verdict.allowed ? "El final de la pista quedó demasiado cerca" : verdict.detail;
+        }
+      } else {
+        reason = "El aviso completo no cabe en el minuto previsto";
       }
     }
-    await sleep(2000);
+    const remainingSlotMs = deadline - Date.now();
+    if (remainingSlotMs > 0) await sleep(Math.min(TRACK_POLL_MS, remainingSlotMs));
   }
-  return skip("Sin transición segura antes de vencer el aviso");
+  return skip(reason);
 }
 
 async function settle(slot: AnnouncementSlot, result: Result): Promise<void> {

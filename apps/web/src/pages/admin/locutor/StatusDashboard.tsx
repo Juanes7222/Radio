@@ -234,7 +234,7 @@ export default function StatusDashboard({ active }: { active: boolean }) {
             </FaceplateReading>,
             <FaceplateReading key="balance" label="Última síntesis">
               {tts.lastProvider ? PROVIDER_LABELS[tts.lastProvider] : '—'}
-              {tts.lastVoice === 'Sarah' && ' · Sarah'}
+              {tts.lastVoice === 'Talia' && ' · Talia'}
             </FaceplateReading>,
           ]}
         />

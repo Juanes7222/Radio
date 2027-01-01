@@ -5,7 +5,7 @@ import { getSettings, toPublicSettings, updateSettings } from "./settings.servic
 import { buildPlan, getDayAnalysis } from "./announcementPlan.service";
 import { evaluateLiveState, fetchScheduledPlaylistNames } from "./liveState.service";
 import { rescheduleAnnouncements } from "./playback.job";
-import { currentTrack } from "./liquidsoap.service";
+import { readBridgeState } from "./liquidsoap.service";
 import { logger } from "../../shared/logger/logger";
 import { getStationTime } from "../../shared/utils/date";
 
@@ -41,21 +41,23 @@ router.put("/settings", async (req: Request, res: Response) => {
  * ahora. Es la pantalla que explica por qué una hora no sonó.
  */
 router.get("/live-state", async (_req: Request, res: Response) => {
-  const track = await currentTrack();
+  const bridge = await readBridgeState();
   const verdict = await evaluateLiveState({
     respectLiveStreamer: true,
     respectScheduledPrograms: true,
-    playlistId: track?.playlist,
+    playlistId: bridge.kind === "music" ? bridge.track.playlist : undefined,
   });
   const analysis = await getDayAnalysis();
+  const showBridgeIssue = bridge.kind === "live" ||
+    (bridge.kind === "unavailable" && (verdict.reason === "ok" || verdict.reason === "unknown"));
 
   res.json({
-    wouldAnnounceNow: !!track && !track.live && verdict.allowed,
-    reason: !track ? "unknown" : track.live ? "live_streamer" : verdict.reason,
-    detail: !track ? "Sin pista confirmada por Liquidsoap" : verdict.detail,
+    wouldAnnounceNow: bridge.kind === "music" && verdict.allowed,
+    reason: showBridgeIssue ? (bridge.kind === "live" ? "live_streamer" : "unknown") : verdict.reason,
+    detail: showBridgeIssue ? bridge.detail : verdict.detail,
     liveStreamer: verdict.liveStreamer,
     playingPlaylist: verdict.playingPlaylist,
-    degraded: verdict.degraded,
+    degraded: bridge.kind === "unavailable" || verdict.degraded,
     scheduledProgram: analysis.currentProgram,
     stationTime: {
       dayKey: analysis.dayKey,

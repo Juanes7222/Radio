@@ -79,13 +79,28 @@ async function fetchDaySchedule(date: Date): Promise<AzuraScheduleItem[] | null>
       params: { start: start.toISOString(), end: end.toISOString() },
     });
 
-    return Array.isArray(data) ? (data as AzuraScheduleItem[]) : [];
+    return Array.isArray(data) ? (data as AzuraScheduleItem[]) : null;
   } catch (err) {
     logger.warn("ScheduleAnalyzer", "Failed to fetch station schedule", {
       error: err instanceof Error ? err.message : String(err),
     });
     return null;
   }
+}
+
+/** Keep an imminent program's scheduled start clear even before it appears in now playing. */
+export async function nextScheduledStart(fromMs: number, untilMs: number): Promise<number> {
+  const schedule = await fetchDaySchedule(new Date(fromMs));
+  if (!schedule) throw new Error("No se pudo confirmar el horario del próximo programa");
+  let cutoff = untilMs;
+  for (const item of schedule) {
+    if (!item || !Number.isFinite(item.start_timestamp)) {
+      throw new Error("AzuraCast devolvió un horario de programas inválido");
+    }
+    const startMs = item.start_timestamp * 1000;
+    if (startMs >= fromMs && startMs < cutoff) cutoff = startMs;
+  }
+  return cutoff;
 }
 
 /**

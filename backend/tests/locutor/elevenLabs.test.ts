@@ -16,6 +16,7 @@ const settings = vi.hoisted(() => ({
   transientCooldownMinutes: 2,
   subscriptionCacheMinutes: 1,
 }));
+const voiceOverrides = vi.hoisted(() => new Map<string, string>());
 
 vi.mock("../../src/config", () => ({
   config: { locutor: {
@@ -40,7 +41,7 @@ vi.mock("../../src/modules/settings/settings.cache", () => {
   };
 
   return {
-    getTextSetting: (key: string) => text[key] ?? "",
+    getTextSetting: (key: string) => voiceOverrides.get(key) ?? text[key] ?? "",
     getNumberSetting: (key: string) => numbers[key] ?? 0,
   };
 });
@@ -53,18 +54,34 @@ function apiFailure(status: number, code: string) {
 }
 
 beforeEach(() => vi.resetModules());
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  voiceOverrides.clear();
+  vi.restoreAllMocks();
+});
 
-it("uses Sarah on the same key when the selected voice needs a paid plan", async () => {
+it("keeps ElevenLabs available when keys exist without a voice map or default", async () => {
+  voiceOverrides.set("voice.voiceMap", "");
+  voiceOverrides.set("voice.defaultVoiceId", "");
+  const { preferredProviderId } = await import("../../src/modules/locutor/tts.service");
+  const { elevenLabsProvider, TALIA_VOICE } = await import("../../src/modules/locutor/tts/elevenLabs.provider");
+  const post = vi.spyOn(axios, "post").mockResolvedValueOnce({ data: Buffer.from("mp3") });
+
+  expect(preferredProviderId("ef_dora")).toBe("elevenlabs");
+  await expect(elevenLabsProvider.synthesize({ text: "Es la una.", speed: 1, templateVoice: "ef_dora" }))
+    .resolves.toMatchObject({ voice: TALIA_VOICE });
+  expect(post).toHaveBeenCalledOnce();
+});
+
+it("uses Talia on the same key when the selected voice needs a paid plan", async () => {
   const { elevenLabsProvider, getElevenLabsStatus } = await import("../../src/modules/locutor/tts/elevenLabs.provider");
   const post = vi.spyOn(axios, "post")
     .mockRejectedValueOnce(apiFailure(402, "payment_required"))
     .mockResolvedValueOnce({ data: Buffer.from("mp3") });
   const request = { text: "Es la una.", speed: 1, templateVoice: "ef_dora" };
   await expect(elevenLabsProvider.synthesize(request)).resolves.toMatchObject({
-    voice: "elevenlabs:EXAVITQu4vr4xnSDxMaL",
+    voice: "elevenlabs:OZ0L6eISlOejga3XjDFt",
   });
-  expect(post.mock.calls[1][0]).toContain("/EXAVITQu4vr4xnSDxMaL?");
+  expect(post.mock.calls[1][0]).toContain("/OZ0L6eISlOejga3XjDFt?");
   expect(post.mock.calls.map(([, , options]) => options?.headers?.["xi-api-key"])).toEqual(["key-a", "key-a"]);
   expect(getElevenLabsStatus().availableKeys).toBe(2);
 });

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 
 const lab = await mkdtemp(join(tmpdir(), "station-clock-"));
-const image = "ghcr.io/azuracast/azuracast:stable";
+const image = process.env.LOCUTOR_TEST_IMAGE || "ghcr.io/azuracast/azuracast:stable";
 const container = "clock-test-" + randomUUID();
 const file = (name: string) => join(lab, name);
 
@@ -26,13 +26,14 @@ async function readState() {
   }
 }
 
-async function offer(mode: "valid" | "expired" | "other", previous = "") {
+async function offer(mode: "valid" | "expired" | "other" | "live", previous = "") {
   const limit = Date.now() + 50000;
   while (Date.now() < limit) {
     const state = await readState();
     if (state && state.playlist === "37" && state.track !== previous && state.remaining > 3) {
       const id = randomUUID().replaceAll("-", "");
       tone(id + ".mp3", 880, 2);
+      if (mode === "live") await writeFile(file("dj-live"), "");
       await writeFile(file("offer.json"), JSON.stringify({
         id, track: mode === "other" ? "0" : state.track,
         start: Math.floor(state.now), stop: state.now + (mode === "expired" ? 1.5 : 17),
@@ -46,13 +47,21 @@ async function offer(mode: "valid" | "expired" | "other", previous = "") {
 
 try {
   const script = await readFile(new URL("./locutor.liq", import.meta.url), "utf8");
-  await writeFile(file("locutor.liq"), script.replace("/var/azuracast/stations/1/locutor", "/lab"));
+  await writeFile(file("locutor.liq"), script.replace(
+    'path.concat(path.dirname(settings.azuracast.temp_path()), "locutor")', '"/lab"',
+  ));
   tone("song.mp3", 440, 10);
   await writeFile(file("test.liq"), String.raw`
 settings.init.allow_root := true
 %include "/var/azuracast/liquidsoap/azuracast.liq"
 settings.azuracast.default_cross := 2.
 settings.azuracast.default_fade := 0.5
+thread.run({thread.pause(58.); shutdown()})
+def test_dj() =
+  azuracast.live_enabled := file.exists("/lab/dj-live")
+  0.2
+end
+thread.run.recurrent(fast=false, test_dj)
 radio = single("annotate:playlist_id=\"37\",title=\"Music\":/lab/song.mp3")
 %include "/lab/locutor.liq"
 radio = azuracast.apply_amplify(radio)
@@ -62,7 +71,7 @@ output.file(%wav, "/lab/result.wav", mksafe(radio))
   const process = spawn("docker", [
     "run", "--rm", "--network", "none", "--name", container,
     "--mount", `type=bind,source=${lab},target=/lab`,
-    "--entrypoint", "bash", image, "-c", "timeout 55 liquidsoap /lab/test.liq",
+    "--entrypoint", "bash", image, "-c", "timeout 100 liquidsoap /lab/test.liq",
   ]);
   let logs = "";
   process.stdout.on("data", (chunk) => { logs += chunk; });
@@ -74,7 +83,9 @@ output.file(%wav, "/lab/result.wav", mksafe(radio))
     const third = await offer("other", second.track);
     const initialAck = JSON.parse(await readFile(file("played.json"), "utf8"));
     assert.equal(initialAck.id, first.id);
-    const recovered = await offer("valid", third.track);
+    const duringLive = await offer("live", third.track);
+    const recovered = await offer("valid", duringLive.track);
+    await unlink(file("dj-live"));
     await done;
     const ack = JSON.parse(await readFile(file("played.json"), "utf8"));
     assert.equal(ack.id, recovered.id);

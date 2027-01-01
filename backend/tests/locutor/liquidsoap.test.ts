@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../../src/config", () => ({ config: { locutor: { bridgeDir: "/unused" } } }));
 vi.mock("../../src/modules/locutor/tts.service", () => ({}));
 
-import { parseTrackState, selectionWindow } from "../../src/modules/locutor/liquidsoap.service";
+import { parseBridgeState, selectionWindow } from "../../src/modules/locutor/liquidsoap.service";
 
 describe("Liquidsoap clock", () => {
   const start = Date.parse("2026-12-17T19:00:00Z");
@@ -13,11 +13,17 @@ describe("Liquidsoap clock", () => {
     for (const invalid of [null, {}, { ...state, track: "" }, { ...state, playlist: "0" },
       { ...state, live: null }, { ...state, remaining: -1 }, { ...state, buffer: Infinity },
       { ...state, now: state.now - 4 }, { ...state, now: state.now + 4 }]) {
-      expect(parseTrackState(invalid, start)).toBeNull();
+      expect(parseBridgeState(invalid, start).kind).toBe("unavailable");
     }
-    expect(parseTrackState(state, start + 300)).toMatchObject({
-      remainingMs: 20000, bufferMs: 2000, playlist: 7, measuredAt: start,
+    expect(parseBridgeState(state, start + 300)).toMatchObject({
+      kind: "music",
+      track: { remainingMs: 20000, bufferMs: 2000, playlist: 7, measuredAt: start },
     });
+  });
+
+  it("recognizes a live DJ even when the music source has no current track", () => {
+    expect(parseBridgeState({ now: state.now, live: true, track: "", playlist: "", remaining: -1 }, start))
+      .toMatchObject({ kind: "live" });
   });
 
   it("uses the minute of the transition across an hour boundary and reserves the whole file", () => {

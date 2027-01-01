@@ -227,6 +227,8 @@ sudo bash scripts/deploy.sh [--backend] [--frontend] [--force]
 
 `setup.sh` installs system packages, Node, Nginx with TLS for both station domains, the systemd units and the backup timer. `deploy.sh` records successful deployments in `/var/lib/radio/deploy/commits`. Deployment and restore share an exclusive lock through recovery. Backups use the same lock in shared mode.
 
+For a restored local AzuraCast station in Docker, pass `--locutor-station <shortcode>` to `setup.sh` to rebuild the Liquidsoap bridge and activate the clock. The [clock installation guide](scripts/liquidsoap/README.md) covers verification and deferred activation.
+
 On a legacy installation with SQLite under the checkout, plan a maintenance window and verify a recent backup. Run `sudo bash scripts/deploy.sh --prepare-backend-state` from a checkout containing the updated scripts. It briefly stops the existing backend, moves SQLite and the related files into persistent storage, and restarts the same backend. It leaves the Git checkout, frontend, and SQLite schema untouched. If the copy was imported but the legacy paths were only partially linked, resolve the reported filesystem error and rerun the handoff before starting the backend manually.
 
 Apply the service permissions once with `sudo bash scripts/install-service-permissions.sh` after the persistent data handoff. The installer requires `acl` and `polkitd` and restarts a running backend with the new identity. The API runs as `radio`, dependency installation and builds run as `radio-deploy`, and backups run as `radio-backup`. The deployment operator manages activation, rollback, restore and Nginx.

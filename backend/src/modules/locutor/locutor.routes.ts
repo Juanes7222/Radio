@@ -2,9 +2,9 @@ import { Router } from "express";
 import path from "path";
 import { prisma } from "../../infrastructure/database/prisma";
 import { getTtsStatus, preferredProviderId, synthesize } from "./tts.service";
-import { refreshElevenLabsBalance, SARAH_VOICE } from "./tts/elevenLabs.provider";
+import { refreshElevenLabsBalance, TALIA_VOICE } from "./tts/elevenLabs.provider";
 import { renderTemplate } from "./template.service";
-import { currentTrack } from "./liquidsoap.service";
+import { readBridgeState } from "./liquidsoap.service";
 import { getAudioStats, getGroupForHour } from "./timeSlotPlanner.service";
 import {
   deleteGeneratedAudios,
@@ -355,7 +355,7 @@ router.get(
 
     res.json({
       tts,
-      bridgeConnected: (await currentTrack()) !== null,
+      bridgeConnected: (await readBridgeState()).kind !== "unavailable",
       last_job: lastJob || null,
       bank: {
         ready: statusCounts["ready"] || 0,
@@ -568,7 +568,7 @@ router.get(
       message:
         result.provider === "kokoro"
           ? "Kokoro generó la prueba. Revisa la configuración y el estado de ElevenLabs."
-          : `ElevenLabs respondió con ${result.voice === SARAH_VOICE ? "Sarah" : "la voz configurada"}.`,
+          : `ElevenLabs respondió con ${result.voice === TALIA_VOICE ? "Talia" : "la voz configurada"}.`,
       durationMs: result.durationMs,
       fileSizeBytes: result.fileSizeBytes,
       balance: await refreshElevenLabsBalance(),

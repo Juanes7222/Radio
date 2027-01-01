@@ -100,16 +100,16 @@ The key pool (`tts/apiKeyPool.service.ts`) tracks the following failures.
 | --- | --- |
 | `invalid_api_key` (401) | Process lifetime |
 | `quota_exceeded` | Until the reset date reported by the subscription endpoint |
-| `payment_required` (402) | Try Sarah with the same key. Remember the restricted voice for six hours. If Sarah also needs payment, park this key for six hours. |
+| `payment_required` (402) | Try Talia with the same key. Remember the restricted voice for six hours. If Talia also needs payment, park this key for six hours. |
 | Other transient failures (429 concurrency, 5xx, timeout) | Two minutes |
 
 Collapsing those into "key unusable" is the bug to avoid: a transient 429 would
 retire a key that still has credits. Reservation is round-robin with an in-flight
 counter, so two concurrent generations do not both spend the last key.
 
-The template voice stays provider-neutral (`ef_dora`), ElevenLabs maps it through
-`ELEVENLABS_VOICE_IDS` / `voice.voiceMap`, and what actually produced a file is
-recorded on the row as `elevenlabs:<id>` or `kokoro:<voice>`.
+The template voice stays provider-neutral (`ef_dora`). ElevenLabs tries the mapped
+voice, the station default and Talia when a voice is missing. The audio row records
+the provider and voice as `elevenlabs:<id>` or `kokoro:<voice>`.
 
 Measured on 8 October 2026: the free ElevenLabs plan allows 10 000 characters per
 month and a 100-character announcement is 6.7 s of audio, roughly 100

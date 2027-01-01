@@ -1,5 +1,11 @@
-# Liquidsoap 2.4.x on AzuraCast, custom_pre_fade.
-locutor_dir = "/var/azuracast/stations/1/locutor"
+# Liquidsoap 2.4/2.5 on AzuraCast, custom_pre_fade.
+locutor_station_dir = path.concat(path.dirname(settings.azuracast.temp_path()), "locutor")
+locutor_legacy_dir = "/var/azuracast/stations/1/locutor"
+locutor_dir = if file.is_directory(locutor_station_dir) or not file.is_directory(locutor_legacy_dir) then
+  locutor_station_dir
+else
+  locutor_legacy_dir
+end
 locutor_queue = request.queue(id="locutor", interactive=false, prefetch=1)
 locutor_music = radio
 locutor_track = ref({token="", playlist=""})
@@ -8,7 +14,11 @@ locutor_pending = ref(locutor_empty)
 locutor_used = ref("")
 
 def locutor_on_music(m) =
-  locutor_track := {token=string(int_of_float(time() * 1000.)), playlist=m["playlist_id"]}
+  if m["locutor_id"] == "" then
+    locutor_track := {token=string(int_of_float(time() * 1000.)), playlist=m["playlist_id"]}
+  else
+    locutor_track := {token="", playlist=""}
+  end
 end
 
 def locutor_live() =
@@ -16,14 +26,20 @@ def locutor_live() =
 end
 
 def locutor_write(name, data) =
-  file.write(atomic=true, temp_dir=locutor_dir, data=data, "#{locutor_dir}/#{name}.json")
+  # Heartbeats and acknowledgements run independently and need separate temp files.
+  tmp = "#{locutor_dir}/#{name}.tmp"
+  file.write(data=data, tmp)
+  file.move(atomic=true, tmp, "#{locutor_dir}/#{name}.json")
 end
 
 def locutor_poll() =
   try
     t = locutor_track()
+    remaining = locutor_music.remaining()
+    # Unknown lengths can be infinite. Always publish a valid heartbeat.
+    remaining = if remaining >= 0. and remaining <= 86400. then remaining else -1. end
     state = {track=t.token, playlist=t.playlist, now=time(),
-      remaining=locutor_music.remaining(), live=locutor_live(),
+      remaining=remaining, live=locutor_live(),
       buffer=settings.azuracast.default_cross()}
     locutor_write("state", json.stringify(state))
     manifest = "#{locutor_dir}/offer.json"
@@ -66,8 +82,14 @@ def locutor_eligible() =
   end
 end
 locutor_queue.on_track(synchronous=true, fun (m) -> locutor_used := m["locutor_id"])
+%ifdef source.composition.file
+radio = switch(id="station_clock",
+  [(locutor_eligible, locutor_queue.{track_sensitive=true, single=true}),
+   ({true}, locutor_music.{track_sensitive=true})])
+%else
 radio = switch(id="station_clock", track_sensitive=true, single=[true,false],
   [(locutor_eligible, locutor_queue), ({true}, locutor_music)])
+%endif
 # The child may already have decoded the next track when switch evaluates.
 radio.on_track(synchronous=true, locutor_on_music)
 
@@ -82,7 +104,7 @@ end
 
 def locutor_confirm(m) =
   notice_id = m["locutor_id"]
-  if notice_id != "" then
+  if notice_id != "" and not locutor_live() then
     try
       locutor_write("played", json.stringify({id=notice_id, now=time()}))
     catch err do
@@ -93,6 +115,6 @@ end
 
 def replaces azuracast.apply_crossfade(s) =
   result = cross(duration=settings.azuracast.default_cross(), locutor_transition, s)
-  result.on_track(synchronous=false, locutor_confirm)
+  result.on_metadata(synchronous=false, locutor_confirm)
   result
 end

@@ -17,24 +17,42 @@ export interface TrackState {
   measuredAt: number;
   remainingMs: number;
   bufferMs: number;
-  live: boolean;
 }
 
-export function parseTrackState(value: unknown, now: number): TrackState | null {
-  if (!value || typeof value !== "object") return null;
+export type BridgeState =
+  | { kind: "music"; track: TrackState }
+  | { kind: "live" | "unavailable"; detail: string };
+
+export function parseBridgeState(value: unknown, now: number): BridgeState {
+  if (!value || typeof value !== "object") {
+    return { kind: "unavailable", detail: "Estado inválido de Liquidsoap" };
+  }
   const data = value as Record<string, unknown>;
+  if (typeof data.now !== "number" || !Number.isFinite(data.now) ||
+      Math.abs(now - data.now * 1000) > 3500) {
+    return { kind: "unavailable", detail: "Liquidsoap no actualiza state.json o los relojes no coinciden" };
+  }
+  if (data.live === true) return { kind: "live", detail: "Hay una transmisión en vivo" };
+  if (data.live !== false) {
+    return { kind: "unavailable", detail: "Liquidsoap no informa si hay un DJ al aire" };
+  }
   if (
     typeof data.track !== "string" || !/^\d{13}$/.test(data.track) ||
-    typeof data.playlist !== "string" || !/^[1-9]\d{0,9}$/.test(data.playlist) ||
-    typeof data.live !== "boolean" ||
-    typeof data.now !== "number" || !Number.isFinite(data.now) ||
-    Math.abs(now - data.now * 1000) > 3500 ||
-    typeof data.remaining !== "number" || !Number.isFinite(data.remaining) || data.remaining < 0 ||
-    typeof data.buffer !== "number" || !Number.isFinite(data.buffer) || data.buffer < 0 || data.buffer > 30
-  ) return null;
+    typeof data.playlist !== "string" || !/^[1-9]\d{0,9}$/.test(data.playlist)
+  ) {
+    return { kind: "unavailable", detail: "La pista en Liquidsoap no identifica su lista de reproducción" };
+  }
+  if (typeof data.remaining !== "number" || !Number.isFinite(data.remaining) ||
+      data.remaining < 0 || typeof data.buffer !== "number" ||
+      !Number.isFinite(data.buffer) || data.buffer < 0 || data.buffer > 30) {
+    return { kind: "unavailable", detail: "Liquidsoap no pudo medir el final de la pista" };
+  }
   return {
-    track: data.track, playlist: Number(data.playlist), live: data.live,
-    measuredAt: data.now * 1000, remainingMs: data.remaining * 1000, bufferMs: data.buffer * 1000,
+    kind: "music",
+    track: {
+      track: data.track, playlist: Number(data.playlist),
+      measuredAt: data.now * 1000, remainingMs: data.remaining * 1000, bufferMs: data.buffer * 1000,
+    },
   };
 }
 
@@ -46,11 +64,22 @@ async function readJson(name: string): Promise<unknown> {
   }
 }
 
-export async function currentTrack(): Promise<TrackState | null> {
+export async function readBridgeState(): Promise<BridgeState> {
   if (!path.isAbsolute(directory) || path.resolve(directory) === path.parse(path.resolve(directory)).root) {
-    return null;
+    return { kind: "unavailable", detail: "LOCUTOR_BRIDGE_DIR debe apuntar a una carpeta privada compartida" };
   }
-  return parseTrackState(await readJson("state.json"), Date.now());
+  try {
+    const value: unknown = JSON.parse(await readFile(path.join(directory, "state.json"), "utf8"));
+    return parseBridgeState(value, Date.now());
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return { kind: "unavailable", detail: "state.json de Liquidsoap contiene datos inválidos" };
+    }
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return { kind: "unavailable", detail: "Falta state.json en el enlace con Liquidsoap. Revisa la carpeta compartida y el script de la estación" };
+    }
+    return { kind: "unavailable", detail: "No se pudo leer state.json de Liquidsoap. Revisa los permisos de la carpeta compartida" };
+  }
 }
 
 /** Both limits apply to the selector upstream of the crossfade buffer. */

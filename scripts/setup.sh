@@ -19,6 +19,8 @@
 #   --ssh-port <port>          SSH port to configure (default: 2222)
 #   --service-user <user>      system user for the backend service (default: radio)
 #   --deploy-dir <path>        root directory of the app (default: /var/www/radio)
+#   --locutor-station <id>     provision and activate the clock for a local AzuraCast station
+#   --locutor-container <name> name of the AzuraCast container (default: azuracast)
 # ==============================================================================
 
 set -euo pipefail
@@ -40,6 +42,8 @@ CERTBOT_EMAIL=""
 SSH_PORT="2222"
 SERVICE_USER="radio"
 DEPLOY_DIR="/var/www/radio"
+LOCUTOR_STATION=""
+LOCUTOR_CONTAINER="azuracast"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -53,10 +57,21 @@ while [[ $# -gt 0 ]]; do
     --service-user=*) SERVICE_USER="${1#*=}"; shift ;;
     --deploy-dir)     DEPLOY_DIR="$2";    shift 2 ;;
     --deploy-dir=*)   DEPLOY_DIR="${1#*=}"; shift ;;
+    --locutor-station) LOCUTOR_STATION="${2:?Missing station}"; shift 2 ;;
+    --locutor-station=*) LOCUTOR_STATION="${1#*=}"; shift ;;
+    --locutor-container) LOCUTOR_CONTAINER="${2:?Missing container}"; shift 2 ;;
+    --locutor-container=*) LOCUTOR_CONTAINER="${1#*=}"; shift ;;
     --help|-h)        usage ;;
     *) error "Unknown option: $1"; exit 1 ;;
   esac
 done
+
+if [[ -n "$LOCUTOR_STATION" ]] &&
+   [[ ! "$LOCUTOR_STATION" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_-]*$ ||
+      ! "$LOCUTOR_CONTAINER" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]]; then
+  error "Invalid AzuraCast station ID or container name."
+  exit 1
+fi
 
 MISSING_FLAGS=()
 [[ -z "$PANEL_PASS"    ]] && MISSING_FLAGS+=("--panel-pass")
@@ -93,6 +108,9 @@ apt-get install -y \
   certbot python3-certbot-nginx \
   aide mailutils logrotate \
   sqlite3 unzip acl polkitd
+if [[ -n "$LOCUTOR_STATION" ]]; then
+  apt-get install -y ffmpeg
+fi
 
 # AWS CLI v2: the `awscli` apt package does not exist on Debian, so install
 # from the official AWS distribution instead.
@@ -226,6 +244,17 @@ bash "$SCRIPTS_DIR/install-service-permissions.sh"
 # ------------------------------------------------------------------------------
 info "Step 8/8 — Running initial deploy..."
 bash "$SCRIPTS_DIR/deploy.sh" --backend --frontend
+
+if [[ -n "$LOCUTOR_STATION" ]]; then
+  bash "$SCRIPTS_DIR/liquidsoap/install.sh" --station "$LOCUTOR_STATION" --container "$LOCUTOR_CONTAINER" || {
+    result=$?
+    if [[ "$result" == 3 ]]; then
+      warn "El locutor quedó preparado. Reejecuta scripts/liquidsoap/install.sh cuando la emisora tenga una transición segura."
+    else
+      exit "$result"
+    fi
+  }
+fi
 
 info ""
 info "Setup complete. The radio stack is provisioned and running."
