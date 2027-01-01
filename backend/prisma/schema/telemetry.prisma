@@ -18,8 +18,8 @@ model DeviceActivity {
   @@map("device_activity")
 }
 
-// Aggregate JavaScript failure categories. Stack and deviceId are nullable
-// legacy fields and are not populated by current reports.
+// Aggregated JavaScript failures. Detailed reports store only bundle positions
+// and release metadata. The installation identifier is a legacy field.
 model AppError {
   id          String   @id @default(uuid())
   fingerprint String   @unique
@@ -33,7 +33,20 @@ model AppError {
   lastSeenAt  DateTime @default(now()) @map("last_seen_at")
   // Set when an operator marks the group as handled; null while it is open.
   resolvedAt  DateTime? @map("resolved_at")
+  reports     AppErrorReport[]
 
   @@index([lastSeenAt])
   @@map("app_errors")
+}
+
+// A receipt prevents retries from incrementing the same group twice.
+model AppErrorReport {
+  id         String   @id
+  appErrorId String   @map("app_error_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+  appError   AppError @relation(fields: [appErrorId], references: [id], onDelete: Cascade)
+
+  @@index([appErrorId])
+  @@index([createdAt])
+  @@map("app_error_reports")
 }

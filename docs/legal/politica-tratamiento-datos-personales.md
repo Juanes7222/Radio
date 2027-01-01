@@ -14,12 +14,13 @@ Tratamos los datos según la función que uses.
 
 - Peticiones de oración. El texto y el nombre opcional permiten gestionar y responder la petición. En móvil se vincula la instalación para mostrar su historial, estado, respuesta y lectura.
 - Opiniones. La categoría y el mensaje permiten atender comentarios y consultas. El nombre y el contacto son opcionales y sirven para responder.
-- Datos de la instalación. El identificador y su credencial permiten mantener el historial y verificar el control de la instalación. Al activar diagnósticos, registramos el día de apertura, la plataforma, la versión y las categorías de fallos. Al activar avisos remotos, tratamos el token, suscripciones, última actividad y zona aproximada para enviar y segmentar avisos.
+- Datos de la instalación. El identificador y su credencial permiten mantener el historial y verificar el control de la instalación. Al activar diagnósticos, registramos el día de apertura, la plataforma y la versión. Versiones anteriores también pueden enviar categorías de fallos. Al activar avisos remotos, tratamos el token, suscripciones, última actividad y zona aproximada para enviar y segmentar avisos.
+- Informes de fallos. Usamos la categoría, plataforma, versión, compilación o actualización y las posiciones disponibles en el código para investigar errores. Un código aleatorio evita contar los reintentos dos veces. El equipo autorizado ve los informes agrupados, sin identificador de instalación.
 - Conexión y seguridad. El servidor, el proxy y el streaming reciben datos técnicos de conexión y pueden registrar IP para operar y proteger el servicio. El panel administrativo trata datos de las cuentas de su personal para controlar el acceso.
 
 ## Autorización, datos sensibles y menores
 
-Antes de guardar un formulario, verificamos su aceptación explícita y la declaración de mayoría de edad. Guardamos fecha y versión del aviso. Los diagnósticos y los avisos remotos se autorizan por separado desde Privacidad y datos, donde también puedes revocarlos.
+Antes de guardar un formulario, verificamos su aceptación explícita y la declaración de mayoría de edad. Guardamos fecha y versión del aviso. Los diagnósticos y los avisos remotos se autorizan por separado desde Privacidad y datos, donde también puedes revocarlos. Cada informe de fallo requiere tu autorización y confirmación de mayoría de edad al enviarlo.
 
 Una petición puede revelar datos sensibles, como información de salud o convicciones religiosas. Compartirlos es facultativo. Si decides incluir datos sensibles tuyos, marca la casilla adicional para autorizar expresamente su uso en la gestión de esa petición. La atención de una petición puede realizarse sin esos datos. Evita identificar a terceros y reserva los datos sensibles para el formulario de oración.
 

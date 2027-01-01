@@ -18,10 +18,11 @@ export async function purgeExpiredPersonalData(now = new Date()): Promise<void> 
     prisma.appError.deleteMany({
       where: { OR: [
         { lastSeenAt: { lt: diagnostics } },
-        { stack: { not: null } },
+        { stack: { not: null }, reports: { none: {} } },
         { message: { notIn: [...DIAGNOSTIC_ERRORS] } },
       ] },
     }),
+    prisma.appErrorReport.deleteMany({ where: { createdAt: { lt: diagnostics } } }),
     prisma.device.updateMany({
       where: { lastIp: { not: null }, OR: [{ lastIpAt: null }, { lastIpAt: { lt: lastIp } }] },
       data: { lastIp: null, lastIpAt: null },

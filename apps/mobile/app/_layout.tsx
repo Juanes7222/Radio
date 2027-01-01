@@ -37,7 +37,8 @@ import { BACKEND_URL } from '@/constants/api';
 import { SERVICE_MESSAGES } from '@radio/types';
 import { PerfOverlay } from '@/components/PerfOverlay';
 import { initPerf, markStartupStage } from '@/lib/perf';
-import { installErrorReporting, reportAppOpen, retryDiagnosticsRevocation } from '@/lib/telemetryClient';
+import { reportAppOpen, retryDiagnosticsRevocation } from '@/lib/telemetryClient';
+import { installErrorReporting, offerPendingFailureReport } from '@/lib/failureReport';
 import { StationEventSource } from '@/lib/ssePolyfill';
 
 // Polyfill global EventSource para useAzuraCast (packages/api usa EventSource global)
@@ -50,8 +51,10 @@ if (typeof globalThis.EventSource === 'undefined') {
 
 SplashScreen.preventAutoHideAsync();
 initPerf();
-// Installed before the first render so a failure during startup is reported.
+// Install before the first render so startup failures can leave a draft.
 installErrorReporting();
+
+export { AppFailureScreen as ErrorBoundary } from '@/components/AppFailureScreen';
 
 // registerPlaybackService debe ejecutarse una sola vez en toda la vida del proceso.
 // Fast Refresh re-ejecuta este módulo y sin guard provocaría
@@ -115,18 +118,6 @@ export default function RootLayout() {
     void retryDiagnosticsRevocation().catch(() => {});
   }, []);
 
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (state) => {
-      setForeground(state === 'active');
-      if (state === 'active') {
-        void syncPushPermission().catch(() => {});
-        void retryDiagnosticsRevocation().catch(() => {});
-        void reportAppOpen();
-      }
-    });
-    return () => subscription.remove();
-  }, []);
-
   const availabilityResolved = result !== 'pending' || offline;
   useEffect(() => {
     if (availabilityResolved) markStartupStage('maintenance_resolved');
@@ -134,8 +125,31 @@ export default function RootLayout() {
 
   const readyToRender = playerReady && (fontsLoaded || Boolean(fontError)) && availabilityResolved;
   useEffect(() => {
-    if (!readyToRender) return;
-    void SplashScreen.hideAsync().then(() => markStartupStage('splash_hidden'));
+    let active = true;
+    function offerReport(): void {
+      if (!readyToRender) return;
+      void offerPendingFailureReport(() => active && AppState.currentState === 'active').catch(() => {});
+    }
+
+    if (readyToRender) {
+      void SplashScreen.hideAsync().then(() => {
+        markStartupStage('splash_hidden');
+        if (active) offerReport();
+      }).catch(() => {});
+    }
+
+    const subscription = AppState.addEventListener('change', (state) => {
+      setForeground(state === 'active');
+      if (state !== 'active') return;
+      void syncPushPermission().catch(() => {});
+      void retryDiagnosticsRevocation().catch(() => {});
+      void reportAppOpen();
+      offerReport();
+    });
+    return () => {
+      active = false;
+      subscription.remove();
+    };
   }, [readyToRender]);
 
   const blocked = Boolean(maintenance);

@@ -1,5 +1,5 @@
 import type { AppError as AppErrorRow, Prisma } from "@prisma/client";
-import { DATA_POLICY_VERSION, type DiagnosticError, type TelemetryRecentError, type TelemetrySnapshot } from "@radio/types";
+import { DATA_POLICY_VERSION, type DiagnosticError, type DiagnosticReport, type TelemetryRecentError, type TelemetrySnapshot } from "@radio/types";
 import { prisma } from "../../infrastructure/database/prisma";
 import { AppError } from "../../shared/errors/app-error";
 import { getStationTime } from "../../shared/utils/date";
@@ -10,7 +10,7 @@ import {
   dayKeyFromIndex,
   type ActivityEntry,
 } from "./telemetry.analytics";
-import { fingerprintError, type ErrorFilters } from "./telemetry.utils";
+import { describeErrorReport, fingerprintError, type ErrorFilters } from "./telemetry.utils";
 
 export type RecentError = TelemetryRecentError;
 export type { TelemetrySnapshot };
@@ -92,6 +92,23 @@ export async function recordError(input: ErrorInput): Promise<void> {
       create: { fingerprint, message: category, appVersion, platform },
       update: { occurrences: { increment: 1 }, lastSeenAt: new Date() },
     });
+  });
+}
+
+export async function recordErrorReport(report: DiagnosticReport): Promise<void> {
+  const { category, appVersion, platform } = report;
+  const { fingerprint, stack } = describeErrorReport(report);
+  await prisma.$transaction(async (tx) => {
+    const receipt = await tx.appErrorReport.findUnique({ where: { id: report.id } });
+    if (receipt) return;
+
+    const group = await tx.appError.upsert({
+      where: { fingerprint },
+      create: { fingerprint, message: category, stack, appVersion, platform },
+      update: { occurrences: { increment: 1 }, lastSeenAt: new Date(), resolvedAt: null },
+      select: { id: true },
+    });
+    await tx.appErrorReport.create({ data: { id: report.id, appErrorId: group.id } });
   });
 }
 

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { TelemetryErrorStatus, TelemetryPlatform } from "@radio/types";
+import { parseDiagnosticReport, type DiagnosticReport, type TelemetryErrorStatus, type TelemetryPlatform } from "@radio/types";
 import { AppError } from "../../shared/errors/app-error";
 
 const DEVICE_ID_PATTERN = /^[A-Za-z0-9._:-]{6,128}$/;
@@ -11,6 +11,24 @@ const DEFAULT_WINDOW_DAYS = 30;
 const MAX_WINDOW_DAYS = 180;
 const DEFAULT_ERROR_STATUS: TelemetryErrorStatus = "open";
 const FINGERPRINT_FRAMES = 3;
+
+export function parseConsentedErrorReport(body: unknown): DiagnosticReport | null {
+  if (typeof body !== "object" || body === null ||
+      !("consent" in body) || body.consent !== true || !("adult" in body) || body.adult !== true ||
+      !("report" in body)) return null;
+  return parseDiagnosticReport(body.report);
+}
+
+export function describeErrorReport(report: DiagnosticReport): { fingerprint: string; stack: string } {
+  const { category, platform, appVersion, buildVersion, updateId, frames } = report;
+  const group = [category, platform, appVersion, buildVersion, updateId, frames.slice(0, FINGERPRINT_FRAMES)];
+  const stack = [
+    buildVersion ? `Compilación ${buildVersion}` : null,
+    updateId ? `Actualización ${updateId}` : null,
+    ...frames.map(({ line, column }) => `Paquete JavaScript · línea ${line}, columna ${column}`),
+  ].filter(Boolean).join("\n") || "Sin posiciones disponibles en el paquete JavaScript.";
+  return { fingerprint: fingerprintError(JSON.stringify(group), null), stack };
+}
 
 export function isValidDeviceId(value: unknown): value is string {
   return typeof value === "string" && DEVICE_ID_PATTERN.test(value.trim());

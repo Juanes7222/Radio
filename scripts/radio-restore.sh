@@ -213,7 +213,7 @@ reconcile_privacy() {
   local table
   {
     printf 'PRAGMA foreign_keys = ON;\nATTACH DATABASE '\''%s'\'' AS current;\nBEGIN IMMEDIATE;\n' "$current_sql_path"
-    for table in prayer_requests feedback_messages device_activity app_errors devices; do
+    for table in prayer_requests feedback_messages device_activity app_errors app_error_reports devices; do
       if [[ "$(sqlite3 -readonly "$current_db" "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='$table';")" == "1" &&
             "$(sqlite3 -readonly "$restored_db" "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='$table';")" == "1" ]]; then
         printf 'DELETE FROM main.%s AS restored WHERE NOT EXISTS (SELECT 1 FROM current.%s AS live WHERE live.id = restored.id);\n' "$table" "$table"

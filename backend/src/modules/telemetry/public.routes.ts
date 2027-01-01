@@ -3,11 +3,12 @@ import { isDiagnosticError } from "@radio/types";
 import { AppError } from "../../shared/errors/app-error";
 import { logger } from "../../shared/logger/logger";
 import { requireInstallation } from "../devices/installationAuth";
-import { recordActivity, recordError } from "./telemetry.service";
+import { recordActivity, recordError, recordErrorReport } from "./telemetry.service";
 import {
   isValidDeviceId,
   normalizeAppVersion,
   normalizePlatform,
+  parseConsentedErrorReport,
 } from "./telemetry.utils";
 
 export const telemetryPublicRouter = Router();
@@ -15,6 +16,7 @@ export const telemetryPublicRouter = Router();
 const WRITE_WINDOW_MS = 60_000;
 const MAX_OPENS_PER_WINDOW = 20;
 const MAX_ERRORS_PER_WINDOW = 20;
+const MAX_REPORTS_PER_WINDOW = 10;
 const LIMITERS_PURGE_THRESHOLD = 1000;
 
 interface WriteWindow {
@@ -35,12 +37,10 @@ function respondError(res: Response, err: unknown, context: string): void {
 }
 
 /**
- * Anti-flood guard for the two public write routes. It is per process, so two
- * instances count separately, which is enough to keep a single app or a script
- * from filling the tables. The device is the key when it is valid because a
- * mobile carrier puts many listeners behind the same CGNAT address.
+ * Per-process limit for public telemetry writes. Authenticated routes can key
+ * by installation so listeners behind a carrier IP do not share their quota.
  */
-function createWriteLimiter(maxPerWindow: number) {
+function createWriteLimiter(maxPerWindow: number, useDeviceId = true) {
   const windows = new Map<string, WriteWindow>();
 
   function purgeExpired(now: number): void {
@@ -54,7 +54,7 @@ function createWriteLimiter(maxPerWindow: number) {
     if (windows.size > LIMITERS_PURGE_THRESHOLD) purgeExpired(now);
 
     const body = req.body as { deviceId?: unknown } | undefined;
-    const key = isValidDeviceId(body?.deviceId) ? body.deviceId : (req.ip ?? "unknown");
+    const key = useDeviceId && isValidDeviceId(body?.deviceId) ? body.deviceId : (req.ip ?? "unknown");
     const current = windows.get(key);
 
     if (!current || current.resetAt <= now) {
@@ -75,6 +75,22 @@ function createWriteLimiter(maxPerWindow: number) {
 
 const openLimiter = createWriteLimiter(MAX_OPENS_PER_WINDOW);
 const errorLimiter = createWriteLimiter(MAX_ERRORS_PER_WINDOW);
+const reportLimiter = createWriteLimiter(MAX_REPORTS_PER_WINDOW, false);
+
+telemetryPublicRouter.post("/report", reportLimiter, async (req, res) => {
+  const report = parseConsentedErrorReport(req.body);
+  if (!report) {
+    res.status(400).json({ error: "El informe de fallo o su autorización no son válidos." });
+    return;
+  }
+
+  try {
+    await recordErrorReport(report);
+    res.status(204).end();
+  } catch (err) {
+    respondError(res, err, "Error recording individual app failure");
+  }
+});
 
 telemetryPublicRouter.use((req, res, next) => {
   if (requireInstallation(req, res, req.body?.deviceId)) next();

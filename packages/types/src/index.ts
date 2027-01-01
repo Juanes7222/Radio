@@ -7,3 +7,4 @@ export * from './maintenance';
 export * from './serviceSignal';
 export * from './prayer';
 export * from './privacy';
+export * from './diagnosticReport';

@@ -15,3 +15,7 @@ La política pública está en `apps/web/src/legal/legal-docs.ts`. Las cuatro co
 - Para un formulario reciente, el código privado permite eliminarlo de la base activa. Para solicitudes sin código o información anterior, verifica identidad o representación por el canal privado y busca únicamente los datos necesarios para atenderla. Revisa también correos históricos que aún puedan contener el texto de peticiones.
 - La limpieza diaria del backend elimina formularios, diagnósticos e instalaciones inactivas según los plazos publicados. Revisa los errores del trabajo de retención como parte de la operación del servicio.
 - Al restaurar sobre una base existente, `scripts/radio-restore.sh` compara la copia con una instantánea de la base detenida antes del reemplazo. Excluye filas de privacidad que ya no existen y conserva las preferencias vigentes en instalaciones presentes en ambas bases. Si la base actual se perdió, restaura primero en un entorno aislado y reconcilia las solicitudes de supresión y revocación conocidas antes de reabrir el servicio.
+
+## Informes de fallos móviles
+
+Publica el backend con la migración `20270101000000_add_app_error_reports` antes de distribuir la app que envía informes. En el panel, abre **Uso de la app → Fallos reportados → Ver traza** para consultar la compilación, la actualización y las posiciones en el paquete de JavaScript. Para localizar esas posiciones en el código fuente, usa el mapa de código de la compilación o actualización correspondiente.

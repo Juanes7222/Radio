@@ -8,6 +8,7 @@ import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { syncSubscriptionsToServer } from '@/hooks/useProgramSubscriptions';
 import { clearInstallation, ensureNotificationPermission, getInstallationForDeletion, readPushEnabled, setPushEnabled, syncPushPermission } from '@/lib/device';
 import { openExternalUrl } from '@/lib/externalLinks';
+import { clearFailureReport } from '@/lib/failureReport';
 import { saveFeedbackDraft } from '@/lib/feedbackDraft';
 import { clearLegacyPrayerDraft } from '@/lib/prayerDraft';
 import { privacyRequest } from '@/lib/privacyRequest';
@@ -18,7 +19,7 @@ type Preference = 'diagnostics' | 'push';
 const preferenceLabels: Record<Preference, { title: string; detail: string }> = {
   diagnostics: {
     title: 'Diagnósticos opcionales',
-    detail: 'Envía aperturas diarias y categorías de fallos con el identificador de instalación, la plataforma y la versión.',
+    detail: 'Envía hasta una apertura diaria con el identificador de instalación, la plataforma y la versión.',
   },
   push: {
     title: 'Avisos remotos',
@@ -91,7 +92,7 @@ export default function PrivacyScreen() {
         });
         if (!response.ok) throw new Error('Deletion failed');
       }
-      await Promise.all([clearInstallation(), clearDiagnosticsPreference(), saveFeedbackDraft(null), clearLegacyPrayerDraft()]);
+      await Promise.all([clearInstallation(), clearDiagnosticsPreference(), clearFailureReport(), saveFeedbackDraft(null), clearLegacyPrayerDraft()]);
       await readPreferences();
       setStatus('Se borraron los datos vinculados a esta instalación en la base activa y los borradores locales.');
     } catch {

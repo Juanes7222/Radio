@@ -21,6 +21,10 @@ const RESOLUTION_MIGRATION = join(
   "migration.sql"
 );
 
+const REPORTS_MIGRATION = join(
+  process.cwd(), "prisma", "schema", "migrations", "20270101000000_add_app_error_reports", "migration.sql"
+);
+
 /**
  * Applies the real migration to an in-memory database. The suite never opens
  * the development database, so it can prove the SQL and its constraints
@@ -113,6 +117,20 @@ describe("telemetry migration", () => {
     expect(row.occurrences).toBe(1);
     expect(row.first_seen_at).toBeTruthy();
     expect(row.last_seen_at).toBeTruthy();
+    db.close();
+  });
+
+  it("adds unique receipts to existing failure groups and removes them with the group", () => {
+    const db = migratedDatabaseWithResolution();
+    db.prepare('INSERT INTO "app_errors" ("id", "fingerprint", "message") VALUES (?, ?, ?)').run("group", "key", "Error");
+    db.exec(readFileSync(REPORTS_MIGRATION, "utf8"));
+    const insert = db.prepare('INSERT INTO "app_error_reports" ("id", "app_error_id") VALUES (?, ?)');
+
+    insert.run("report", "group");
+    expect(() => insert.run("report", "group")).toThrow(/UNIQUE/);
+    expect(() => insert.run("other", "missing")).toThrow(/FOREIGN KEY/);
+    db.prepare('DELETE FROM "app_errors" WHERE "id" = ?').run("group");
+    expect(db.prepare('SELECT "id" FROM "app_error_reports"').all()).toEqual([]);
     db.close();
   });
 });

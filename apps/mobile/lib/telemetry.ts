@@ -3,9 +3,10 @@
  * the rules that decide when something is reported can be tested in Node.
  */
 import { STATION_UTC_OFFSET_HOURS } from '../constants/api';
+import { MAX_DIAGNOSTIC_FRAMES, type DiagnosticFrame } from '@radio/types';
 
 const MS_PER_HOUR = 3_600_000;
-const MAX_ERRORS_PER_SESSION = 10;
+const BUNDLE_FRAME = /^\s*at\s+.*(?:index\.android\.bundle|main\.jsbundle|index\.bundle(?:\?[^\s)]*)?):(\d{1,9}):(\d{1,9})\)?\s*$/;
 
 /** Station calendar day of an instant, as YYYY-MM-DD. */
 export function stationDay(now: Date): string {
@@ -22,32 +23,15 @@ export function shouldReportOpen(lastReportedDay: string | null, today: string):
   return lastReportedDay !== today;
 }
 
-/**
- * Key used to avoid reporting the same failure several times in one session.
- * The backend groups by a stronger fingerprint; this one only has to be stable
- * within the process.
- */
-export function errorDedupeKey(message: string, stack: string | null): string {
-  const firstFrame =
-    stack?.split('\n').find((line) => line.trim().startsWith('at '))?.trim() ?? '';
-
-  return `${message.trim()}|${firstFrame}`;
-}
-
-/**
- * Returns a predicate that accepts each key once and stops after `limit`.
- * Without the cap a render loop would turn one bug into hundreds of writes.
- */
-export function createSessionDeduper(
-  limit: number = MAX_ERRORS_PER_SESSION,
-): (key: string) => boolean {
-  const seen = new Set<string>();
-
-  return (key: string): boolean => {
-    if (seen.has(key)) return false;
-    if (seen.size >= limit) return false;
-
-    seen.add(key);
-    return true;
-  };
+/** Extracts positions without retaining messages, filenames, URLs, or function names. */
+export function readBundleFrames(stack: unknown): DiagnosticFrame[] {
+  if (typeof stack !== 'string') return [];
+  const frames: DiagnosticFrame[] = [];
+  for (const line of stack.slice(0, 12_000).split('\n').slice(1)) {
+    const match = BUNDLE_FRAME.exec(line);
+    if (!match) continue;
+    frames.push({ line: Number(match[1]), column: Number(match[2]) });
+    if (frames.length === MAX_DIAGNOSTIC_FRAMES) break;
+  }
+  return frames;
 }

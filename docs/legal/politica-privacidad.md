@@ -20,7 +20,8 @@ Los formularios son privados. El personal autorizado de la emisora lee los mensa
 
 Puedes escuchar la radio sin cuenta. Los diagnósticos y los avisos remotos vienen desactivados. Se administran por separado en Emisora, Privacidad y datos y requieren una confirmación de mayoría de edad.
 
-- Diagnósticos. Si los activas, recibimos hasta una apertura por día y categorías predefinidas de fallos de JavaScript, con identificador de instalación, plataforma y versión. Usamos esos datos para medir el uso y detectar problemas. El reporte no incluye mensajes ni trazas de error. Los recuentos de fallos se guardan sin identificador de instalación.
+- Diagnósticos. Si los activas, recibimos hasta una apertura por día con el identificador de instalación, la plataforma y la versión. Versiones anteriores también pueden enviar categorías predefinidas de fallos, cuyos recuentos se guardan sin el identificador de instalación.
+- Informes de fallos. Puedes revisar y autorizar cada envío por separado tras un fallo de JavaScript. El informe incluye la categoría, la plataforma, la versión, la compilación o actualización y, si están disponibles, posiciones numéricas en el código. También enviamos un código aleatorio para evitar contar dos veces un reintento. Los informes se agrupan sin identificador de instalación ni texto del error. Si la app puede guardar un borrador tras un fallo, lo ofrece al volver a abrirla y lo descarta si han pasado más de 24 horas.
 - Avisos remotos. Si los activas y das permiso en el sistema, usamos el token de notificaciones, las suscripciones, la plataforma, la versión y la última actividad registrada. Podemos estimar ciudad, región o país a partir de la IP o del proveedor de red y usar la zona para avisos personalizados dentro y fuera de la app. El equipo autorizado puede ajustar la zona desde el panel. El registro actual no guarda la IP en la ficha de la instalación.
 
 ## Conexiones, streaming y proveedores

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  createSessionDeduper,
-  errorDedupeKey,
+  readBundleFrames,
   shouldReportOpen,
   stationDay,
 } from '../../lib/telemetry';
@@ -31,36 +30,24 @@ describe('shouldReportOpen', () => {
   });
 });
 
-describe('errorDedupeKey', () => {
-  it('ignores the frames after the first one', () => {
-    const first = 'Error: boom\n    at play (player.ts:10:2)\n    at onPress (index.tsx:1:1)';
-    const second = 'Error: boom\n    at play (player.ts:10:2)\n    at other (timer.ts:9:9)';
-
-    expect(errorDedupeKey('boom', first)).toBe(errorDedupeKey('boom', second));
+describe('readBundleFrames', () => {
+  it('keeps only numerical positions in app bundle frames', () => {
+    const stack = [
+      'TypeError: private prayer contents',
+      '    at report@example.com (address at index.android.bundle:1:158234)',
+      '    at main (/private/path/main.jsbundle:31:2034)',
+      '    at submit (https://example.test/prayer?token=secret)',
+      '    at unknown (/private/path/screen.tsx:54:99)',
+    ].join('\n');
+    expect(readBundleFrames(stack)).toEqual([
+      { line: 1, column: 158234 },
+      { line: 31, column: 2034 },
+    ]);
   });
 
-  it('separates different messages', () => {
-    expect(errorDedupeKey('boom', null)).not.toBe(errorDedupeKey('bang', null));
-  });
-
-  it('works without a stack', () => {
-    expect(errorDedupeKey(' boom ', null)).toBe('boom|');
-  });
-});
-
-describe('createSessionDeduper', () => {
-  it('accepts a key once', () => {
-    const shouldSend = createSessionDeduper();
-
-    expect(shouldSend('a')).toBe(true);
-    expect(shouldSend('a')).toBe(false);
-  });
-
-  it('stops at the limit even for new keys', () => {
-    const shouldSend = createSessionDeduper(2);
-
-    expect(shouldSend('a')).toBe(true);
-    expect(shouldSend('b')).toBe(true);
-    expect(shouldSend('c')).toBe(false);
+  it('returns up to five positions and tolerates missing traces', () => {
+    const stack = ['Error', ...Array(12).fill('    at play (address at index.android.bundle:1:123)')].join('\n');
+    expect(readBundleFrames(stack)).toHaveLength(5);
+    expect(readBundleFrames(undefined)).toEqual([]);
   });
 });

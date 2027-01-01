@@ -53,7 +53,8 @@ export const PRIVACY_DOC: LegalDocument = {
       heading: 'Opciones de la app móvil',
       paragraphs: ['Puedes escuchar la radio sin cuenta. Los diagnósticos y los avisos remotos vienen desactivados. Se administran por separado en Emisora, Privacidad y datos y requieren una confirmación de mayoría de edad.'],
       lists: [
-        'Diagnósticos. Si los activas, recibimos hasta una apertura por día y categorías predefinidas de fallos de JavaScript, con identificador de instalación, plataforma y versión. Usamos esos datos para medir el uso y detectar problemas. El reporte no incluye mensajes ni trazas de error. Los recuentos de fallos se guardan sin identificador de instalación.',
+        'Diagnósticos. Si los activas, recibimos hasta una apertura por día con el identificador de instalación, la plataforma y la versión. Versiones anteriores también pueden enviar categorías predefinidas de fallos, cuyos recuentos se guardan sin el identificador de instalación.',
+        'Informes de fallos. Puedes revisar y autorizar cada envío por separado tras un fallo de JavaScript. El informe incluye la categoría, la plataforma, la versión, la compilación o actualización y, si están disponibles, posiciones numéricas en el código. También enviamos un código aleatorio para evitar contar dos veces un reintento. Los informes se agrupan sin identificador de instalación ni texto del error. Si la app puede guardar un borrador tras un fallo, lo ofrece al volver a abrirla y lo descarta si han pasado más de 24 horas.',
         'Avisos remotos. Si los activas y das permiso en el sistema, usamos el token de notificaciones, las suscripciones, la plataforma, la versión y la última actividad registrada. Podemos estimar ciudad, región o país a partir de la IP o del proveedor de red y usar la zona para avisos personalizados dentro y fuera de la app. El equipo autorizado puede ajustar la zona desde el panel. El registro actual no guarda la IP en la ficha de la instalación.',
       ],
     },
@@ -101,14 +102,15 @@ export const DATA_TREATMENT_DOC: LegalDocument = {
       lists: [
         'Peticiones de oración. El texto y el nombre opcional permiten gestionar y responder la petición. En móvil se vincula la instalación para mostrar su historial, estado, respuesta y lectura.',
         'Opiniones. La categoría y el mensaje permiten atender comentarios y consultas. El nombre y el contacto son opcionales y sirven para responder.',
-        'Datos de la instalación. El identificador y su credencial permiten mantener el historial y verificar el control de la instalación. Al activar diagnósticos, registramos el día de apertura, la plataforma, la versión y las categorías de fallos. Al activar avisos remotos, tratamos el token, suscripciones, última actividad y zona aproximada para enviar y segmentar avisos.',
+        'Datos de la instalación. El identificador y su credencial permiten mantener el historial y verificar el control de la instalación. Al activar diagnósticos, registramos el día de apertura, la plataforma y la versión. Versiones anteriores también pueden enviar categorías de fallos. Al activar avisos remotos, tratamos el token, suscripciones, última actividad y zona aproximada para enviar y segmentar avisos.',
+        'Informes de fallos. Usamos la categoría, plataforma, versión, compilación o actualización y las posiciones disponibles en el código para investigar errores. Un código aleatorio evita contar los reintentos dos veces. El equipo autorizado ve los informes agrupados, sin identificador de instalación.',
         'Conexión y seguridad. El servidor, el proxy y el streaming reciben datos técnicos de conexión y pueden registrar IP para operar y proteger el servicio. El panel administrativo trata datos de las cuentas de su personal para controlar el acceso.',
       ],
     },
     {
       heading: 'Autorización, datos sensibles y menores',
       paragraphs: [
-        'Antes de guardar un formulario, verificamos su aceptación explícita y la declaración de mayoría de edad. Guardamos fecha y versión del aviso. Los diagnósticos y los avisos remotos se autorizan por separado desde Privacidad y datos, donde también puedes revocarlos.',
+        'Antes de guardar un formulario, verificamos su aceptación explícita y la declaración de mayoría de edad. Guardamos fecha y versión del aviso. Los diagnósticos y los avisos remotos se autorizan por separado desde Privacidad y datos, donde también puedes revocarlos. Cada informe de fallo requiere tu autorización y confirmación de mayoría de edad al enviarlo.',
         'Una petición puede revelar datos sensibles, como información de salud o convicciones religiosas. Compartirlos es facultativo. Si decides incluir datos sensibles tuyos, marca la casilla adicional para autorizar expresamente su uso en la gestión de esa petición. La atención de una petición puede realizarse sin esos datos. Evita identificar a terceros y reserva los datos sensibles para el formulario de oración.',
         'Los formularios y el envío opcional de datos de la app están reservados a personas de 18 años o más. Si recibimos información personal de un menor, el equipo revisará su supresión y las medidas que correspondan al interés superior del menor. El representante puede comunicarse con el equipo por el canal privado.',
       ],
